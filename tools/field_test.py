@@ -995,6 +995,19 @@ class FieldTest:
         ok = f"\\versions\\{version}\\python\\pythonw.exe" in value and "client.supervisor" in value
         return ok, f"Run → {'versions' + chr(92) + version if ok else value or 'καμία τιμή'}"
 
+    def manager_saw_installed(self, version: str, since: int, timeout: float = 60) -> bool:
+        """Ο Manager έλαβε την αναφορά «installed» (γραμμή στο log του).
+
+        Η κατάσταση στο updates-status.json γίνεται «current» στον επόμενο έλεγχο του
+        Client, οπότε δεν αρκεί (laptop 29/11/2026: «current 0.6.1» μετά από «installed»).
+        """
+        if self.manager_update().get("state") == "installed" and \
+                self.manager_update().get("app") == version:
+            return True
+        reply = self.ch.call("wait", texts=[self.cid, f": installed {version}"],
+                             since=since, timeout=timeout)
+        return bool(reply.get("ok"))
+
     @staticmethod
     def verdict(checks: dict, detail: str) -> tuple[bool, str]:
         """Αποτέλεσμα με όνομα για κάθε έλεγχο που απέτυχε (και όσους δεν τυπώνει η λεπτομέρεια)."""
@@ -1157,8 +1170,7 @@ class FieldTest:
             needed, count = int(words[0]), int(words[2])
         except (IndexError, ValueError):
             needed, count = -1, -1
-        manager = wait(lambda: (self.manager_update().get("state") == "installed"
-                                and self.manager_update().get("app") == GOOD), 60)
+        manager = self.manager_saw_installed(GOOD, int(self.state.get("mark_update", 0)))
         # 29/11/2026: ο παλιός Client κλείνει κανονικά (χωρίς εικονίδιο-φάντασμα στο tray).
         stopped = self.sup_log.find("Client σταμάτησε", since=self.sup_mark) or ""
         clean = "κανονικά" in stopped
@@ -1255,13 +1267,13 @@ class FieldTest:
 
     def s14(self):
         mark = self.sup_log.mark()
+        director_mark = self.mark()
         started = time.monotonic()
         ok, output = self.import_package(FINAL)
         installed = self.sup_log.wait(f"Η έκδοση {FINAL} εγκαταστάθηκε", since=mark,
                                       timeout=self.m.trial_seconds + 180)
         self.timing(f"ενημέρωση {FINAL}: εισαγωγή → εγκαταστάθηκε", time.monotonic() - started)
-        manager = wait(lambda: self.manager_update().get("state") == "installed"
-                       and self.manager_update().get("app") == FINAL, 60)
+        manager = self.manager_saw_installed(FINAL, director_mark)
         folders = self.folders()
         files, files_text = self.files_ok(FINAL)
         shown = self.m.display_version()
