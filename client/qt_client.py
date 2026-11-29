@@ -1037,17 +1037,28 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
     # Ctrl+C στην κονσόλα (ανάπτυξη): το Qt δεν αφήνει την Python να δει το σήμα χωρίς
     # περιοδική επιστροφή στον interpreter· ένας αραιός timer, όχι animation.
     previous = signal.signal(signal.SIGINT, lambda *_: app.quit())
+    # Ο ίδιος timer ελέγχει και το αίτημα κλεισίματος του supervisor (29/11/2026): το
+    # εικονίδιο φεύγει πρώτο, πριν από το κλείσιμο σύνδεσης/ήχου, ώστε να μη μείνει
+    # «φάντασμα» ακόμη κι αν ο supervisor σταματήσει απότομα τη διεργασία μετά.
+    from client.stop_request import STOP_ENV, requested
+    stop_file = os.environ.get(STOP_ENV)
+
+    def tick():
+        if stop_file and requested(Path(stop_file)):
+            tray.tray.hide()
+            app.quit()
+
     keepalive = QTimer()
-    keepalive.timeout.connect(lambda: None)
-    keepalive.start(1000)
+    keepalive.timeout.connect(tick)
+    keepalive.start(250 if stop_file else 1000)
     try:
         code = app.exec()
     finally:
         signal.signal(signal.SIGINT, previous)
         keepalive.stop()
+        tray.tray.hide()
         stop()
         worker.join(timeout=3)
-        tray.tray.hide()
     return code
 
 

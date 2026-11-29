@@ -48,7 +48,7 @@ EXIT_ALREADY_RUNNING = 3
 BACKOFF_SECONDS = (2, 5, 10, 30)
 STABLE_AFTER_SECONDS = 60
 #: Χρόνος για κανονικό κλείσιμο του Client πριν από το απότομο (εικονίδιο tray, ήχος).
-GRACEFUL_STOP_SECONDS = 3.0
+GRACEFUL_STOP_SECONDS = 5.0
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 5
 CREATE_NO_WINDOW = 0x08000000
@@ -412,6 +412,12 @@ class Supervisor:
         state = self.layout.read_current()
         old = state["current"]
         state.update(current=version, previous=old, trial=None)
+        # Πρώτα το αποτέλεσμα και μετά το current.json: ο Client περιμένει να φύγει το
+        # «trial» και τότε στέλνει το update-result.json στον Manager. Στα Windows το
+        # σβήσιμο παλιών εκδόσεων (χιλιάδες αρχεία) αργεί, οπότε το αποτέλεσμα στο τέλος
+        # χανόταν από τον πρώτο έλεγχο (laptop 29/11/2026: «current» αντί για «installed»).
+        # Αν πέσει το ρεύμα ανάμεσα, το recover_trial κάνει rollback και το ξαναγράφει.
+        self._result(version, True)
         self._write_state(state)
         try:
             self.layout.set_install_version(version)
@@ -419,7 +425,6 @@ class Supervisor:
             self.log.info(f"[supervisor] install.json: {exc}")
         self._rewrite_launchers(version)
         self._cleanup_versions(state)
-        self._result(version, True)
         self.log.info(f"[supervisor] Η έκδοση {version} εγκαταστάθηκε (προηγούμενη {old})")
 
     def _rewrite_launchers(self, version: str) -> None:
