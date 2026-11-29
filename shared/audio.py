@@ -1,0 +1,230 @@
+"""Πρωτόκολλο PCM και ελέγχου Director → Client, μόνο για έμπιστο LAN.
+
+20-byte header: magic SI (2) | audio version (1) | type (1) |
+length (4) | sequence (4) | Director monotonic timestamp µs (8).
+Type 0 = PCM (640 bytes), 1 = KEEPALIVE, 2 = STREAM_STOP (χωρίς payload),
+3 = CLIENT_SETTINGS, 4 = UPDATE_CHECK (Φάση 5B2: «κάνε CHECK ενημέρωσης τώρα»).
+Από τη Φάση 5B2 ο Client δέχεται και αγνοεί άγνωστα μικρά μηνύματα ελέγχου, ώστε
+νέα μηνύματα να μη χρειάζονται αλλαγή πρωτοκόλλου.
+Η έκδοση σύνδεσης ελέγχεται χωριστά στο shared.identity.
+"""
+
+import select
+import json
+from array import array
+import socket
+import struct
+import time
+from typing import NamedTuple
+
+SAMPLE_RATE = 16_000
+CHANNELS = 1
+DTYPE = "int16"
+BLOCK_MS = 20
+BLOCK_SAMPLES = SAMPLE_RATE * BLOCK_MS // 1000
+BLOCK_BYTES = BLOCK_SAMPLES * CHANNELS * 2
+DEFAULT_PORT = 50555
+MAX_FRAME_BYTES = 4096
+PROTOCOL_MAGIC = b"SI"
+PROTOCOL_VERSION = 1
+MESSAGE_PCM = 0
+MESSAGE_KEEPALIVE = 1
+MESSAGE_STREAM_STOP = 2
+MESSAGE_CLIENT_SETTINGS = 3
+MESSAGE_UPDATE_CHECK = 4
+#: 5C2 (πρωτόκολλο σύνδεσης v8): κατάσταση αιτήματος αλλαγής, JSON (shared.change_request).
+MESSAGE_CHANGE_STATUS = 5
+#: 5C3 (πρωτόκολλο σύνδεσης v9): «νέα ταυτότητα» από τον Director, JSON {room, name, token}.
+MESSAGE_NEW_IDENTITY = 6
+MAX_SETTINGS_BYTES = 512
+_HEADER = struct.Struct("!2sBBIIQ")
+HEADER_BYTES = _HEADER.size
+
+
+class Frame(NamedTuple):
+    seq: int
+    timestamp_us: int
+    pcm: bytes
+
+
+class ControlMessage(NamedTuple):
+    kind: int
+    payload: bytes = b""
+
+
+def _buffered(connection) -> bool:
+    """Με TLS, δεδομένα μπορεί να περιμένουν ήδη αποκρυπτογραφημένα στο SSL
+    buffer ενώ το socket δεν είναι readable· τότε δεν περιμένουμε στο select."""
+    pending = getattr(connection, "pending", None)
+    return pending is not None and pending() > 0
+
+
+def read_exact(connection: socket.socket, count: int, *,
+               deadline: float | None = None) -> bytes:
+    """Διαβάζει ακριβώς count bytes ή εγείρει EOFError/timeout.
+
+    Με deadline γίνεται select() πριν από κάθε recv, χωρίς αλλαγή του socket
+    timeout (χρησιμοποιείται και από το ανεξάρτητο νήμα heartbeat).
+    Τμηματικά/άκυρα μηνύματα δεν ανανεώνουν τεχνητά το timeout.
+    """
+    data = bytearray()
+    while len(data) < count:
+        if deadline is not None and not _buffered(connection):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([connection], [], [], remaining)[0]:
+                raise socket.timeout("Δεν ελήφθη πλήρες έγκυρο μήνυμα")
+        piece = connection.recv(count - len(data))
+        if not piece:
+            raise EOFError("Η σύνδεση τερματίστηκε")
+        data.extend(piece)
+    return bytes(data)
+
+
+def encode_frame(pcm: bytes, seq: int, timestamp_us: int) -> bytes:
+    """Επιστρέφει επικεφαλίδα + PCM για ένα block."""
+    if len(pcm) != BLOCK_BYTES:
+        raise ValueError(f"Αναμενόταν block {BLOCK_BYTES} bytes, βρέθηκαν {len(pcm)}")
+    header = _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, MESSAGE_PCM,
+                          len(pcm), seq & 0xFFFFFFFF, timestamp_us)
+    return header + pcm
+
+
+def encode_control(kind: int) -> bytes:
+    """Μόνο τα γνωστά μηνύματα ελέγχου χωρίς payload."""
+    if kind not in (MESSAGE_KEEPALIVE, MESSAGE_STREAM_STOP, MESSAGE_UPDATE_CHECK):
+        raise ValueError("Άγνωστος τύπος μηνύματος ελέγχου")
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, kind, 0, 0, 0)
+
+
+def encode_client_settings(room: str, name: str) -> bytes:
+    """Authenticated Manager assignment on the existing TLS audio channel."""
+    from shared.identity import validate_identity, ROOM_PATTERN
+    if not isinstance(room, str) or not ROOM_PATTERN.fullmatch(room) or room.strip() != room:
+        raise ValueError("Invalid room")
+    if not isinstance(name, str) or not (0 <= len(name) <= 64) or name.strip() != name:
+        raise ValueError("Invalid computer name")
+    if any(ord(ch) < 32 for ch in name):
+        raise ValueError("Invalid computer name")
+    payload = json.dumps({"room": room, "name": name},
+                         ensure_ascii=False, sort_keys=True).encode("utf-8")
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Settings payload too large")
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_CLIENT_SETTINGS, len(payload), 0, 0) + payload
+
+
+def decode_client_settings(payload: bytes) -> dict:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Settings too large")
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid Client settings") from exc
+    if not isinstance(data, dict) or set(data) != {"room", "name"}:
+        raise ValueError("Invalid Client settings keys")
+    # The canonical encoder also enforces both field limits.
+    encode_client_settings(data["room"], data["name"])
+    return data
+
+
+def encode_change_status(state: str, room: str = "", name: str = "") -> bytes:
+    """Director → Client: τι έγινε με το αίτημα αλλαγής αίθουσας/ονόματος (5C2)."""
+    from shared.change_request import encode_status
+    payload = encode_status(state, room, name)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_CHANGE_STATUS, len(payload), 0, 0) + payload
+
+
+def encode_new_identity(room: str, name: str, token: str) -> bytes:
+    """Director → Client (5C3): φτιάξε νέα ταυτότητα και ζήτα εγγραφή με αυτά τα στοιχεία.
+
+    Στέλνεται μόνο στη σύνδεση μίας IP· το ``token`` επιστρέφει στο αίτημα εγγραφής, ώστε
+    ο Manager να το εγκρίνει χωρίς κωδικό (phase5.md §6.6).
+    """
+    payload = json.dumps({"room": room, "name": name, "token": token},
+                         ensure_ascii=False, sort_keys=True).encode("utf-8")
+    decode_new_identity(payload)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_NEW_IDENTITY, len(payload), 0, 0) + payload
+
+
+def decode_new_identity(payload: bytes) -> dict:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("New identity payload too large")
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid new identity message") from exc
+    if not isinstance(data, dict) or set(data) != {"room", "name", "token"}:
+        raise ValueError("Invalid new identity keys")
+    from shared.change_request import check_name, check_room
+    check_room(data["room"])
+    check_name(data["name"])
+    token = data["token"]
+    if not isinstance(token, str) or len(token) != 32 or \
+            any(ch not in "0123456789abcdef" for ch in token):
+        raise ValueError("Invalid new identity token")
+    return data
+
+
+def send_frame(connection: socket.socket, pcm: bytes, seq: int = 0,
+               timestamp_us: int = 0) -> None:
+    connection.sendall(encode_frame(pcm, seq, timestamp_us))
+
+
+def receive_message(connection: socket.socket, *,
+                    deadline: float | None = None) -> Frame | ControlMessage:
+    """Ένα πλήρες PCM ή μήνυμα ελέγχου (και άγνωστο μικρό). Άκυρο μήνυμα απορρίπτεται."""
+    magic, version, kind, length, seq, timestamp_us = _HEADER.unpack(
+        read_exact(connection, HEADER_BYTES, deadline=deadline))
+    if magic != PROTOCOL_MAGIC:
+        raise ValueError("Άγνωστο πρωτόκολλο· Director και Client πρέπει να έχουν την ίδια έκδοση")
+    if version != PROTOCOL_VERSION:
+        raise ValueError(f"Μη υποστηριζόμενη έκδοση πρωτοκόλλου: {version}")
+    if kind == MESSAGE_PCM:
+        if length != BLOCK_BYTES or length > MAX_FRAME_BYTES:
+            raise ValueError(f"Μη έγκυρο μήκος block ήχου: {length}")
+        return Frame(seq, timestamp_us, read_exact(connection, length, deadline=deadline))
+    if kind == MESSAGE_CLIENT_SETTINGS:
+        if length > MAX_SETTINGS_BYTES or seq != 0 or timestamp_us != 0:
+            raise ValueError("Invalid settings control frame")
+        payload = read_exact(connection, length, deadline=deadline)
+        decode_client_settings(payload)
+        return ControlMessage(kind, payload)
+    if kind in (MESSAGE_KEEPALIVE, MESSAGE_STREAM_STOP, MESSAGE_UPDATE_CHECK):
+        if length != 0 or seq != 0 or timestamp_us != 0:
+            raise ValueError("Μη έγκυρο μήνυμα ελέγχου")
+        return ControlMessage(kind)
+    # Νεότερο μήνυμα ελέγχου που δεν γνωρίζει αυτή η έκδοση: διαβάζεται και αγνοείται
+    # από τον καλούντα. Μεγάλο ή με seq/timestamp δεν είναι μήνυμα ελέγχου: σφάλμα.
+    if length > MAX_SETTINGS_BYTES or seq != 0 or timestamp_us != 0:
+        raise ValueError(f"Άγνωστος τύπος μηνύματος: {kind}")
+    return ControlMessage(kind, read_exact(connection, length, deadline=deadline))
+
+
+def receive_frame(connection: socket.socket) -> Frame:
+    """Συμβατό helper για δοκιμές καθαρής ροής PCM."""
+    message = receive_message(connection)
+    if not isinstance(message, Frame):
+        raise ValueError("Αναμενόταν PCM frame")
+    return message
+
+
+def apply_gain_ramp(pcm: bytes, start_gain: float, end_gain: float) -> bytes:
+    """Γραμμική αλλαγή έντασης σε block int16 (fade-in/fade-out χωρίς «κλικ»).
+
+    Το πρώτο δείγμα παίρνει start_gain και το τελευταίο end_gain. Με σταθερό
+    gain 1.0 επιστρέφεται το ίδιο block χωρίς αντιγραφή.
+    """
+    if start_gain >= 1.0 and end_gain >= 1.0:
+        return pcm
+    samples = array("h")
+    samples.frombytes(pcm)
+    count = len(samples)
+    if count == 0:
+        return pcm
+    step = (end_gain - start_gain) / (count - 1) if count > 1 else 0.0
+    for i in range(count):
+        gain = start_gain + step * i
+        samples[i] = int(samples[i] * max(0.0, min(1.0, gain)))
+    return samples.tobytes()
