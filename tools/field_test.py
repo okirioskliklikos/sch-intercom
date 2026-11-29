@@ -1433,7 +1433,31 @@ class FieldTest:
         return self.finish()
 
 
+def disable_quick_edit() -> bool:
+    """Windows: χωρίς QuickEdit, ένα κλικ στην κονσόλα δεν παγώνει τη δοκιμή.
+
+    VM 29/11/2026: κλικ στο παράθυρο (τίτλος «Επιλογή») σταμάτησε τη δοκιμή στο βήμα 12,
+    γιατί σε λειτουργία επιλογής τα Windows μπλοκάρουν κάθε εγγραφή στην κονσόλα.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-10)            # STD_INPUT_HANDLE
+        mode = wintypes.DWORD()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        ENABLE_QUICK_EDIT_MODE, ENABLE_EXTENDED_FLAGS = 0x0040, 0x0080
+        new = (mode.value & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS
+        return bool(kernel32.SetConsoleMode(handle, new))
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def run_client(args) -> int:
+    disable_quick_edit()
     bundle = Path(args.bundle).resolve()
     logs = bundle / "logs"
     logs.mkdir(parents=True, exist_ok=True)
