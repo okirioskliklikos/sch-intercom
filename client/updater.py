@@ -263,8 +263,26 @@ class Updater:
         self.log(f"[Ενημέρωση] Εναλλαγή στην έκδοση {version}.")
         return True
 
-    def run_once(self, host: str) -> str:
+    #: Πόσο περιμένει ο έλεγχος το commit της δοκιμής (update-result.json) μετά τη σύνδεση.
+    COMMIT_WAIT_SECONDS = 10.0
+
+    def _settled_state(self) -> dict | None:
+        """current.json, αφού ολοκληρωθεί η δοκιμή που μόλις συνδέθηκε.
+
+        Ο έλεγχος γίνεται αμέσως μετά τη σύνδεση, ενώ ο supervisor κάνει commit λίγο μετά
+        (όταν μάθει τη σύνδεση) και τότε γράφει το update-result.json. Χωρίς αναμονή ο
+        Manager έβλεπε «current» και το «installed» έμενε για τον επόμενο έλεγχο.
+        """
         state = self.layout.read_current()
+        deadline = time.monotonic() + self.COMMIT_WAIT_SECONDS
+        while (state is not None and state.get("trial") and not self._stop.is_set()
+               and time.monotonic() < deadline):
+            time.sleep(0.2)
+            state = self.layout.read_current()
+        return state
+
+    def run_once(self, host: str) -> str:
+        state = self._settled_state()
         if state is None:
             return "not-installed"
         installed = self.installed_version(state)

@@ -1159,15 +1159,20 @@ class FieldTest:
             needed, count = -1, -1
         manager = wait(lambda: (self.manager_update().get("state") == "installed"
                                 and self.manager_update().get("app") == GOOD), 60)
+        # 29/11/2026: ο παλιός Client κλείνει κανονικά (χωρίς εικονίδιο-φάντασμα στο tray).
+        stopped = self.sup_log.find("Client σταμάτησε", since=self.sup_mark) or ""
+        clean = "κανονικά" in stopped
         return self.verdict({
             "«Δοκιμή έκδοσης» στο log": trial is not None, "εναλλαγή ≥ 9 s μετά": after >= 9,
+            "κανονικό κλείσιμο του παλιού Client": clean,
             "«εγκαταστάθηκε» στο log": installed is not None, f"current {GOOD}":
             state.get("current") == GOOD, f"previous {BASE}": state.get("previous") == BASE,
             "ίδιο UUID": same, "1 αρχείο λήψης": needed == 1, "installed στον Manager": bool(manager)},
             (f"εναλλαγή {after:.0f} s μετά το τέλος της ανακοίνωσης, current "
                     f"{state.get('current')}, previous {state.get('previous')}, κατέβηκαν "
                     f"{needed} από {count} αρχεία, ίδιο UUID {same}, Manager: "
-                    f"{self.manager_update().get('state')} {self.manager_update().get('app')}"))
+                    f"{self.manager_update().get('state')} {self.manager_update().get('app')}, "
+                    f"κλείσιμο παλιού Client: {'κανονικό' if clean else stopped[-40:] or '—'}"))
 
     def s09(self):
         files, files_text = self.files_ok(GOOD)

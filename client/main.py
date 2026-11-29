@@ -1211,6 +1211,9 @@ def main() -> None:
     threading.Thread(target=watch_inbox,
                      args=(data_folder, lambda: ident["client_id"], handle_change, stop),
                      name="client-change-inbox", daemon=True).start()
+    # Κανονικό κλείσιμο όταν το ζητά ο supervisor (χωρίς εικονίδια-φαντάσματα στο tray).
+    from client.stop_request import watch as watch_stop_request
+    watch_stop_request(stop_network, stop)
     try:
         if gui:
             try:

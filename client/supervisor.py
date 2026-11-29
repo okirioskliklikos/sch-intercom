@@ -41,11 +41,14 @@ import time
 
 from client.install_paths import Layout, atomic_write_json
 from client.single_instance import AlreadyRunning, InstanceLock
+from client.stop_request import STOP_ENV, STOP_FILE, clear as clear_stop, request as request_stop
 from shared.version import parse_version
 
 EXIT_ALREADY_RUNNING = 3
 BACKOFF_SECONDS = (2, 5, 10, 30)
 STABLE_AFTER_SECONDS = 60
+#: Χρόνος για κανονικό κλείσιμο του Client πριν από το απότομο (εικονίδιο tray, ήχος).
+GRACEFUL_STOP_SECONDS = 3.0
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 5
 CREATE_NO_WINDOW = 0x08000000
@@ -197,8 +200,10 @@ class Supervisor:
     def __init__(self, layout: Layout, *, spawn=default_spawn, clock=time.monotonic,
                  backoff=BACKOFF_SECONDS, stable_after: float = STABLE_AFTER_SECONDS,
                  client_args: tuple[str, ...] = (), trial_seconds: float = TRIAL_SECONDS,
-                 registry=None, uninstall=None):
+                 registry=None, uninstall=None,
+                 graceful_seconds: float = GRACEFUL_STOP_SECONDS):
         self.layout = layout
+        self.graceful_seconds = graceful_seconds
         self.trial_seconds = trial_seconds
         # Για τα tests: αντικατάσταση του HKCU\Run και της έκδοσης στις «Εφαρμογές»
         # (None = winreg στα Windows).
@@ -258,6 +263,8 @@ class Supervisor:
         command = self.layout.module_command("client.main", *self.client_args,
                                              version=self.version)
         env = self.layout.child_env(self.version)
+        env[STOP_ENV] = str(self.layout.home / STOP_FILE)
+        clear_stop(self.layout.home / STOP_FILE)
         env.pop(TRIAL_ENV, None)
         if self.version is not None:
             env[VERSION_ENV] = self.version
@@ -296,14 +303,27 @@ class Supervisor:
             child, self.child = self.child, None
         if child is None or child.poll() is not None:
             return
-        child.terminate()
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait(timeout=5)
+        stop_file = self.layout.home / STOP_FILE
+        graceful = False
+        if self.graceful_seconds > 0 and request_stop(stop_file, child.pid):
+            # Πρώτα κανονικό κλείσιμο: ο Client αφαιρεί το εικονίδιο του tray και
+            # επαναφέρει τον ήχο. Απότομα μόνο αν δεν κλείσει εγκαίρως.
+            try:
+                child.wait(timeout=self.graceful_seconds)
+                graceful = child.poll() is not None
+            except subprocess.TimeoutExpired:
+                pass
+        if not graceful:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        clear_stop(stop_file)
         self.last_exit = child.returncode
-        self.log.info(f"[supervisor] Client σταμάτησε (PID {child.pid})")
+        self.log.info(f"[supervisor] Client σταμάτησε (PID {child.pid}, "
+                      f"{'κανονικά' if graceful else 'απότομα'})")
 
     # -- εναλλαγή έκδοσης (5B2b) ---------------------------------------------------
     def _write_state(self, state: dict) -> None:
