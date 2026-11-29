@@ -69,3 +69,31 @@ class IdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IdentityRoomUpdateTests(unittest.TestCase):
+    """Field test 29/11/2026: μετά από μετονομασία ο Client δήλωνε την παλιά αίθουσα."""
+
+    def test_manager_room_is_saved_and_used_next_start(self):
+        from shared.identity import load_identity, update_identity_room
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "client.json"
+            client_id, room = load_identity(path, room_override="C2627-Δοκ1")
+            self.assertTrue(update_identity_room(path, "C2627-Δοκ2"))
+            self.assertEqual(load_identity(path), (client_id, "C2627-Δοκ2"))
+            self.assertFalse(update_identity_room(path, "C2627-Δοκ2"))
+
+    def test_missing_or_broken_file_is_left_alone(self):
+        from shared.identity import update_identity_room
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "client.json"
+            path.write_text("{", encoding="utf-8")
+            self.assertFalse(update_identity_room(path, "C2627-Δοκ2"))
+            self.assertEqual(path.read_text(encoding="utf-8"), "{")
+
+    def test_missing_file_is_not_created(self):
+        from shared.identity import update_identity_room
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "client.json"
+            self.assertFalse(update_identity_room(path, "C2627-Δοκ2"))
+            self.assertFalse(path.exists())

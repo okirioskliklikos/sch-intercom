@@ -23,7 +23,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_NEW_IDENTITY, decode_new_identity,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
-from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, receive_welcome,
+from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
                              send_hello)
 from shared.enrollment import (ENROLL_PORT, SPONSOR_CLONE, SPONSOR_RESET, amend_enrollment,
                                make_amend, make_request, make_sponsor, enroll_client)
@@ -990,6 +990,12 @@ def main() -> None:
     def on_settings(info: dict) -> None:
         name = info["name"] or socket.gethostname()[:64]
         save_hints(args.client_hints_file, info["room"], name)
+        if info["room"] != ident["room"]:
+            try:
+                update_identity_room(args.identity_file, info["room"])
+                ident["room"] = info["room"]
+            except (OSError, ValueError) as exc:
+                print(f"[Client] Δεν αποθηκεύτηκε η αίθουσα του Manager: {exc}", flush=True)
         changes.set_current(info["room"], name)
         status.update(room=info["room"], name=name)
 
@@ -1211,6 +1217,9 @@ def main() -> None:
     threading.Thread(target=watch_inbox,
                      args=(data_folder, lambda: ident["client_id"], handle_change, stop),
                      name="client-change-inbox", daemon=True).start()
+    # Κανονικό κλείσιμο όταν το ζητά ο supervisor (χωρίς εικονίδια-φαντάσματα στο tray).
+    from client.stop_request import watch as watch_stop_request
+    watch_stop_request(stop_network, stop)
     try:
         if gui:
             try:

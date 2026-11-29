@@ -41,11 +41,14 @@ import time
 
 from client.install_paths import Layout, atomic_write_json
 from client.single_instance import AlreadyRunning, InstanceLock
+from client.stop_request import STOP_ENV, STOP_FILE, clear as clear_stop, request as request_stop
 from shared.version import parse_version
 
 EXIT_ALREADY_RUNNING = 3
 BACKOFF_SECONDS = (2, 5, 10, 30)
 STABLE_AFTER_SECONDS = 60
+#: Χρόνος για κανονικό κλείσιμο του Client πριν από το απότομο (εικονίδιο tray, ήχος).
+GRACEFUL_STOP_SECONDS = 5.0
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 5
 CREATE_NO_WINDOW = 0x08000000
@@ -197,8 +200,10 @@ class Supervisor:
     def __init__(self, layout: Layout, *, spawn=default_spawn, clock=time.monotonic,
                  backoff=BACKOFF_SECONDS, stable_after: float = STABLE_AFTER_SECONDS,
                  client_args: tuple[str, ...] = (), trial_seconds: float = TRIAL_SECONDS,
-                 registry=None, uninstall=None):
+                 registry=None, uninstall=None,
+                 graceful_seconds: float = GRACEFUL_STOP_SECONDS):
         self.layout = layout
+        self.graceful_seconds = graceful_seconds
         self.trial_seconds = trial_seconds
         # Για τα tests: αντικατάσταση του HKCU\Run και της έκδοσης στις «Εφαρμογές»
         # (None = winreg στα Windows).
@@ -258,6 +263,8 @@ class Supervisor:
         command = self.layout.module_command("client.main", *self.client_args,
                                              version=self.version)
         env = self.layout.child_env(self.version)
+        env[STOP_ENV] = str(self.layout.home / STOP_FILE)
+        clear_stop(self.layout.home / STOP_FILE)
         env.pop(TRIAL_ENV, None)
         if self.version is not None:
             env[VERSION_ENV] = self.version
@@ -296,14 +303,27 @@ class Supervisor:
             child, self.child = self.child, None
         if child is None or child.poll() is not None:
             return
-        child.terminate()
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait(timeout=5)
+        stop_file = self.layout.home / STOP_FILE
+        graceful = False
+        if self.graceful_seconds > 0 and request_stop(stop_file, child.pid):
+            # Πρώτα κανονικό κλείσιμο: ο Client αφαιρεί το εικονίδιο του tray και
+            # επαναφέρει τον ήχο. Απότομα μόνο αν δεν κλείσει εγκαίρως.
+            try:
+                child.wait(timeout=self.graceful_seconds)
+                graceful = child.poll() is not None
+            except subprocess.TimeoutExpired:
+                pass
+        if not graceful:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        clear_stop(stop_file)
         self.last_exit = child.returncode
-        self.log.info(f"[supervisor] Client σταμάτησε (PID {child.pid})")
+        self.log.info(f"[supervisor] Client σταμάτησε (PID {child.pid}, "
+                      f"{'κανονικά' if graceful else 'απότομα'})")
 
     # -- εναλλαγή έκδοσης (5B2b) ---------------------------------------------------
     def _write_state(self, state: dict) -> None:
@@ -392,6 +412,12 @@ class Supervisor:
         state = self.layout.read_current()
         old = state["current"]
         state.update(current=version, previous=old, trial=None)
+        # Πρώτα το αποτέλεσμα και μετά το current.json: ο Client περιμένει να φύγει το
+        # «trial» και τότε στέλνει το update-result.json στον Manager. Στα Windows το
+        # σβήσιμο παλιών εκδόσεων (χιλιάδες αρχεία) αργεί, οπότε το αποτέλεσμα στο τέλος
+        # χανόταν από τον πρώτο έλεγχο (laptop 29/11/2026: «current» αντί για «installed»).
+        # Αν πέσει το ρεύμα ανάμεσα, το recover_trial κάνει rollback και το ξαναγράφει.
+        self._result(version, True)
         self._write_state(state)
         try:
             self.layout.set_install_version(version)
@@ -399,7 +425,6 @@ class Supervisor:
             self.log.info(f"[supervisor] install.json: {exc}")
         self._rewrite_launchers(version)
         self._cleanup_versions(state)
-        self._result(version, True)
         self.log.info(f"[supervisor] Η έκδοση {version} εγκαταστάθηκε (προηγούμενη {old})")
 
     def _rewrite_launchers(self, version: str) -> None:
@@ -440,6 +465,7 @@ class Supervisor:
             remove_tree(folder)
             if not folder.exists():
                 self.log.info(f"[supervisor] Σβήστηκε η παλιά έκδοση {folder.name}")
+        purge_trash(self.layout.home)
 
     def step(self) -> None:
         """Ένας κύκλος του βρόχου (ξεχωριστό για τα tests)."""
@@ -585,6 +611,7 @@ class Supervisor:
             self._open_control()
             self.log.info(f"[supervisor] Εκκίνηση (PID {os.getpid()}, φάκελος {self.layout.home})")
             self.recover_trial()
+            purge_trash(self.layout.home)
             while not self._stop.is_set():
                 self.step()
                 self._wake.wait(poll)
@@ -601,16 +628,48 @@ class Supervisor:
             self.close()
 
 
+TRASH_DIR = "trash"
+
+
 def remove_tree(path: Path, *, timeout: float = 5.0) -> bool:
     """Σβήσιμο φακέλου έκδοσης. Στα Windows τα αρχεία μιας διεργασίας που μόλις
-    τερματίστηκε ελευθερώνονται λίγο αργότερα: νέες προσπάθειες έως ``timeout``."""
+    τερματίστηκε ελευθερώνονται λίγο αργότερα: νέες προσπάθειες έως ``timeout``.
+
+    Ό,τι δεν σβήνεται (π.χ. hard link σε .dll που χρησιμοποιεί η έκδοση που τρέχει: τα
+    Windows δεν σβήνουν όνομα αρχείου που είναι φορτωμένο ως image, αλλά επιτρέπουν τη
+    μετονομασία) μεταφέρεται στο ``trash`` δίπλα στο ``versions`` και σβήνεται αργότερα
+    (``purge_trash``). Δεν πιάνει επιπλέον χώρο: είναι τα ίδια δεδομένα."""
     import shutil
+    path = Path(path)
     deadline = time.monotonic() + timeout
     while True:
         shutil.rmtree(path, ignore_errors=True)
-        if not Path(path).exists() or time.monotonic() >= deadline:
-            return not Path(path).exists()
+        if not path.exists():
+            return True
+        if time.monotonic() >= deadline:
+            break
         time.sleep(0.25)
+    trash = path.parent.parent / TRASH_DIR
+    try:
+        trash.mkdir(exist_ok=True)
+        os.replace(path, trash / f"{path.name}-{time.time_ns()}")
+    except OSError:
+        return False
+    return not path.exists()
+
+
+def purge_trash(home: Path) -> None:
+    """Σβήνει ό,τι έμεινε στο ``trash`` (ό,τι είναι ακόμη σε χρήση μένει για την επόμενη φορά)."""
+    import shutil
+    trash = Path(home) / TRASH_DIR
+    if not trash.is_dir():
+        return
+    for entry in trash.iterdir():
+        shutil.rmtree(entry, ignore_errors=True)
+    try:
+        trash.rmdir()
+    except OSError:
+        pass
 
 
 def run_command(layout: Layout, version: str) -> str:

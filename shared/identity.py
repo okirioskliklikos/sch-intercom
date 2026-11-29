@@ -211,3 +211,22 @@ def load_identity(path: Path, *, room_override: str | None = None) -> tuple[str,
         finally:
             temporary.unlink(missing_ok=True)
     return client_id, room
+
+
+def update_identity_room(path: Path, room: str) -> bool:
+    """Κρατά στο client.json την αίθουσα που όρισε ο Manager (μόνο ένδειξη στο HELLO).
+
+    Χωρίς αυτό ο Client δήλωνε την παλιά αίθουσα σε κάθε σύνδεση μετά από μετονομασία
+    (field test 29/11/2026). Επιστρέφει True αν άλλαξε το αρχείο.
+    """
+    path = Path(path).expanduser()
+    if not path.exists():
+        return False  # load_identity θα έφτιαχνε νέο UUID
+    try:
+        _client_id, current = load_identity(path)
+    except (OSError, ValueError, KeyError):
+        return False
+    if current == room:
+        return False
+    load_identity(path, room_override=room)
+    return True

@@ -446,8 +446,10 @@ class LiveTest:
         trial = self.sup_log.wait(f"Δοκιμή έκδοσης {version}", since=mark, timeout=60)
         rollback = self.sup_log.wait(f"Rollback από την {version}", since=mark,
                                      timeout=timeout)
-        state = self.state()
+        # Το current.json γράφεται μετά το κλείσιμο του Client (έως 3 s κανονικό κλείσιμο,
+        # 29/11/2026), άρα διαβάζεται αφού ξανασυνδεθεί η παλιά έκδοση.
         back = self.joined(joined_mark, timeout=60)
+        state = self.state()
         failed = self.wait(lambda: self.manager_status().get("state") == "failed"
                            and self.manager_status().get("available") == version, 40)
         detail = self.manager_status().get("detail", "")
