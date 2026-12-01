@@ -78,6 +78,7 @@ _PATHS = {
              '<path d="M10 20a2 2 0 0 0 4 0"/>'),
     "folder": ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5'
                'a2 2 0 0 1-2-2z"/>'),
+    "close": '<path d="M6 6l12 12M18 6 6 18"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
     "alert": '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',

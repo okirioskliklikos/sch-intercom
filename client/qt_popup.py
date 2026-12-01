@@ -1,0 +1,421 @@
+"""Παράθυρο ανακοίνωσης στον Client (Ζωντανή ανακοίνωση Α3, PySide6).
+
+Mockup: zontani-anakoinosi c-ribbon («Φάσμα») και A3/popup-apl («Απλό»), docs/ui-style.md §10.
+
+- 760×400 στο κέντρο της οθόνης, πάντα από πάνω, **χωρίς** να γίνεται ενεργό παράθυρο
+  (``WA_ShowWithoutActivating``, ``WindowDoesNotAcceptFocus``): ό,τι γράφει ο χρήστης
+  συνεχίζει να πηγαίνει εκεί που ήταν.
+- Το ✕ κρύβει μόνο το παράθυρο αυτής της ανακοίνωσης· ο ήχος συνεχίζει.
+- Ο timer του animation (25 fps) τρέχει μόνο όσο φαίνεται το παράθυρο.
+- «Φάσμα» σε GPU (``qt_spectrum_gl``)· χωρίς OpenGL κατευθείαν «Απλό». Η σχεδίαση QPainter του
+  «Φάσματος» εδώ μένει μόνο για τα μικρά καρέ του διαλόγου (ίδια εικόνα).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+import random
+import time
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPainter, QPainterPath,
+                           QPen, QPixmap, QPolygonF)
+from PySide6.QtWidgets import QApplication, QWidget
+
+from client import popup as pp
+from shared.ui import icons, theme
+
+#: Αποχρώσεις του token ``spectrum`` στην κορδέλα (όπως το demo 33 που εγκρίθηκε).
+_GLOW = (176, 117, 242)
+_EDGE = (139, 72, 221)
+_IDLE_FILL = (157, 101, 224)
+_IDLE_EDGE = (115, 61, 195)
+_RING = (91, 43, 173)
+_BANDS = ((0, .30), (.08, .35), (.17, .40), (.25, .45), (.33, .50), (.42, .55), (.50, .60))
+
+
+def _rgb(color: str) -> tuple[int, int, int]:
+    value = QColor(color)
+    return value.red(), value.green(), value.blue()
+
+
+def _pen(rgb, alpha: int, width: float) -> QPen:
+    result = QPen(QColor(*rgb, alpha), width)
+    result.setCapStyle(Qt.PenCapStyle.RoundCap)
+    result.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    return result
+
+
+class AnnouncementPopup(QWidget):
+    """Το παράθυρο· ``begin`` στην αρχή της ανακοίνωσης, κλείνει μόνο του (``Presence``)."""
+
+    #: (διάρκεια s, % CPU) στο τέλος μιας εμφάνισης με μέτρηση.
+    measured = Signal(float, float)
+    closed = Signal()
+
+    def __init__(self, taps: pp.Taps, choice: pp.AnimationChoice, presence: pp.Presence, *,
+                 scale: float = 1.0, cpu: pp.CpuMeter | None = None,
+                 clock: Callable[[], float] = time.monotonic,
+                 rng: random.Random | None = None,
+                 gl: Callable[[], dict | None] | None = None):
+        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
+                 Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        super().__init__(None, flags)
+        self.setObjectName("announcementPopup")
+        self.setWindowTitle(pp.TITLE)
+        self.setWindowIcon(icons.app_icon())
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.taps = taps
+        self.choice = choice
+        self.presence = presence
+        self.cpu = cpu or pp.CpuMeter()
+        self.clock = clock
+        self.rng = rng or random.Random()
+        self.scale = scale
+        #: Ελάχιστο πάχος γραμμών (px)· μόνο στα μικρά καρέ του διαλόγου.
+        self.min_pen = 0.0
+        self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.POPUP_H))
+        self.mode = choice.mode
+        self.frames = 0
+        self.dismissed = False
+        #: Χρόνοι εμφάνισης/κλεισίματος (µs, ίδιο ρολόι με το --test-report).
+        self.opened_t: int | None = None
+        self.closed_t: int | None = None
+        self._started = 0.0
+        self._last = 0.0
+        self._reset_models()
+        self._ripples: list[tuple[float, float]] = []
+        self._ribbon = np.zeros(pp.POINTS)
+        self._bumps: list[np.ndarray] = []
+        self._layer: QImage | None = None
+        self._speaker: QPixmap | None = None
+        #: «Φάσμα» σε GPU (απόφαση χρήστη 1/12/2026)· ``gl()`` → πληροφορίες OpenGL ή None.
+        self.gl_probe = gl if gl is not None else _gl_probe
+        self.stage: QWidget | None = None
+        self._logo = icons.app_pixmap(self.px(20))
+        self._close_icon = icons.pixmap("close", theme.WHITE, self.px(18))
+        self.timer = QTimer(self)
+        self.timer.setInterval(1000 // pp.FPS)
+        self.timer.timeout.connect(self.tick)
+
+    def px(self, value: float) -> int:
+        return max(1, int(value * self.scale + 0.5))
+
+    def _w(self, width: float) -> float:
+        return max(width * self.scale, self.min_pen)
+
+    def _reset_models(self) -> None:
+        self.meter = pp.LevelMeter()
+        self.ripples = pp.Ripples(self.rng)
+        self.spectrum = pp.Spectrum()
+        self.idle = pp.IdleBumps(self.rng)
+
+    # --- κύκλος ζωής -------------------------------------------------------------------
+    def begin(self) -> None:
+        """Νέα ανακοίνωση: animation από τη ρύθμιση, κέντρο οθόνης, χωρίς ενεργοποίηση."""
+        self.mode = self.choice.mode
+        self.dismissed = False
+        self.frames = 0
+        self._reset_models()
+        self._started = self._last = self.clock()
+        self.opened_t, self.closed_t = time.monotonic_ns() // 1000, None
+        if self.mode == pp.SPECTRUM and not self._spectrum_stage():
+            self.mode = pp.SIMPLE
+        if self.stage is not None:
+            self.stage.setVisible(self.mode == pp.SPECTRUM)
+        if self.mode == pp.SPECTRUM and self.choice.should_measure:
+            self.cpu.start()
+        self._center()
+        self.show()
+        self.timer.start()
+        self.tick()
+
+    def _spectrum_stage(self) -> bool:
+        """Η περιοχή OpenGL του «Φάσματος»· χωρίς OpenGL → μόνιμα «Απλό» (False)."""
+        if self.stage is not None:
+            return True
+        info = self.gl_probe()
+        if info is None:
+            self.choice.no_gl("χωρίς OpenGL")
+            return False
+        try:
+            from client.qt_spectrum_gl import SpectrumGL
+        except ImportError as exc:
+            self.choice.no_gl(f"χωρίς Qt OpenGL: {exc}")
+            return False
+        self.stage = SpectrumGL(self.scale, self)
+        self.stage.setGeometry(self.stage_rect())
+        self.stage.failed.connect(self._gl_failed)
+        return True
+
+    def _gl_failed(self, error: str) -> None:
+        """Ο shader/οδηγός απέτυχε: αυτή η ανακοίνωση συνεχίζει με «Απλό», και μόνιμα."""
+        print(f"[Client] «Φάσμα» σε OpenGL απέτυχε: {error.strip()[:300]}", flush=True)
+        self.cpu.stop()                      # η μέτρηση δεν αφορά το «Φάσμα»
+        self.choice.no_gl("σφάλμα OpenGL")
+        self.mode = pp.SIMPLE
+        if self.stage is not None:
+            self.stage.hide()
+        self.update()
+
+    def _center(self) -> None:
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        self.move(area.x() + (area.width() - self.width()) // 2,
+                  area.y() + (area.height() - self.height()) // 2)
+
+    def finish(self) -> None:
+        """Τέλος εμφάνισης (μόνο του ή με ✕)· η μέτρηση CPU κλείνει εδώ."""
+        self.timer.stop()
+        result = self.cpu.stop()
+        self.hide()
+        self.closed_t = time.monotonic_ns() // 1000
+        if result is not None:
+            seconds, percent = result
+            self.measured.emit(seconds, percent)
+            self.choice.measured(seconds, percent)
+        self.closed.emit()
+
+    def dismiss(self) -> None:
+        """✕: κρύβεται μέχρι την επόμενη ανακοίνωση· ο ήχος δεν σταματά."""
+        self.dismissed = True
+        self.finish()
+
+    # --- animation -----------------------------------------------------------------------
+    def tick(self) -> None:
+        now = self.clock()
+        dt = min(0.2, max(0.0, now - self._last))
+        self._last = now
+        if self.mode == pp.SIMPLE:
+            level = self.meter.update(self.taps.latest(pp.LEVEL_WINDOW), dt)
+            self._ripples = self.ripples.update(now - self._started, level)
+        else:
+            levels = self.spectrum.update(self.taps.latest(pp.WINDOW))
+            self._ribbon = pp.ribbon(levels)
+            self._bumps = self.idle.update(now - self._started)
+            if self.stage is not None:
+                self.stage.set_shape(self._ribbon, self._bumps)
+                self.stage.update()
+        self.frames += 1
+        # Μόνο η περιοχή του animation ξαναζωγραφίζεται (τίτλος/κείμενο μένουν).
+        self.update(self.stage_rect())
+        if self.presence.should_close():
+            self.finish()
+
+    # --- σχεδίαση ------------------------------------------------------------------------
+    def stage_rect(self) -> QRect:
+        half = self.px(pp.RADIUS + pp.WAVE_HEIGHT + 6)
+        center_y = self.px(pp.TITLE_H) + self.px(pp.CENTER_Y)
+        return QRect(self.width() // 2 - half, center_y - half, 2 * half, 2 * half)
+
+    def close_rect(self) -> QRectF:
+        size = self.px(pp.TITLE_H)
+        return QRectF(self.width() - size, 0, size, size)
+
+    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if self.close_rect().contains(event.position()):
+            self.dismiss()
+            return
+        super().mousePressEvent(event)
+
+    def paintEvent(self, _event) -> None:   # noqa: N802 (Qt)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        width, title = self.width(), self.px(pp.TITLE_H)
+        painter.fillRect(self.rect(), QColor(theme.CARD_BG))
+        painter.fillRect(QRectF(0, 0, width, title), QColor(theme.PRIMARY_DARK))
+        logo = self.px(20)
+        painter.drawPixmap(QPointF(self.px(14), (title - logo) / 2), self._logo)
+        font = QFont(QApplication.font())
+        font.setWeight(QFont.Weight.Medium)
+        painter.setFont(font)
+        painter.setPen(QColor(theme.WHITE))
+        painter.drawText(QRectF(self.px(44), 0, width - self.px(100), title),
+                         Qt.AlignmentFlag.AlignVCenter, pp.TITLE)
+        icon = self.px(18)
+        rect = self.close_rect()
+        painter.drawPixmap(QPointF(rect.center().x() - icon / 2, rect.center().y() - icon / 2),
+                           self._close_icon)
+        center = QPointF(width / 2, title + self.px(pp.CENTER_Y))
+        if self.mode == pp.SIMPLE:
+            self._paint_simple(painter, center)
+        elif self.stage is None:
+            self._paint_spectrum(painter, center)   # μόνο στα καρέ του διαλόγου
+        caption = QFont(QApplication.font())
+        painter.setFont(caption)
+        painter.setPen(QColor(theme.TEXT_MUTED))
+        painter.drawText(QRectF(0, title + self.px(pp.CAPTION_Y) - self.px(15), width,
+                                self.px(30)), Qt.AlignmentFlag.AlignCenter, pp.CAPTION)
+        painter.end()
+
+    def _paint_simple(self, painter: QPainter, center: QPointF) -> None:
+        painter.setPen(Qt.PenStyle.NoPen)
+        for radius, alpha in self._ripples:
+            color = QColor(theme.LIVE)
+            color.setAlphaF(max(0.0, min(1.0, alpha)))
+            painter.setBrush(color)
+            painter.drawEllipse(center, radius * self.scale, radius * self.scale)
+        painter.setPen(QPen(QColor(theme.LIVE_DARK), self._w(pp.CIRCLE_BORDER)))
+        painter.setBrush(QColor(theme.LIVE))
+        radius = pp.CIRCLE / 2 * self.scale
+        painter.drawEllipse(center, radius, radius)
+        size = self.px(pp.ICON_SIZE)
+        if self._speaker is None or self._speaker.width() != size * 2:
+            self._speaker = icons.pixmap("announcements", theme.WHITE, size, stroke_width=2.0)
+        painter.drawPixmap(QPointF(center.x() - size / 2, center.y() - size / 2), self._speaker)
+
+    def _contour(self, center: QPointF, span: np.ndarray) -> list[QPointF]:
+        radius = (pp.RADIUS + span) * self.scale
+        xs = center.x() + radius * pp.COS
+        ys = center.y() + radius * pp.SIN
+        return [QPointF(x, y) for x, y in zip(xs.tolist(), ys.tolist())]
+
+    def _outline(self, center: QPointF, span: np.ndarray) -> QPainterPath:
+        path = QPainterPath()
+        previous = False
+        for point, active in zip(self._contour(center, span), (np.abs(span) > .22).tolist()):
+            if active:
+                if previous:
+                    path.lineTo(point)
+                else:
+                    path.moveTo(point)
+            previous = active
+        return path
+
+    @staticmethod
+    def _band(painter: QPainter, outer: list[QPointF], inner: list[QPointF], rgb,
+              alpha: int) -> None:
+        path = QPainterPath()
+        path.addPolygon(QPolygonF(outer + inner[::-1]))
+        path.closeSubpath()
+        painter.fillPath(path, QColor(*rgb, alpha))
+
+    def _paint_spectrum(self, painter: QPainter, center: QPointF) -> None:
+        main = _rgb(theme.SPECTRUM)
+        circle = self._contour(center, np.zeros(pp.POINTS)) if self._bumps else []
+        for span in self._bumps:
+            self._band(painter, self._contour(center, span), circle, _IDLE_FILL, 90)
+            painter.strokePath(self._outline(center, span), _pen(_IDLE_EDGE, 90, self._w(.9)))
+        span = self._ribbon
+        if span.max() > .22:
+            side = self.px(pp.SIDE)
+            ratio = self.devicePixelRatioF()
+            pixels = round(side * ratio)
+            if self._layer is None or self._layer.width() != pixels:
+                # Στην ανάλυση της οθόνης (π.χ. 125%), ώστε η κορδέλα να μη θολώνει.
+                self._layer = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
+                self._layer.setDevicePixelRatio(ratio)
+            self._layer.fill(Qt.GlobalColor.transparent)
+            local = QPointF(side / 2, side / 2)
+            layer = QPainter(self._layer)
+            layer.setRenderHint(QPainter.RenderHint.Antialiasing)
+            outer = self._contour(local, span)
+            opacity = 0.0
+            for position, target in _BANDS:
+                alpha = round(255 * (target - opacity) / (1 - opacity))
+                self._band(layer, outer, self._contour(local, span * position), main, alpha)
+                opacity += (1 - opacity) * alpha / 255
+            edge = self._outline(local, span)
+            layer.strokePath(edge, _pen(_GLOW, 55, self._w(3.8)))
+            layer.strokePath(edge, _pen(_EDGE, 100, self._w(1.9)))
+            layer.strokePath(edge, _pen(main, 255, self._w(.8)))
+            layer.end()
+            corner = QPointF(center.x() - side / 2, center.y() - side / 2)
+            painter.save()
+            painter.translate(center)
+            painter.rotate(90)
+            painter.setOpacity(.5)
+            painter.drawImage(QPointF(-side / 2, -side / 2), self._layer)
+            painter.restore()
+            painter.drawImage(corner, self._layer)
+        painter.setPen(_pen(_RING, 225, self._w(1.35)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        radius = pp.RADIUS * self.scale
+        painter.drawEllipse(center, radius, radius)
+
+    def dump(self) -> dict:
+        return {"visible": self.isVisible(), "mode": self.mode, "frames": self.frames,
+                "dismissed": self.dismissed, "measuring": self.cpu.running,
+                "opened_t": self.opened_t, "closed_t": self.closed_t,
+                "gl_frames": getattr(self.stage, "frames", None),
+                "width": self.width(), "height": self.height()}
+
+
+def _gl_probe() -> dict | None:
+    try:
+        from client.qt_spectrum_gl import gl_info
+    except ImportError:
+        return None
+    return gl_info()
+
+
+#: Περιοχή γύρω από το κέντρο που φαίνεται στα εικονίδια του διαλόγου (px του mockup).
+PREVIEW_HALF = pp.RADIUS + pp.WAVE_HEIGHT
+
+
+def _preview_voice() -> np.ndarray:
+    """Συνθετικό φωνήεν (160 Hz με αρμονικές και δύο formants) για το καρέ του «Φάσματος»."""
+    t = np.arange(pp.WINDOW) / pp.RATE
+    voice = np.zeros_like(t)
+    for k in range(1, 40):
+        f = 160 * k
+        if f >= pp.RATE / 2:
+            break
+        gain = 1 / k + .8 * np.exp(-((f - 600) / 250) ** 2) + .5 * np.exp(-((f - 1800) / 400) ** 2)
+        voice += gain * np.sin(2 * np.pi * f * t + k)
+    return (voice / np.abs(voice).max() * .45).astype(np.float32)
+
+
+def preview_pixmap(mode: str, size: int, *, ratio: float = 2.0) -> QPixmap:
+    """Ένα καρέ του πραγματικού animation (ίδιος κώδικας σχεδίασης) για τον διάλογο."""
+    pixels = max(1, round(size * ratio))
+    popup = AnnouncementPopup(pp.Taps(), pp.AnimationChoice(), pp.Presence(),
+                              rng=random.Random(3), gl=lambda: None)
+    popup.mode = mode
+    popup.scale = pixels / (2 * PREVIEW_HALF)
+    popup.min_pen = ratio
+    if mode == pp.SIMPLE:
+        popup._ripples = [(pp.CIRCLE / 2 + 60, .07), (pp.CIRCLE / 2 + 40, .2),
+                          (pp.CIRCLE / 2 + 18, .33)]
+    else:
+        voice = _preview_voice()
+        for _ in range(8):
+            levels = popup.spectrum.update(voice)
+        popup._ribbon = pp.ribbon(levels)
+        popup._bumps = []
+    image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    center = QPointF(pixels / 2, pixels / 2)
+    if mode == pp.SIMPLE:
+        popup._paint_simple(painter, center)
+    else:
+        popup._paint_spectrum(painter, center)
+    painter.end()
+    popup.deleteLater()
+    result = QPixmap.fromImage(image)
+    result.setDevicePixelRatio(ratio)
+    return result
+
+
+class PopupController:
+    """Ανοίγει το παράθυρο μία φορά ανά ανακοίνωση (``live_since`` της κατάστασης)."""
+
+    def __init__(self, popup: AnnouncementPopup):
+        self.popup = popup
+        self._shown_for: float | None = None
+
+    def update(self, live_since: float | None) -> None:
+        if live_since is None or live_since == self._shown_for:
+            return
+        self._shown_for = live_since
+        if not self.popup.isVisible():
+            self.popup.begin()
+
+
+__all__ = ["AnnouncementPopup", "PopupController", "preview_pixmap"]

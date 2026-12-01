@@ -55,8 +55,10 @@ class ChimePlayer:
     δίνεται ψεύτικη. Το callback έχει την υπογραφή του sounddevice.
     """
 
-    def __init__(self, *, device=None, output: Callable | None = None):
+    def __init__(self, *, device=None, output: Callable | None = None, tap=None):
         self._output = output or _sounddevice_output(device)
+        #: Α3: ``tap.write(bytes, rate)`` με ό,τι παίζει, για το animation του Client.
+        self.tap = tap
         self._lock = threading.Lock()
         self._stream = None
         self._samples: array.array | None = None
@@ -102,6 +104,11 @@ class ChimePlayer:
                         chunk = self._apply_fade(chunk)
             data = chunk.tobytes()
             outdata[:len(data)] = data
+            if self.tap is not None and data:
+                try:
+                    self.tap.write(data, RATE)
+                except Exception:  # noqa: BLE001 — το animation δεν σταματά ποτέ τον ήχο
+                    pass
             if len(data) < len(outdata):
                 outdata[len(data):] = b"\0" * (len(outdata) - len(data))
                 _raise_stop()

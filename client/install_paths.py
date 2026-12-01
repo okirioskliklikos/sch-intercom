@@ -82,7 +82,21 @@ def load_settings(folder: Path | None = None) -> dict:
     return {"director_host": host if isinstance(host, str) and host else None,
             "device": device if type(device) is int and device >= 0 else None,
             # 5C2: κλίμακα παραθύρου Client (Πληροφορίες → Κλίμακα), None = προεπιλογή.
-            "ui_scale": scale if type(scale) is int and scale in UI_SCALES else None}
+            "ui_scale": scale if type(scale) is int and scale in UI_SCALES else None,
+            # Α3: animation του παραθύρου ανακοίνωσης («Φάσμα»/«Απλό»), αν μπήκε αυτόματα
+            # (% CPU, ημερομηνία) και πόσες χρήσεις του «Φάσματος» μετρήθηκαν (έως 3).
+            **_animation_settings(data)}
+
+
+def _animation_settings(data: dict) -> dict:
+    from client.status import ANIMATION_LABELS, ANIMATION_SPECTRUM, clean_animation_auto
+    mode = data.get("animation")
+    auto = data.get("animation_auto")
+    checks = data.get("spectrum_checks")
+    auto = clean_animation_auto(auto)
+    return {"animation": mode if mode in ANIMATION_LABELS else ANIMATION_SPECTRUM,
+            "animation_auto": auto,
+            "spectrum_checks": checks if type(checks) is int and 0 <= checks <= 3 else 0}
 
 
 def save_settings(folder: Path | None, **changes) -> dict:

@@ -294,7 +294,11 @@ def play_stream(
     new_identity: Callable[[dict], None] | None = None,
     sounds: Callable[[dict], None] | None = None,
     sound_cache=None,
+    taps=None,
+    presence=None,
 ) -> None:
+    """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
+    ανακοίνωσης (client.popup)."""
     import sounddevice as sd
     from client.chimes import ClientChimes
     from shared.chime import ChimePlayer
@@ -340,11 +344,21 @@ def play_stream(
             test_report.event("play", t=now_us() + ahead_us, seq=jitter.last_tag)
         if frames == BLOCK_SAMPLES:
             outdata[:] = block
+            if taps is not None:
+                try:
+                    taps.voice.write(block)
+                except Exception:  # noqa: BLE001 — το animation δεν σταματά ποτέ τον ήχο
+                    pass
         else:
             outdata[:] = bytes(len(outdata))
 
     # Α2: οι ήχοι έναρξης/λήξης σε δική τους έξοδο 48 kHz στην ίδια συσκευή.
-    chimes = ClientChimes(sound_cache, ChimePlayer(device=device), report=test_report)
+    chimes = ClientChimes(sound_cache,
+                          ChimePlayer(device=device, tap=taps.chime if taps is not None else None),
+                          report=test_report)
+    if presence is not None:
+        # Α3: το παράθυρο μένει όσο υπάρχει φωνή στην ουρά ή παίζει ήχος έναρξης/λήξης.
+        presence.attach(lambda: chimes.busy or jitter.mode != "αναμονή")
 
     with sd.RawOutputStream(
         samplerate=SAMPLE_RATE,
@@ -356,6 +370,8 @@ def play_stream(
         callback=on_audio,
     ) as output:
         output_latency_us = int(output.latency * 1_000_000)
+        if taps is not None:
+            taps.voice.delay = float(output.latency)
         if on_output is not None:
             try:
                 on_output(output)   # 5C1: όνομα συσκευής για τις «Πληροφορίες»
@@ -374,6 +390,8 @@ def play_stream(
                         change_status=change_status, new_identity=new_identity,
                         sounds=sounds, chimes=chimes)
         finally:
+            if presence is not None:
+                presence.attach(None)
             chimes.close()
             if volume is not None:
                 # Δίκτυο/τερματισμός: καλύτερα αποκατάσταση παρά παραμονή σε
@@ -708,6 +726,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help=argparse.SUPPRESS)
     # Μόνο για τις αυτόματες δοκιμές 4.4: γεγονότα λήψης/αναπαραγωγής σε αρχείο JSONL.
     parser.add_argument("--test-report", type=Path, default=None, help=argparse.SUPPRESS)
+    # Α3, μόνο για την πραγματική δοκιμή: όριο % CPU του «Φάσματος» (αντί για 10%).
+    parser.add_argument("--test-cpu-limit", type=float, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--test-no-gl", action="store_true", help=argparse.SUPPRESS)
     # 5C1: εικονίδιο tray και παράθυρο· χωρίς γραφικό περιβάλλον ή με --no-tray όπως πριν.
     parser.add_argument("--no-tray", action="store_true",
                         help="Χωρίς εικονίδιο tray και παράθυρο (μόνο κονσόλα)")
@@ -718,6 +739,31 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--clone-name-seconds", type=float, default=st.CLONE_NAME_SECONDS,
                         help=argparse.SUPPRESS)
     return parser
+
+
+def make_popup_parts(data_folder: Path, status: st.ClientStatus, *,
+                     cpu_limit: float | None = None, no_gl: bool = False) -> dict:
+    """Α3: δείγματα που παίζουν, «παίζει ακόμη» και ρύθμιση animation (χωρίς Qt)."""
+    try:
+        from client import popup
+    except ImportError as exc:    # παλιό περιβάλλον χωρίς numpy: χωρίς παράθυρο ανακοίνωσης
+        print(f"[Client] Χωρίς παράθυρο ανακοίνωσης (λείπει το numpy: {exc})", flush=True)
+        return {"taps": None, "presence": None, "choice": None}
+    try:
+        settings = load_settings(data_folder)
+    except ValueError:
+        settings = {}
+
+    def save(**fields) -> None:
+        save_settings(data_folder, **fields)
+
+    choice = popup.AnimationChoice(settings, save=save,
+                                   limit=popup.CPU_LIMIT if cpu_limit is None else cpu_limit)
+    status.update(animation={"mode": choice.mode, "auto": choice.auto})
+    parts = {"taps": popup.Taps(), "presence": popup.Presence(), "choice": choice}
+    if no_gl:
+        parts["gl"] = lambda: None      # μόνο δοκιμές: σαν υπολογιστής χωρίς OpenGL
+    return parts
 
 
 def apply_local_settings(args, settings: dict) -> None:
@@ -940,6 +986,11 @@ def main() -> None:
     # 5C3: κλώνος με γραφικό περιβάλλον· πρώτα όνομα στο παράθυρο (ή αυτόματα στη λήξη).
     gui = (not args.no_tray and st.tray_supported()
            and importlib.util.find_spec("PySide6") is not None)
+    # Α3: παράθυρο ανακοίνωσης μόνο με γραφικό περιβάλλον (και numpy).
+    popup_parts = make_popup_parts(data_folder, status, cpu_limit=args.test_cpu_limit,
+                                   no_gl=args.test_no_gl) \
+        if gui else \
+        {"taps": None, "presence": None, "choice": None}
     naming: dict = {"wait": False, "event": threading.Event(), "values": None}
     if reset_label == CLONED and clone_sponsor is not None and gui and \
             args.clone_name_seconds > 0:
@@ -970,6 +1021,8 @@ def main() -> None:
     history = st.History(args.identity_file.with_name(st.HISTORY_FILE)).load()
 
     def on_announcement(active: bool) -> None:
+        if popup_parts["presence"] is not None:
+            popup_parts["presence"].set_active(active)
         if active:
             history.begin(st.KIND_LIVE)
             status.update(live_since=time.time())
@@ -1136,7 +1189,8 @@ def main() -> None:
                         change_status=changes.on_status,
                         new_identity=lambda data: on_new_identity(data),
                         sounds=lambda manifest: sound_sync.trigger(manager_host, manifest),
-                        sound_cache=sound_sync.cache)
+                        sound_cache=sound_sync.cache,
+                        taps=popup_parts["taps"], presence=popup_parts["presence"])
         finally:
             changes.disconnected()
             current["connection"] = None
@@ -1292,7 +1346,7 @@ def main() -> None:
             else:
                 run_tray(status, history, network, stop=stop_network, dump_file=args.status_dump,
                          show_window=args.show_window, on_change=handle_change,
-                         on_scale=set_scale)
+                         on_scale=set_scale, popup=popup_parts)
                 print("Ο Client τερματίστηκε.", flush=True)
                 return
         network()

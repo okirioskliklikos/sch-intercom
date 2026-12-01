@@ -4,6 +4,9 @@
     python -m tools.client_demo --screenshot out.png [--tray tray.png]
     python -m tools.client_demo --screenshot out.png --dialog change|scale   (5C2)
     python -m tools.client_demo --state clone|clone-naming|new-identity   (5C3: όνομα κλώνου / αίτημα με σύσταση)
+    python -m tools.client_demo --animation spectrum|simple|auto [--dialog animation]   (Α3)
+    python -m tools.client_demo --popup [--popup-wav φωνή.wav] [--animation simple]
+        (Α3: παράθυρο ανακοίνωσης· με --screenshot στιγμιότυπο του παραθύρου μετά από 2 s)
 
 Χωρίς --screenshot ανοίγει το παράθυρο (και το εικονίδιο tray, αν υπάρχει)· τα δεδομένα
 είναι προσωρινά και σβήνονται στο κλείσιμο.
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -88,20 +92,109 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
     return status, history
 
 
+def popup_parts(animation: str) -> dict:
+    from client import popup as pp
+    settings = {"animation": pp.SIMPLE if animation in ("simple", "auto") else pp.SPECTRUM,
+                "spectrum_checks": pp.SPECTRUM_CHECKS}
+    if animation == "auto":
+        settings["animation_auto"] = {"percent": 17.0, "date": "2026-12-01"}
+    return {"taps": pp.Taps(), "presence": pp.Presence(), "choice": pp.AnimationChoice(settings)}
+
+
+def demo_voice(seconds: float = 12.0):
+    """Συνθετική «ομιλία»: συλλαβές ~4/s με φωνήεντα και παύσεις (σαν ανακοίνωση)."""
+    import numpy as np
+    rate = 16_000
+    rng = np.random.default_rng(3)
+    n = int(seconds * rate)
+    t = np.arange(n) / rate
+    f0 = 165 + 25 * np.sin(2 * np.pi * .7 * t)
+    phase = np.cumsum(2 * np.pi * f0 / rate)
+    voice = sum((1 / k) * np.sin(k * phase) * (1 + .8 * np.sin(2 * np.pi * (.9 + .3 * k) * t))
+                for k in range(1, 25))
+    envelope = np.zeros(n)
+    position = int(.3 * rate)
+    while position < n:
+        for _ in range(int(rng.integers(5, 11))):
+            if position >= n:
+                break
+            length = int(rate * rng.uniform(.14, .26))
+            shape = np.sin(np.linspace(0, np.pi, length)) ** .8 * rng.uniform(.4, 1)
+            end = min(n, position + length)
+            envelope[position:end] = shape[:end - position]
+            position += length + int(rate * rng.uniform(.02, .06))
+        position += int(rate * rng.uniform(.45, .8))
+    signal = voice * envelope
+    return (signal / np.abs(signal).max() * .6 * 32767).astype(np.int16).tobytes(), rate
+
+
+def read_wav(path: Path):
+    import wave
+    with wave.open(str(path), "rb") as stream:
+        if stream.getsampwidth() != 2 or stream.getnchannels() != 1 or \
+                stream.getframerate() not in (16_000, 48_000):
+            raise SystemExit("Χρειάζεται WAV 16-bit mono 16 ή 48 kHz.")
+        return stream.readframes(stream.getnframes()), stream.getframerate()
+
+
+def run_popup(app, tray, parts, args) -> int:
+    """Τροφοδοτεί το παράθυρο ανακοίνωσης ανά 20 ms σαν να έπαιζε ο ήχος."""
+    from PySide6.QtCore import QTimer
+    data, rate = read_wav(args.popup_wav) if args.popup_wav else demo_voice()
+    block = rate // 50 * 2
+    position = {"at": 0}
+    parts["presence"].set_active(True)
+    tray.status.update(live_since=time.time())
+    app.processEvents()
+
+    def feed():
+        chunk = data[position["at"]:position["at"] + block]
+        position["at"] += block
+        if not chunk:
+            parts["presence"].set_active(False)
+            return
+        (parts["taps"].voice if rate == 16_000 else parts["taps"].chime).write(chunk, rate)
+
+    timer = QTimer()
+    timer.timeout.connect(feed)
+    timer.start(20)
+    if args.screenshot:
+        until = time.monotonic() + 2.0
+        while time.monotonic() < until:
+            app.processEvents()
+            time.sleep(.005)
+        tray.popup.grab().save(str(args.screenshot))
+        print(f"Παράθυρο ανακοίνωσης: {args.screenshot}")
+        return 0
+    tray.popup.closed.connect(app.quit)
+    print("Το παράθυρο κλείνει 1 s μετά το τέλος του ήχου (ή με ✕).")
+    app.exec()
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--state", choices=STATES, default="connected")
     parser.add_argument("--tab", choices=("history", "info"), default=None)
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135),
                         default=None)
-    parser.add_argument("--dialog", choices=("change", "scale"), default=None,
-                        help="με --screenshot: και ο διάλογος «Αλλαγή…» ή «Κλίμακα»")
+    parser.add_argument("--dialog", choices=("change", "scale", "animation"), default=None,
+                        help="με --screenshot: και ο διάλογος «Αλλαγή…», «Κλίμακα» ή "
+                             "«Animation ανακοίνωσης»")
+    parser.add_argument("--animation", choices=("spectrum", "simple", "auto"),
+                        default="spectrum",
+                        help="Α3: ρύθμιση animation (auto = «Απλό» αυτόματα, 17%% CPU)")
+    parser.add_argument("--popup", action="store_true",
+                        help="Α3: παράθυρο ανακοίνωσης με ήχο δοκιμής (χωρίς ηχεία)")
+    parser.add_argument("--popup-wav", type=Path, default=None,
+                        help="WAV 16-bit mono 16/48 kHz για το --popup (αλλιώς συνθετική φωνή)")
     parser.add_argument("--screenshot", type=Path, default=None,
                         help="μόνο στιγμιότυπο παραθύρου (offscreen) και έξοδος")
     parser.add_argument("--tray", type=Path, default=None,
                         help="και στιγμιότυπο των εικονιδίων tray (πράσινο/κίτρινο/κόκκινο)")
     args = parser.parse_args()
-    if args.screenshot or args.tray:
+    # Στιγμιότυπα offscreen· το «Φάσμα» (--popup) θέλει OpenGL, άρα πραγματική οθόνη/Xvfb.
+    if (args.screenshot or args.tray) and not (args.popup and os.environ.get("DISPLAY")):
         from shared.ui.offscreen import use_offscreen
         use_offscreen()
     from client.qt_client import ClientTray, setup_application, tray_pixmap
@@ -111,7 +204,11 @@ def main() -> int:
     app = setup_application(ui_scale=args.scale)
     with tempfile.TemporaryDirectory(prefix="sch-intercom-client-demo-") as temp:
         status, history = build(Path(temp), args.state, time.time())
-        tray = ClientTray(status, history)
+        parts = popup_parts(args.animation)
+        status.update(animation={"mode": parts["choice"].mode, "auto": parts["choice"].auto})
+        tray = ClientTray(status, history, popup=parts)
+        if args.popup:
+            return run_popup(app, tray, parts, args)
         window = tray.window
         tab = args.tab or ("info" if args.state in ("pending", "update-failed", "clone",
                                                     "clone-naming",
