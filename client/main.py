@@ -22,6 +22,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_CLIENT_SETTINGS, MESSAGE_UPDATE_CHECK, MESSAGE_CHANGE_STATUS,
                           MESSAGE_NEW_IDENTITY, decode_new_identity,
                           MESSAGE_SOUNDS, decode_sounds,
+                          MESSAGE_CHIME, decode_chime,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
@@ -122,6 +123,7 @@ def pump_frames(
     change_status: Callable[[dict], None] | None = None,
     new_identity: Callable[[dict], None] | None = None,
     sounds: Callable[[dict], None] | None = None,
+    chimes=None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -130,11 +132,14 @@ def pump_frames(
     update_check: 5B2, ο Manager ζήτησε CHECK ενημέρωσης τώρα («Έναρξη τώρα»).
     change_status: 5C2, απάντηση του Director για το αίτημα αλλαγής αίθουσας/ονόματος.
     new_identity: 5C3, ο Director ζήτησε νέα ταυτότητα ({room, name, token}).
+    chimes: Α2, ήχοι έναρξης/λήξης (client.chimes.ClientChimes)· η ένταση ανακοίνωσης
+    επανέρχεται αφού τελειώσουν.
     sounds: Α1, λίστα ήχων ανακοινώσεων του Manager ({ρόλος: {sha256, size}}).
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     received = 0
     in_announcement = False
+    chime_open = False      # Α2: παίζει ο ήχος έναρξης και η φωνή δεν έχει έρθει ακόμη
     stop_received_at: float | None = None
     drained_at: float | None = None
     next_report = time.monotonic() + report_every_s
@@ -147,7 +152,8 @@ def pump_frames(
         last_valid = time.monotonic()
         if isinstance(message, Frame):
             if not in_announcement:
-                if volume is not None:
+                chimed, chime_open = chime_open, False
+                if volume is not None and not chimed:   # μετά τον ήχο έναρξης είναι ήδη ενεργή
                     try:
                         volume.begin()  # προετοιμασία πριν αρχίσει το prefill/η αναπαραγωγή
                     except Exception as exc:
@@ -195,9 +201,38 @@ def pump_frames(
                     sounds(decode_sounds(message.payload))
                 except ValueError as exc:
                     print(f"[Ήχοι] Αγνοείται λίστα ήχων: {exc}", flush=True)
+        elif message.kind == MESSAGE_CHIME:
+            try:
+                chime = decode_chime(message.payload)
+            except ValueError as exc:
+                print(f"[Ήχοι] Αγνοείται ήχος ανακοίνωσης: {exc}", flush=True)
+                chime = None
+            if chime is not None and chimes is not None:
+                if chime["role"] == "start" and not in_announcement:
+                    if volume is not None:
+                        try:
+                            volume.begin()     # ο ήχος έναρξης με την ένταση ανακοίνωσης
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"[ήχος] Αδυναμία προσωρινής έντασης: {exc}", flush=True)
+                    if announcement is not None:
+                        announcement.set(True)
+                    chime_open = True
+                    stop_received_at = drained_at = None
+                    chimes.start(chime["sha256"])
+                elif chime["role"] == "end":
+                    chimes.end(chime["sha256"], lambda: jitter.mode == "αναμονή")
         elif message.kind == MESSAGE_STREAM_STOP:
             if test_report is not None:
                 test_report.event("stop", underruns=jitter.underruns, dropped=jitter.dropped)
+            if chime_open and not in_announcement:
+                # Λήξη πριν αρχίσει η φωνή: ο ήχος έναρξης σβήνει απαλά, χωρίς ήχο λήξης.
+                chime_open = False
+                if chimes is not None:
+                    chimes.cancel()
+                if announcement is not None:
+                    announcement.set(False)
+                stop_received_at = time.monotonic()
+                drained_at = None
             if in_announcement:
                 jitter.finish_announcement()
                 in_announcement = False
@@ -207,8 +242,10 @@ def pump_frames(
                 drained_at = None
         # Μετά το STREAM_STOP περιμένουμε να αδειάσει η ουρά από το callback.
         # Τα KEEPALIVE ανά 0,5 s δίνουν περιθώριο και για τη latency της κάρτας.
-        if volume is not None and volume.active and not in_announcement:
-            if stop_received_at is not None and jitter.mode == "αναμονή":
+        if volume is not None and volume.active and not in_announcement and not chime_open:
+            if chimes is not None and chimes.busy:
+                drained_at = None      # η ένταση μένει όσο παίζει ήχος έναρξης/λήξης
+            elif stop_received_at is not None and jitter.mode == "αναμονή":
                 if drained_at is None:
                     drained_at = time.monotonic()
                 if time.monotonic() - drained_at >= AUDIO_RESTORE_GRACE_SECONDS:
@@ -256,8 +293,11 @@ def play_stream(
     change_status: Callable[[dict], None] | None = None,
     new_identity: Callable[[dict], None] | None = None,
     sounds: Callable[[dict], None] | None = None,
+    sound_cache=None,
 ) -> None:
     import sounddevice as sd
+    from client.chimes import ClientChimes
+    from shared.chime import ChimePlayer
 
     jitter = make_jitter_buffer(buffer_ms, fade_ms, resume_fade_ms, max_buffer_ms)
     jitter.standby()
@@ -303,6 +343,9 @@ def play_stream(
         else:
             outdata[:] = bytes(len(outdata))
 
+    # Α2: οι ήχοι έναρξης/λήξης σε δική τους έξοδο 48 kHz στην ίδια συσκευή.
+    chimes = ClientChimes(sound_cache, ChimePlayer(device=device), report=test_report)
+
     with sd.RawOutputStream(
         samplerate=SAMPLE_RATE,
         channels=CHANNELS,
@@ -329,8 +372,9 @@ def play_stream(
                         settings_callback=settings_callback, test_report=test_report,
                         announcement=announcement, update_check=update_check,
                         change_status=change_status, new_identity=new_identity,
-                        sounds=sounds)
+                        sounds=sounds, chimes=chimes)
         finally:
+            chimes.close()
             if volume is not None:
                 # Δίκτυο/τερματισμός: καλύτερα αποκατάσταση παρά παραμονή σε
                 # αυξημένη ένταση. Το κανονικό STOP περιμένει πρώτα το drain.
@@ -1091,7 +1135,8 @@ def main() -> None:
                         update_check=lambda: trigger_update(manager_host),
                         change_status=changes.on_status,
                         new_identity=lambda data: on_new_identity(data),
-                        sounds=lambda manifest: sound_sync.trigger(manager_host, manifest))
+                        sounds=lambda manifest: sound_sync.trigger(manager_host, manifest),
+                        sound_cache=sound_sync.cache)
         finally:
             changes.disconnected()
             current["connection"] = None

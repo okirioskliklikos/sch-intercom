@@ -115,6 +115,8 @@ def show_help() -> str:
   stats off     Διακοπή περιοδικών στατιστικών (προεπιλογή)
   all           Μετάδοση σε όλους τους Clients
   none          Παύση ομιλίας προς όλους
+  announce [αίθουσα ...]  Ανακοίνωση με ήχους: ήχος έναρξης, φωνή (σε όλους ή στις αίθουσες)
+  announce stop Λήξη ανακοίνωσης με ήχο λήξης (πριν από τη φωνή: ακύρωση χωρίς ήχο)
   room <όνομα>  Μετάδοση σε μία ή περισσότερες αίθουσες
   client <UUID> Μετάδοση σε έναν ή περισσότερους Clients
   revoke <UUID> [with-clones]  Ανάκληση Client και άμεση αποσύνδεσή του
@@ -578,15 +580,39 @@ def accept_clients(server: socket.socket, broadcaster: AudioBroadcaster,
         threading.Thread(target=admit, daemon=True, name=f"admit-{address}").start()
 
 
+class ConsoleControls:
+    """Α2: στόχοι της εντολής ``announce`` (ίδιο συμβόλαιο με το gui.AnnouncementControls)."""
+
+    def __init__(self, broadcaster: AudioBroadcaster):
+        self.broadcaster = broadcaster
+        self.active = False
+
+    def start(self, rooms: set[str] | None = None) -> None:
+        self.broadcaster.set_targets(rooms=rooms, client_ids=None if rooms is None else set())
+        self.active = True
+
+    def stop(self) -> None:
+        self.broadcaster.set_targets(rooms=set(), client_ids=set())
+        self.active = False
+
+
 def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  stats: DirectorStats, *, revoke=None,
                  enrollment: EnrollmentServer | None = None, trust=None,
                  controller=None, watcher=None, state_path=None,
-                 registry_file=None, tls_cert=None, sounds=None) -> None:
+                 registry_file=None, tls_cert=None, sounds=None, gate=None) -> None:
     """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
 
     ``sounds``: Α1, director.sounds.SoundDistributor της θύρας 50560.
+    ``gate``: Α2, η πύλη φωνής (gui.VoiceGate) μπροστά από μικρόφωνο/τόνο· ανοιχτή εκτός
+    από τον ήχο έναρξης της ``announce``.
     """
+    sequence = None
+    if gate is not None:
+        from director.chimes import AnnouncementChimes, AnnouncementSequence
+        chimes = (AnnouncementChimes(sounds.store, broadcaster, None)
+                  if sounds is not None else None)
+        sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes)
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
@@ -820,16 +846,36 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             elif command == "set-name" and len(values) >= 2 and trust is not None:
                 info = trust.update_info(values[0], broadcaster, name=" ".join(values[1:]))
                 print(f"Ενημερώθηκε όνομα: {info['name']}", flush=True)
+            elif command == "announce" and sequence is not None and values == ["stop"]:
+                sequence.stop()
+                remaining = sequence.remaining
+                print("Λήξη ανακοίνωσης" + (f" · ήχος λήξης {remaining:.1f} s" if remaining
+                                            else ""), flush=True)
+            elif command == "announce" and sequence is not None:
+                from director.chimes import PHASE_IDLE
+                if sequence.phase != PHASE_IDLE:
+                    print("Υπάρχει ήδη ανακοίνωση ή παίζει ο ήχος λήξης.", flush=True)
+                    continue
+                gate.close()            # η φωνή περνά μετά τον ήχο έναρξης
+                sequence.start(set(values) if values else None)
+                print("Ανακοίνωση σε " + (", ".join(values) if values else "όλους")
+                      + " · ήχος έναρξης, μετά φωνή", flush=True)
             elif command == "all" and not values:
+                if gate is not None:
+                    gate.open()
                 broadcaster.set_targets()
                 print("Μετάδοση σε όλους τους Clients", flush=True)
             elif command == "none" and not values:
                 broadcaster.set_targets(rooms=set(), client_ids=set())
                 print("Παύση ομιλίας προς όλους (σιωπηλά blocks)", flush=True)
             elif command == "room" and values:
+                if gate is not None:
+                    gate.open()
                 broadcaster.set_targets(rooms=set(values), client_ids=set())
                 print("Επιλεγμένες αίθουσες:", ", ".join(values), flush=True)
             elif command == "client" and values:
+                if gate is not None:
+                    gate.open()
                 broadcaster.set_targets(rooms=set(), client_ids=set(values))
                 print("Επιλεγμένοι Clients:", ", ".join(values), flush=True)
             else:
@@ -996,6 +1042,10 @@ def main() -> None:
             controller.startup()
             print(describe(load_manager_state(manager_state_path(args.registry_file))),
                   flush=True)
+            # Α2: πύλη φωνής για την «announce» (ανοιχτή: all/none/room όπως πριν).
+            from director.gui import VoiceGate
+            gate = VoiceGate(broadcaster)
+            gate.open()
             commands = threading.Thread(
                 target=command_loop, args=(broadcaster, stop, stats),
                 kwargs={"revoke": lambda cid: trust.revoke(cid, broadcaster),
@@ -1003,7 +1053,7 @@ def main() -> None:
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),
                         "registry_file": args.registry_file, "tls_cert": args.tls_cert,
-                        "sounds": updates.sounds},
+                        "sounds": updates.sounds, "gate": gate},
                 daemon=True, name="director-commands")
             commands.start()
             reporter = threading.Thread(
@@ -1029,12 +1079,12 @@ def main() -> None:
                         from shared.test_report import TestReport
                         tone_report = TestReport(args.test_report)
                         runtime.callback(tone_report.close)
-                    stream_test_tone(broadcaster, stop=stop, stats=stats,
+                    stream_test_tone(gate, stop=stop, stats=stats,
                                      melody=args.test_tone == "melody", report=tone_report,
                                      silent=args.test_tone == "silent",
                                      speech=args.test_tone == "speech")
                 else:
-                    stream_microphone(broadcaster, device=args.device, latency=args.latency,
+                    stream_microphone(gate, device=args.device, latency=args.latency,
                                       stop=stop, stats=stats)
             except KeyboardInterrupt:
                 print("\nΟ Director τερματίστηκε.", flush=True)

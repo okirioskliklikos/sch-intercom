@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-import threading
 
 from director.sounds import SoundDistributor, SoundError, SoundInfo, SoundStore
+from shared.chime import ChimeError, ChimePlayer
 from shared.default_sounds import duration_text
 
 TITLE = "Ήχοι ανακοινώσεων"
@@ -26,6 +26,8 @@ TEXT_NO_ROOMS = "καμία ενεργή αίθουσα"
 TEXT_NOT_SERVING = "Τους στέλνει μόνο ο Κύριος όταν εξυπηρετεί"
 TEXT_MISSING_ROOMS = "Δεν τους έχουν λάβει ακόμη: "
 TEXT_CHOOSE = "Επιλογή ήχου MP3"
+#: Α2: η έναρξη/λήξη ακούγεται και στον Director (από προεπιλογή ναι).
+TEXT_LOCAL = "Να ακούγονται και σε αυτόν τον υπολογιστή"
 FILTER = "Ήχος MP3 (*.mp3)"
 ICONS = {"start": "bell", "end": "bell", "alarm": "alert"}
 
@@ -48,8 +50,10 @@ class SoundsModel:
     """Για το SoundsPanel. ``online``: (UUID, αίθουσα) των συνδεδεμένων Clients."""
 
     def __init__(self, store: SoundStore, distributor: SoundDistributor | None = None, *,
-                 online: Callable[[], list[tuple[str, str]]] = lambda: []):
+                 online: Callable[[], list[tuple[str, str]]] = lambda: [],
+                 local: "LocalOption | None" = None):
         self.store = store
+        self.local = local
         self.distributor = distributor
         self.online = online
         #: Τελευταίο σφάλμα «Αλλαγή…» ανά ρόλο (κόκκινη γραμμή μέχρι την επόμενη ενέργεια).
@@ -96,72 +100,26 @@ class SoundsModel:
         return self.store.set_default(role)
 
 
-class LocalPlayer:
-    """«Ακρόαση» στον Director: αποκωδικοποίηση με miniaudio και έξοδος με sounddevice."""
+class LocalOption:
+    """Α2: «Να ακούγονται και σε αυτόν τον υπολογιστή» (``sounds_local`` στο director-gui.json)."""
 
-    RATE = 48_000
+    def __init__(self, value: bool = True, save: Callable[[bool], None] = lambda value: None):
+        self.value = bool(value)
+        self._save = save
 
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._stream = None
-        self._samples = None
-        self._position = 0
-        self.path: Path | None = None
-
-    def play(self, path: Path) -> None:
-        import array
-        import miniaudio
-        import sounddevice as sd
-        self.stop()
+    def set(self, value: bool) -> None:
+        self.value = bool(value)
         try:
-            # Από τη μνήμη: στα Windows το miniaudio δεν ανοίγει ελληνικά ονόματα αρχείων.
-            decoded = miniaudio.decode(Path(path).read_bytes(),
-                                       output_format=miniaudio.SampleFormat.SIGNED16,
-                                       nchannels=1, sample_rate=self.RATE)
-        except (miniaudio.DecodeError, OSError) as exc:
-            raise SoundError(f"«{Path(path).name}» δεν παίζει: {exc}") from exc
-        samples = array.array("h", decoded.samples)
+            self._save(self.value)
+        except OSError:
+            pass            # η επιλογή ισχύει μέχρι το κλείσιμο ακόμη κι αν δεν αποθηκεύτηκε
 
-        def callback(outdata, frames, _time, _status):
-            with self._lock:
-                chunk = samples[self._position:self._position + frames]
-                self._position += len(chunk)
-            data = chunk.tobytes()
-            outdata[:len(data)] = data
-            if len(data) < len(outdata):
-                outdata[len(data):] = b"\0" * (len(outdata) - len(data))
-                raise sd.CallbackStop
 
+class LocalPlayer(ChimePlayer):
+    """«Ακρόαση» στον Director (shared.chime)· τα σφάλματα ως ``SoundError`` για την καρτέλα."""
+
+    def play(self, path: Path) -> float:
         try:
-            stream = sd.RawOutputStream(samplerate=self.RATE, channels=1, dtype="int16",
-                                        callback=callback)
-            with self._lock:
-                self._samples, self._position, self.path = samples, 0, Path(path)
-                self._stream = stream
-            stream.start()
-        except Exception as exc:  # noqa: BLE001 — χωρίς κάρτα ήχου: μήνυμα, όχι κρασάρισμα
-            self.stop()
-            raise SoundError(f"Δεν βρέθηκε έξοδος ήχου: {exc}") from exc
-
-    @property
-    def progress(self) -> float | None:
-        """0..1 όσο παίζει· None όταν σταμάτησε."""
-        with self._lock:
-            stream, samples, position = self._stream, self._samples, self._position
-        if stream is None or samples is None:
-            return None
-        if not stream.active:      # το τέλος έπαιξε και από την κάρτα ήχου (CallbackStop)
-            self.stop()
-            return None
-        return min(1.0, position / max(1, len(samples)))
-
-    def stop(self) -> None:
-        with self._lock:
-            stream, self._stream = self._stream, None
-            self._samples, self.path = None, None
-        if stream is not None:
-            try:
-                stream.stop()
-                stream.close()
-            except Exception:  # noqa: BLE001
-                pass
+            return super().play(path)
+        except ChimeError as exc:
+            raise SoundError(str(exc)) from exc

@@ -499,6 +499,50 @@ class DirectorWindowTests(TestCase):
         self.assertEqual(window.hint.text(), HINT_IDLE)
         self.assertFalse(window.live_badge.isVisibleTo(window))
 
+    def test_chime_phases_follow_approved_mockup(self):
+        """Α2 (mockup m-chime / m-ending): ήχος έναρξης → live → ήχος λήξης."""
+        from unittest import mock
+        from director.qt_gui import HINT_CHIME_END, HINT_CHIME_START
+        from tests.test_chimes import FakeTimer
+        self.broadcaster = StatusBroadcaster(self.STATUS)
+        chimes = mock.Mock()
+        chimes.start.return_value = 3.0
+        chimes.end.return_value = 2.0
+        now = [10.0]
+        self.mic = DirectorMicrophone(FakeStream(), self.broadcaster, chimes=chimes,
+                                      timer=FakeTimer, clock=lambda: now[0])
+        self.window = window = DirectorWindow(self.broadcaster, self.mic)
+        window.timer.stop()
+        self.addCleanup(self.close)
+        button = window.announce_button
+        button.click()
+        self.assertEqual(window.hint.text(), HINT_CHIME_START)
+        self.assertEqual(window.hint.property("state"), "chime")
+        self.assertTrue(window.live_badge.isVisibleTo(window))
+        self.assertTrue(button.live)
+        self.assertFalse(button.waves_wanted())          # χωρίς κύματα πριν από τη φωνή
+        FakeTimer.last.fire()
+        window.refresh()
+        self.assertEqual(window.hint.text(), HINT_LIVE)
+        self.assertTrue(button.waves_wanted())
+        button.click()
+        self.assertEqual(window.hint.text(), HINT_CHIME_END)
+        self.assertTrue(button.ending and button.live and button.isEnabled())
+        self.assertTrue(window.live_badge.isVisibleTo(window))
+        button.click()                                   # δεν αντιδρά στον ήχο λήξης
+        self.assertFalse(self.mic.live)
+        self.assertEqual(chimes.start.call_count, 1)
+        now[0] += 2.5
+        window.refresh()
+        self.assertEqual(window.hint.text(), HINT_IDLE)
+        self.assertFalse(button.live or button.ending)
+        # Λήξη όσο παίζει ο ήχος έναρξης: ακύρωση χωρίς ήχο λήξης.
+        button.click()
+        button.click()
+        chimes.cancel.assert_called_once()
+        self.assertEqual(chimes.end.call_count, 1)
+        self.assertEqual(window.hint.text(), HINT_IDLE)
+
     def test_live_badge_keeps_circle_in_place(self):
         window = self.make(self.STATUS)
         window.show()

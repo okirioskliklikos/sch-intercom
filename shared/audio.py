@@ -4,7 +4,8 @@
 length (4) | sequence (4) | Director monotonic timestamp µs (8).
 Type 0 = PCM (640 bytes), 1 = KEEPALIVE, 2 = STREAM_STOP (χωρίς payload),
 3 = CLIENT_SETTINGS, 4 = UPDATE_CHECK (Φάση 5B2: «κάνε CHECK ενημέρωσης τώρα»),
-5 = CHANGE_STATUS, 6 = NEW_IDENTITY, 7 = SOUNDS (Ζωντανή ανακοίνωση Α1: λίστα ήχων).
+5 = CHANGE_STATUS, 6 = NEW_IDENTITY, 7 = SOUNDS (Ζωντανή ανακοίνωση Α1: λίστα ήχων),
+8 = CHIME (Α2: «παίξε τοπικά τον ήχο έναρξης/λήξης»).
 Από τη Φάση 5B2 ο Client δέχεται και αγνοεί άγνωστα μικρά μηνύματα ελέγχου, ώστε
 νέα μηνύματα να μη χρειάζονται αλλαγή πρωτοκόλλου.
 Η έκδοση σύνδεσης ελέγχεται χωριστά στο shared.identity.
@@ -40,6 +41,10 @@ MESSAGE_NEW_IDENTITY = 6
 #: Α1 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): ποιοι ήχοι έναρξης/λήξης/συναγερμού ισχύουν,
 #: JSON {ρόλος: {sha256, size}} (shared.default_sounds). Παλιότερος Client το αγνοεί.
 MESSAGE_SOUNDS = 7
+#: Α2 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): «παίξε τοπικά τον ήχο», JSON {role, sha256}.
+#: Πηγαίνει μόνο στους επιλεγμένους, στην ίδια FIFO ουρά με τα PCM και το STREAM_STOP.
+MESSAGE_CHIME = 8
+CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
 HEADER_BYTES = _HEADER.size
@@ -191,6 +196,29 @@ def decode_sounds(payload: bytes) -> dict:
         raise ValueError("Invalid sounds message") from exc
     from shared.default_sounds import check_manifest
     return check_manifest(data)
+
+
+def encode_chime(role: str, sha256: str) -> bytes:
+    """Director → Client (Α2): παίξε τώρα τον ήχο έναρξης ή (μόλις τελειώσει η φωνή) λήξης."""
+    payload = json.dumps({"role": role, "sha256": sha256}, sort_keys=True,
+                         separators=(",", ":")).encode("ascii")
+    decode_chime(payload)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_CHIME, len(payload), 0, 0) + payload
+
+
+def decode_chime(payload: bytes) -> dict:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Chime payload too large")
+    try:
+        data = json.loads(payload.decode("ascii"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid chime message") from exc
+    from shared.default_sounds import is_hash
+    if not isinstance(data, dict) or set(data) != {"role", "sha256"} \
+            or data["role"] not in CHIME_ROLES or not is_hash(data["sha256"]):
+        raise ValueError("Invalid chime message")
+    return data
 
 
 def send_frame(connection: socket.socket, pcm: bytes, seq: int = 0,

@@ -33,6 +33,8 @@ ONLINE = "#2e9e4f"
 CONNECTED = "#2e8b57"
 LIVE = "#c62828"
 LIVE_LIGHT = "#f6d5d5"
+#: Α2: κουμπί ανακοίνωσης όσο παίζει ο ήχος λήξης (mockup m-ending).
+LIVE_ENDING = "#d98c8c"
 LIVE_DARK = "#a51f1f"         # hover κόκκινου κουμπιού (Διακοπή εξυπηρέτησης)
 ALARM_TEXT = "#8e1c1c"        # κείμενο κόκκινης μπάρας ειδοποίησης
 APP_ICON = "#0e7490"
@@ -56,6 +58,7 @@ TOKENS: dict[str, str] = {
     "connected": CONNECTED,
     "live": LIVE,
     "live_light": LIVE_LIGHT,
+    "live_ending": LIVE_ENDING,
     "live_dark": LIVE_DARK,
     "alarm_text": ALARM_TEXT,
     "app_icon": APP_ICON,
@@ -295,6 +298,10 @@ QMainWindow, #page {{
 }}
 #announceHint[state="error"] {{
     color: {LIVE};
+}}
+#announceHint[state="chime"] {{
+    color: {PRIMARY};
+    font-weight: 600;
 }}
 #connection {{
     color: {CONNECTED};
