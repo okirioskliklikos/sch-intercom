@@ -67,6 +67,8 @@ class AudioBroadcaster:
         #: 5C3: (client_id, IP) → (frame «Νέα ταυτότητα», λήξη)
         self._identity_commands: dict[tuple[str, str], tuple[bytes, float]] = {}
         self.clock: Callable[[], float] = time.monotonic
+        #: Α1: τελευταία λίστα ήχων (MESSAGE_SOUNDS)· πηγαίνει και σε κάθε νέα σύνδεση.
+        self._sounds_frame: bytes | None = None
 
     @property
     def client_count(self) -> int:
@@ -200,6 +202,8 @@ class AudioBroadcaster:
             if change_status is not None:
                 # 5C2: σε κάθε σύνδεση ο Client μαθαίνει τι έγινε με το αίτημά του.
                 session.enqueue(encode_change_status(**change_status))
+            if self._sounds_frame is not None:
+                session.enqueue(self._sounds_frame)
             self._sessions[client_id] = session
             command = self._take_identity_command(client_id, _ip(address))
             if command is not None:
@@ -327,6 +331,30 @@ class AudioBroadcaster:
             for session in sessions:
                 session.enqueue(frame)
         return len(sessions)
+
+    def set_sounds(self, frame: bytes) -> int:
+        """Α1: νέα λίστα ήχων σε όλους τους συνδεδεμένους και στις επόμενες συνδέσεις."""
+        with self._lock:
+            self._sounds_frame = frame
+            sessions = list(self._sessions.values())
+            for session in sessions:
+                session.enqueue(frame)
+        return len(sessions)
+
+    def clear_sounds(self) -> None:
+        """Α1: ο Manager σταμάτησε να διανέμει (π.χ. έγινε Εφεδρικός)."""
+        with self._lock:
+            self._sounds_frame = None
+
+    def resend_sounds(self, client_ids) -> int:
+        """Α1: ξανά η λίστα ήχων σε όσους δεν ανέφεραν ότι έχουν τους τρέχοντες ήχους."""
+        with self._lock:
+            frame = self._sounds_frame
+            sessions = [self._sessions[cid] for cid in client_ids if cid in self._sessions]
+            if frame is not None:
+                for session in sessions:
+                    session.enqueue(frame)
+        return len(sessions) if frame is not None else 0
 
     def disconnect_client(self, client_id: str) -> None:
         """Drop an authenticated Client immediately on registry revocation."""

@@ -89,6 +89,18 @@ class DemoBroadcaster:
     def client_names(self):
         return dict(self.names)
 
+    def set_sounds(self, frame):
+        return 0
+
+    def clear_sounds(self):
+        pass
+
+    def resend_sounds(self, client_ids):
+        return 0
+
+    def clients_snapshot(self):
+        return sorted((cid, room) for cid, (room, online, _age) in self.status.items() if online)
+
     def set_notices(self, scenario: str) -> None:
         """4.3C2: ψεύτικοι «σε αναμονή» και ίδια ταυτότητα στον C2627-Γ1 · Board1."""
         if scenario in ("full", "both"):
@@ -350,13 +362,43 @@ def build_updates(root: Path, model, broadcaster, scenario: str):
     return updates
 
 
+def build_sounds(root: Path, broadcaster, scenario: str):
+    """Α1: Ρυθμίσεις → «Ήχοι». custom/error: δικός μας ήχος λήξης που δεν έχει φτάσει
+    σε δύο ενεργές αίθουσες· error: και απορριφθέν αρχείο μεγάλης διάρκειας."""
+    from director.sounds import SoundDistributor, SoundStore, sounds_dir
+    from director.sounds_view import SoundsModel
+    from shared.default_sounds import default_path
+    store = SoundStore(sounds_dir(root))
+    distributor = SoundDistributor(store)
+    distributor.attach(broadcaster)
+    if scenario in ("custom", "error"):
+        custom = root / "ληξη-σχολικη.mp3"
+        custom.write_bytes(default_path("end").read_bytes())
+        store.set_custom("end", custom)
+    online = broadcaster.clients_snapshot()
+    rooms = sorted({room for _, room in online})
+    late = set(rooms[:2]) if scenario in ("custom", "error") else set()
+    manifest = store.manifest()
+    for client_id, room in online:
+        have = [entry["sha256"] for role, entry in manifest.items()
+                if not (role == "end" and room in late)]
+        distributor.record(client_id, have)
+    model = SoundsModel(store, distributor, online=broadcaster.clients_snapshot)
+    if scenario == "error":
+        model.errors["end"] = ("«ληξη-μεγαλη.mp3» διαρκεί 0:48 (όριο 0:15). "
+                               "Κρατήθηκε ο προηγούμενος.")
+    return model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--width", type=int, default=None, help="πλάτος παραθύρου")
     parser.add_argument("--role", choices=ROLE_SCENARIOS, default="primary",
                         help="σενάριο Κύριου/Εφεδρικού")
     parser.add_argument("--tab", choices=("computers", "certificates", "updates",
-                                          "maintenance", "appearance"), default=None)
+                                          "maintenance", "appearance", "sounds"), default=None)
+    parser.add_argument("--sounds", choices=("default", "custom", "error"), default="default",
+                        help="Α1: σενάριο Ρυθμίσεις → «Ήχοι»")
     parser.add_argument("--updates", choices=("normal", "off", "missing", "empty"),
                         default="normal", help="5B3: σενάριο Ρυθμίσεις → «Ενημερώσεις»")
     parser.add_argument("--notices", choices=("none", "full", "duplicate", "both"),
@@ -399,7 +441,8 @@ def main() -> None:
             window = DirectorWindow(broadcaster, DirectorMicrophone(fake_stream, broadcaster),
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
-                                    updates=updates)
+                                    updates=updates,
+                                    sounds=build_sounds(root, broadcaster, args.sounds))
             if args.width:
                 window.resize(args.width, 900)
             window.show()
@@ -408,7 +451,8 @@ def main() -> None:
                 window.security_page.show_tab("Πιστοποιητικά")
             if args.page == "settings":
                 window.settings_page.show_tab({"maintenance": "Συντήρηση",
-                                               "appearance": "Εμφάνιση"}.get(
+                                               "appearance": "Εμφάνιση",
+                                               "sounds": "Ήχοι"}.get(
                                                    args.tab, "Ενημερώσεις"))
             if args.screenshot:
                 for _ in range(5):

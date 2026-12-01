@@ -63,7 +63,7 @@ JSON_SECTIONS = {"enrollment_pending", "last_seen", "gui_settings"}
 LAST_BACKUP = "last-backup.json"
 LAST_RESTORE = "last-restore.json"
 SECTION_NAMES = frozenset({"tls_identity", "client_registry", *FILES, "media_manifest",
-                           "updates_manifest"})
+                           "updates_manifest", "sounds"})
 #: 5B3: ρύθμιση ενημερώσεων Client (auto, τρέχον/προηγούμενο πακέτο). Τα .sicu ΔΕΝ μπαίνουν
 #: στο κρυπτογραφημένο backup (16 MiB όριο)· προαιρετικό αντίγραφο στον φάκελο «<όνομα>-updates».
 UPDATES_LABELS = ("current", "previous")
@@ -212,6 +212,51 @@ def _valid_update_entry(entry) -> bool:
             and type(entry["size"]) is int and entry["size"] > 0)
 
 
+def _sounds_section(base: Path) -> dict | None:
+    """Α1: οι δικοί μας ήχοι ανακοινώσεων (≤2 MB ο καθένας) μέσα στο κρυπτογραφημένο backup.
+    Χωρίς δικό μας ήχο δεν γράφεται ενότητα (επαναφορά = προκαθορισμένοι)."""
+    from director.sounds import SoundStore, sounds_dir
+    store = SoundStore(sounds_dir(base))
+    config = store.config()
+    files = {}
+    for role, entry in sorted(config["sounds"].items()):
+        path = store.folder / entry["file"]
+        try:
+            data = path.read_bytes()
+        except OSError:
+            del config["sounds"][role]      # λείπει: στην επαναφορά παίζει ο προκαθορισμένος
+            continue
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            del config["sounds"][role]
+            continue
+        files[entry["file"]] = _b64(data)
+    if not config["sounds"]:
+        return None
+    return {"schema": 1, "config": config, "files": files}
+
+
+def _valid_sounds(section: dict) -> bool:
+    from director.sounds import valid_entry
+    from shared.default_sounds import ROLES
+    config, files = section.get("config"), section.get("files")
+    if not isinstance(config, dict) or not isinstance(config.get("sounds"), dict) \
+            or not isinstance(files, dict):
+        return False
+    entries = config["sounds"]
+    if any(role not in ROLES or not valid_entry(entry) for role, entry in entries.items()):
+        return False
+    if set(files) != {entry["file"] for entry in entries.values()}:
+        return False
+    for entry in entries.values():
+        try:
+            data = _un64(files[entry["file"]])
+        except (ValueError, TypeError):
+            return False
+        if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            return False
+    return True
+
+
 def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
     manifest = contents["manifest"]
     sections = contents["sections"]
@@ -253,6 +298,9 @@ def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
                     or type(e.get("size")) is not int or e["size"] < 0
                     for e in entries):
                 raise BackupError("Μη έγκυρο manifest MP3.")
+        elif name == "sounds":
+            if not _valid_sounds(section):
+                raise BackupError("Μη έγκυρη ενότητα ήχων.")
         elif name == "updates_manifest":
             config = section.get("config")
             if (not isinstance(config, dict) or not isinstance(config.get("auto"), bool)
@@ -320,6 +368,9 @@ def create(out: Path, password: str, *, registry_file: Path, tls_cert: Path,
     updates = _updates_config(registry_file.parent)
     if updates is not None:
         sections["updates_manifest"] = {"schema": 1, "config": updates}
+    sounds = _sounds_section(registry_file.parent)
+    if sounds is not None:
+        sections["sounds"] = sounds
     created = _now()
     manifest = {
         "backup_format": FORMAT, "created_at": created, "app_version": _app_version(),
@@ -482,6 +533,7 @@ def _summary(manifest: dict, sections: dict, warnings: list[str]) -> dict:
             "sections": sorted(sections),
             "mp3": len(sections.get("media_manifest", {}).get("files", [])),
             "updates": [e["version"] for e in update_packages(sections.get("updates_manifest"))],
+            "sounds": sorted(sections.get("sounds", {}).get("config", {}).get("sounds", {})),
             "warnings": warnings}
 
 
@@ -682,6 +734,27 @@ def restore(path: Path, password: str, *, registry_file: Path, tls_cert: Path,
                               "stage": str(updates_stage.resolve()),
                               "previous": str((previous_dir / "updates" / CONFIG_FILE).resolve()),
                               "had_previous": updates_target.exists()})
+            # Α1: ήχοι ανακοινώσεων. Backup χωρίς ενότητα = προκαθορισμένοι (το sounds.json
+            # φεύγει)· τα αρχεία που δεν αναφέρονται πια σβήνονται στην επόμενη εκκίνηση.
+            from director.sounds import CONFIG_FILE as SOUNDS_CONFIG, sounds_dir
+            sounds_target = sounds_dir(base)
+            sound_files = {}
+            if sections.get("sounds"):
+                sound_files = {name: _un64(encoded)
+                               for name, encoded in sections["sounds"]["files"].items()}
+                sound_files[SOUNDS_CONFIG] = canonical(sections["sounds"]["config"])
+            elif (sounds_target / SOUNDS_CONFIG).exists():
+                sound_files[SOUNDS_CONFIG] = None
+            for filename, content in sorted(sound_files.items()):
+                target = sounds_target / filename
+                stage = None
+                if content is not None:
+                    stage = staging / "sounds" / filename
+                    _write_exclusive(stage, content)
+                moves.append({"target": str(target.resolve()),
+                              "stage": None if stage is None else str(stage.resolve()),
+                              "previous": str((previous_dir / "sounds" / filename).resolve()),
+                              "had_previous": target.exists()})
             # 4.2D1: τοπικός ρόλος ΔΕΝ μεταφέρεται στο backup. Με κάθε restore,
             # ο νέος υπολογιστής γίνεται Εφεδρικός χωρίς εξυπηρέτηση.
             # Συμμετέχει στο ίδιο journal, ώστε το rollback να επαναφέρει την

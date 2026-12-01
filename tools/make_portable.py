@@ -31,7 +31,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("client", "shared", "director", "tools")
-REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "pycaw")
+REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "pycaw")
 EMBED_URL = "https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
 ZIP_NAME = "sch-intercom-client.zip"
 FOLDER = "sch-intercom-client"
@@ -114,7 +114,8 @@ def code_files(root: Path = ROOT) -> list[Path]:
         for path in sorted((root / package).rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
-            if path.suffix == ".py" or (package == "tools" and path.suffix in (".ps1", ".sh")):
+            if path.suffix == ".py" or (package == "tools" and path.suffix in (".ps1", ".sh")) \
+                    or (package == "shared" and path.suffix == ".mp3"):
                 found.append(path.relative_to(root))
     return found
 

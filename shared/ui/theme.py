@@ -192,6 +192,10 @@ UPDATES_COMPUTERS_MIN = 560 # κάτω από αυτό η κάρτα «Υπολ�
 UPDATES_VERSION_COLUMN = 78 # στήλη «Έκδοση»
 UPDATES_STATE_COLUMN = 255  # στήλη «Κατάσταση» (κείμενο + μπάρα λήψης)
 UPDATES_PROGRESS = 90       # μπάρα λήψης 90×6
+SOUNDS_CARD = 760           # Ρυθμίσεις → Ήχοι: κάρτα «Ήχοι ανακοινώσεων» (Α1)
+SOUNDS_NAME_COLUMN = 200    # στήλη ονόματος ήχου
+SOUNDS_DURATION_COLUMN = 44 # στήλη διάρκειας «0:03»
+SOUNDS_PROGRESS = 220       # μπάρα «Ακρόαση» 220×4
 DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
 KV_GAP = 18                 # απόσταση ετικέτας–τιμής
@@ -214,6 +218,7 @@ def stylesheet(metrics: Metrics | None = None) -> str:
     # Πλήρως στρογγυλεμένα pill: ακτίνα = μισό ελάχιστο ύψος (Qt αγνοεί μεγαλύτερη).
     pill_radius = (2 * px(6) + px(20) + 2) // 2
     pill_small_radius = (2 * px(2) + px(16) + 2) // 2
+    pill_compact_radius = (2 * px(4) + px(20) + 2) // 2
     check = (ASSETS_DIR / "check.svg").as_posix()
     radio_dot = (ASSETS_DIR / "radio_dot.svg").as_posix()
     return f"""
@@ -584,6 +589,38 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {LIVE};
     font-weight: 500;
 }}
+#soundRow {{
+    border: none;
+    border-top: 1px solid {CARD_BORDER};
+}}
+#soundName {{
+    font-weight: 600;
+}}
+#soundFile[default="true"], #soundDuration {{
+    color: {TEXT_MUTED};
+}}
+#soundFile[default="false"] {{
+    font-weight: 600;
+}}
+#soundDist {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#soundDist[tone="warn"] {{
+    color: {PENDING_TEXT};
+}}
+#soundError {{
+    color: {LIVE};
+}}
+#pill[compact="true"] {{
+    padding: {px(4)}px {px(14)}px;
+    border-radius: {pill_compact_radius}px;
+}}
+#pill[playing="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+    color: {PRIMARY};
+}}
 #updProgress {{
     background: {SIDEBAR_BG};
     border: none;
@@ -717,7 +754,8 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 QDialog#maintenanceDialog {{
     background: {WINDOW_BG};
 }}
-QScrollArea, #roomGrid, #securityBody, #maintenanceBody, #appearanceBody, #updatesBody {{
+QScrollArea, #roomGrid, #securityBody, #maintenanceBody, #appearanceBody, #updatesBody,
+#soundsBody {{
     background: transparent;
     border: none;
 }}

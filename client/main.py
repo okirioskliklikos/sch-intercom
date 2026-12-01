@@ -21,6 +21,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           DTYPE, SAMPLE_RATE, Frame, MESSAGE_STREAM_STOP,
                           MESSAGE_CLIENT_SETTINGS, MESSAGE_UPDATE_CHECK, MESSAGE_CHANGE_STATUS,
                           MESSAGE_NEW_IDENTITY, decode_new_identity,
+                          MESSAGE_SOUNDS, decode_sounds,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
@@ -38,6 +39,7 @@ from shared.manager_pin import load_pin, save_pin
 from client.install_paths import MANAGER_CERT, Layout, data_dir, load_settings, save_settings
 from client.changes import ChangeController, watch_inbox
 from client.updater import AnnouncementState, Updater, peer_host
+from client.sounds import FOLDER as SOUNDS_FOLDER, SoundCache, SoundSync
 from client.supervisor import RESULT_FILE, TRIAL_ENV, send_command
 from shared.update_protocol import UPDATE_PORT
 from client.identity_reset import (CLONED, PREVIOUS, archive_identity, check_clone,
@@ -119,6 +121,7 @@ def pump_frames(
     update_check: Callable[[], None] | None = None,
     change_status: Callable[[dict], None] | None = None,
     new_identity: Callable[[dict], None] | None = None,
+    sounds: Callable[[dict], None] | None = None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -127,6 +130,7 @@ def pump_frames(
     update_check: 5B2, ο Manager ζήτησε CHECK ενημέρωσης τώρα («Έναρξη τώρα»).
     change_status: 5C2, απάντηση του Director για το αίτημα αλλαγής αίθουσας/ονόματος.
     new_identity: 5C3, ο Director ζήτησε νέα ταυτότητα ({room, name, token}).
+    sounds: Α1, λίστα ήχων ανακοινώσεων του Manager ({ρόλος: {sha256, size}}).
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     received = 0
@@ -185,6 +189,12 @@ def pump_frames(
                     print(f"[Client] Αγνοείται εντολή νέας ταυτότητας: {exc}", flush=True)
                 else:
                     new_identity(data)
+        elif message.kind == MESSAGE_SOUNDS:
+            if sounds is not None:
+                try:
+                    sounds(decode_sounds(message.payload))
+                except ValueError as exc:
+                    print(f"[Ήχοι] Αγνοείται λίστα ήχων: {exc}", flush=True)
         elif message.kind == MESSAGE_STREAM_STOP:
             if test_report is not None:
                 test_report.event("stop", underruns=jitter.underruns, dropped=jitter.dropped)
@@ -245,6 +255,7 @@ def play_stream(
     on_output: Callable[[object], None] | None = None,
     change_status: Callable[[dict], None] | None = None,
     new_identity: Callable[[dict], None] | None = None,
+    sounds: Callable[[dict], None] | None = None,
 ) -> None:
     import sounddevice as sd
 
@@ -317,7 +328,8 @@ def play_stream(
                         report=lambda line: print(line, flush=True), volume=volume,
                         settings_callback=settings_callback, test_report=test_report,
                         announcement=announcement, update_check=update_check,
-                        change_status=change_status, new_identity=new_identity)
+                        change_status=change_status, new_identity=new_identity,
+                        sounds=sounds)
         finally:
             if volume is not None:
                 # Δίκτυο/τερματισμός: καλύτερα αποκατάσταση παρά παραμονή σε
@@ -986,6 +998,11 @@ def main() -> None:
         threading.Thread(target=send, daemon=True, name="trial-ok").start()
 
     current: dict = {"connection": None}
+    # Α1: ήχοι ανακοινώσεων από τον Manager (και χωρίς εγκατάσταση, π.χ. σε δοκιμές).
+    sound_sync = SoundSync(SoundCache(args.identity_file.with_name(SOUNDS_FOLDER)),
+                           lambda: ident["client_id"], lambda: ident["context"],
+                           server_name=args.tls_server_name, port=args.update_port,
+                           announcement=announcement).start()
 
     def on_settings(info: dict) -> None:
         name = info["name"] or socket.gethostname()[:64]
@@ -1073,7 +1090,8 @@ def main() -> None:
                         test_report=test_report, announcement=announcement,
                         update_check=lambda: trigger_update(manager_host),
                         change_status=changes.on_status,
-                        new_identity=lambda data: on_new_identity(data))
+                        new_identity=lambda data: on_new_identity(data),
+                        sounds=lambda manifest: sound_sync.trigger(manager_host, manifest))
         finally:
             changes.disconnected()
             current["connection"] = None

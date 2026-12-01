@@ -73,6 +73,11 @@ _PATHS = {
                      '<path d="M21.5 16.5a4 4 0 1 1-1.3-3l1.3 1.2"/><path d="M21.5 12v2.7h-2.7"/>'),
     "swap": '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
     "play": '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+    "play_outline": '<path d="M7 4.5v15l12-7.5z"/>',
+    "bell": ('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/>'
+             '<path d="M10 20a2 2 0 0 0 4 0"/>'),
+    "folder": ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5'
+               'a2 2 0 0 1-2-2z"/>'),
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
     "alert": '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',

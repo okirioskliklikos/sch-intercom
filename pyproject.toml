@@ -7,7 +7,7 @@ name = "school-intercom"
 version = "0.1.0"
 description = "Experimental LAN school intercom audio prototype"
 requires-python = ">=3.10"
-dependencies = ["sounddevice>=0.5,<1", "cryptography>=42"]
+dependencies = ["sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59"]
 
 [project.optional-dependencies]
 # Γραφικό περιβάλλον: Director (`director.main --gui`) και tray/παράθυρο Client (5C1).
@@ -18,6 +18,8 @@ include = ["director*", "client*", "shared*"]
 
 [tool.setuptools.package-data]
 "shared.ui" = ["assets/*.svg"]
+# Ζωντανή ανακοίνωση Α1: προκαθορισμένοι ήχοι έναρξης/λήξης/συναγερμού.
+"shared" = ["sounds/*.mp3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

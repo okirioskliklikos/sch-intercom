@@ -581,10 +581,14 @@ class DirectorWindow(QMainWindow):
                  layout_settings: Path | None = None,
                  maintenance=None, maintenance_options: dict | None = None,
                  role=None, role_options: dict | None = None,
-                 updates=None, updates_options: dict | None = None):
+                 updates=None, updates_options: dict | None = None,
+                 sounds=None, sounds_options: dict | None = None):
         super().__init__()
         # 5B3: Ρυθμίσεις → «Ενημερώσεις» (director.updates_view.UpdatesModel)· None = χωρίς tab.
         self.updates = updates
+        # Α1: Ρυθμίσεις → «Ήχοι» (director.sounds_view.SoundsModel)· None = χωρίς tab.
+        self.sounds = sounds
+        self._sounds_options = dict(sounds_options or {})
         self._updates_options = dict(updates_options or {})
         # Κύριος/Εφεδρικός (director.security.RoleModel)· None = χωρίς μητρώο (δοκιμές).
         self.role = role
@@ -747,6 +751,8 @@ class DirectorWindow(QMainWindow):
             options["restart_app"] = self.restart_for_scale
             options["updates"] = self.updates
             options["updates_options"] = self._updates_options
+            options["sounds"] = self.sounds
+            options["sounds_options"] = self._sounds_options
             self.settings_page = SettingsPage(self.maintenance, start_restore=self.start_restore,
                                               restore_blocked=self.restore_blocked, **options)
             self.pages.addWidget(self.settings_page)
@@ -1653,8 +1659,10 @@ class GuiRuntime:
                  maintenance_options: dict | None = None,
                  role_options: dict | None = None,
                  quit_app: Callable[[], None] | None = None,
-                 updates=None, updates_options: dict | None = None):
+                 updates=None, updates_options: dict | None = None,
+                 sounds_options: dict | None = None):
         self.args = args
+        self.sounds_options = sounds_options or {}
         # Φάση 5B2: θύρα ενημερώσεων Client· 5B3: Ρυθμίσεις → «Ενημερώσεις».
         self.updates = updates
         self.updates_options = updates_options or {}
@@ -1749,6 +1757,12 @@ class GuiRuntime:
                 self.updates.store, self.updates.status, rooms=security.rooms,
                 primary=lambda: load_manager_role(state_file).role == "primary")
             security.update_versions = updates_model.versions
+        sounds_model = None
+        if self.updates is not None and getattr(self.updates, "sounds", None) is not None:
+            from director.sounds_view import SoundsModel
+            distributor = self.updates.sounds
+            sounds_model = SoundsModel(distributor.store, distributor,
+                                       online=self.broadcaster.clients_snapshot)
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
         self.window = DirectorWindow(
@@ -1758,7 +1772,8 @@ class GuiRuntime:
             layout_settings=self.layout_settings,
             maintenance=maintenance, maintenance_options=options,
             role=role, role_options=self.role_options,
-            updates=updates_model, updates_options=self.updates_options)
+            updates=updates_model, updates_options=self.updates_options,
+            sounds=sounds_model, sounds_options=self.sounds_options)
         if self.controller is not None:
             # Μόνο μήνυμα στην κονσόλα· στο παράθυρο τη σύγκρουση τη δείχνει η κόκκινη
             # ειδοποίηση και η επάνω μπάρα (όχι αναδυόμενα παράθυρα).

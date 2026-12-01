@@ -186,3 +186,51 @@ def parse_report(message: dict) -> dict:
     return {"state": state, "version": None if version is None else _version(version),
             "detail": _text(message.get("detail", ""), 300),
             "progress": None if progress is None else _int(progress, 0, 100)}
+
+
+# -- ήχοι ανακοινώσεων (Ζωντανή ανακοίνωση Α1) ------------------------------------------
+# Ίδια θύρα και mTLS με τις ενημερώσεις, αλλά πρώτο μήνυμα «sounds» αντί για «check»:
+#
+#     C → M  sounds       v, client_id, have (SHA-256 που έχει ήδη, μαζί οι προκαθορισμένοι)
+#     M → C  sounds-ok
+#     C → M  get-sound    sha256, offset
+#     M → C  sound-data   sha256, offset, size + bytes  |  busy retry  |  error reason
+#     C → M  sounds-have  have
+#     M → C  ok
+SOUNDS_PROTOCOL = 1
+SOUND_CHUNK_BYTES = 256 * 1024
+MAX_HAVE = 20
+
+
+def _have(value) -> list[str]:
+    from shared.default_sounds import is_hash
+    if not isinstance(value, list) or len(value) > MAX_HAVE or \
+            any(not is_hash(item) for item in value):
+        raise UpdateProtocolError("Άκυρη λίστα ήχων")
+    return sorted(set(value))
+
+
+def sounds_message(client_id: str, have) -> dict:
+    return {"type": "sounds", "v": SOUNDS_PROTOCOL, "client_id": client_id,
+            "have": sorted(set(have))[:MAX_HAVE]}
+
+
+def parse_sounds(message: dict) -> dict:
+    if message.get("type") != "sounds":
+        raise UpdateProtocolError("Αναμενόταν sounds")
+    if message.get("v") != SOUNDS_PROTOCOL:
+        raise UpdateProtocolError(f"Άγνωστη έκδοση ήχων (v{message.get('v')})")
+    return {"client_id": _text(message.get("client_id"), 64), "have": _have(message.get("have"))}
+
+
+def parse_sounds_have(message: dict) -> list[str]:
+    if message.get("type") != "sounds-have":
+        raise UpdateProtocolError("Αναμενόταν sounds-have")
+    return _have(message.get("have"))
+
+
+def parse_get_sound(message: dict) -> dict:
+    from shared.default_sounds import MAX_BYTES, is_hash
+    if message.get("type") != "get-sound" or not is_hash(message.get("sha256")):
+        raise UpdateProtocolError("Άκυρο get-sound")
+    return {"sha256": message["sha256"], "offset": _int(message.get("offset"), 0, MAX_BYTES)}
