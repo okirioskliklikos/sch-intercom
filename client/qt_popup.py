@@ -443,7 +443,7 @@ def _gl_probe() -> dict | None:
 
 
 #: Περιοχή γύρω από το κέντρο που φαίνεται στα εικονίδια του διαλόγου (px του mockup).
-PREVIEW_HALF = pp.RADIUS + pp.WAVE_HEIGHT
+PREVIEW_HALF = pp.RADIUS + pp.WAVE_HEIGHT + 6   # οι μύτες της κορδέλας χωρούν
 
 
 def _preview_voice() -> np.ndarray:
@@ -459,6 +459,26 @@ def _preview_voice() -> np.ndarray:
     return (voice / np.abs(voice).max() * .45).astype(np.float32)
 
 
+def _spectrum_frame(popup: "AnnouncementPopup") -> None:
+    """Το καρέ του «Φάσματος» που διάλεξε ο χρήστης για το εικονίδιο (2/12/2026): 60 καρέ
+    (2.4 s) πραγματικού animation με σταθερό συνθετικό ήχο, ρολόι και τυχαιότητα."""
+    clock = [0.0]
+    taps = pp.Taps(clock=lambda: clock[0])
+    popup.taps, popup.clock = taps, (lambda: clock[0])
+    popup.rng = random.Random(4)
+    popup._reset_models()
+    popup._started = popup._last = 0.0
+    popup.presence.set_active(True)
+    t = np.arange(pp.RATE * 3) / pp.RATE
+    sound = ((.5 * np.sin(2 * np.pi * 220 * t) + .3 * np.sin(2 * np.pi * 660 * t)
+              + .2 * np.sin(2 * np.pi * 1500 * t)) * (.6 + .4 * np.sin(2 * np.pi * 3 * t)))
+    block = pp.RATE // pp.FPS
+    for i in range(60):
+        clock[0] = (i + 1) / pp.FPS
+        taps.voice.write(sound[i * block:(i + 1) * block].astype(np.float32))
+        popup.tick()
+
+
 def preview_pixmap(mode: str, size: int, *, ratio: float = 2.0) -> QPixmap:
     """Ένα καρέ του πραγματικού animation (ίδιος κώδικας σχεδίασης) για τον διάλογο."""
     pixels = max(1, round(size * ratio))
@@ -472,11 +492,7 @@ def preview_pixmap(mode: str, size: int, *, ratio: float = 2.0) -> QPixmap:
         popup._ripples = [(pp.CIRCLE / 2 + 60, .07), (pp.CIRCLE / 2 + 40, .2),
                           (pp.CIRCLE / 2 + 18, .33)]
     else:
-        voice = _preview_voice()
-        for _ in range(8):
-            levels = popup.spectrum.update(voice)
-        popup._ribbon = pp.ribbon(levels)
-        popup._bumps = []
+        _spectrum_frame(popup)
     image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
