@@ -101,6 +101,24 @@ class CheckMp3Tests(unittest.TestCase):
         self.assertGreater(check_mp3(long, "alarm"), 15)   # ο συναγερμός έχει όριο 60 s
 
 
+    def test_greek_file_name_is_decoded_from_memory(self):
+        """Windows: το miniaudio δεν ανοίγει διαδρομές με ελληνικά· διαβάζουμε τα bytes εμείς."""
+        import miniaudio
+        path = self.root / "λήξη-σχολική.mp3"
+        path.write_bytes(ds.default_path("end").read_bytes())
+        refuse = mock.Mock(side_effect=miniaudio.DecodeError("cannot load/decode file"))
+        with mock.patch.object(miniaudio, "mp3_read_file_s16", refuse), \
+                mock.patch.object(miniaudio, "decode_file", refuse):
+            self.assertGreater(check_mp3(path, "end"), 1.0)
+            from director.sounds_view import LocalPlayer
+            with mock.patch("sounddevice.RawOutputStream") as stream:
+                player = LocalPlayer()
+                player.play(path)
+                player.stop()
+            stream.assert_called_once()
+        refuse.assert_not_called()
+
+
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

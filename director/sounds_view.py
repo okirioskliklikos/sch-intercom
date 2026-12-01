@@ -114,8 +114,10 @@ class LocalPlayer:
         import sounddevice as sd
         self.stop()
         try:
-            decoded = miniaudio.decode_file(str(path), output_format=miniaudio.SampleFormat.SIGNED16,
-                                            nchannels=1, sample_rate=self.RATE)
+            # Από τη μνήμη: στα Windows το miniaudio δεν ανοίγει ελληνικά ονόματα αρχείων.
+            decoded = miniaudio.decode(Path(path).read_bytes(),
+                                       output_format=miniaudio.SampleFormat.SIGNED16,
+                                       nchannels=1, sample_rate=self.RATE)
         except (miniaudio.DecodeError, OSError) as exc:
             raise SoundError(f"«{Path(path).name}» δεν παίζει: {exc}") from exc
         samples = array.array("h", decoded.samples)

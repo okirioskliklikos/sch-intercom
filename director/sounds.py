@@ -52,10 +52,14 @@ def sounds_dir(data_dir: Path) -> Path:
 
 
 def mp3_seconds(path: Path) -> float:
-    """Διάρκεια αποκωδικοποιώντας όλο το αρχείο (πιάνει και κομμένα/άκυρα MP3)."""
+    """Διάρκεια αποκωδικοποιώντας όλο το αρχείο (πιάνει και κομμένα/άκυρα MP3).
+
+    Το αρχείο διαβάζεται από την Python και αποκωδικοποιείται από τη μνήμη: στα Windows το
+    miniaudio δεν ανοίγει διαδρομές με ελληνικούς χαρακτήρες (π.χ. «λήξη.mp3»).
+    """
     import miniaudio
     try:
-        decoded = miniaudio.mp3_read_file_s16(str(path))
+        decoded = miniaudio.mp3_read_s16(Path(path).read_bytes())
     except (miniaudio.DecodeError, OSError, ValueError) as exc:
         raise SoundError(f"«{Path(path).name}» δεν διαβάζεται ως MP3.") from exc
     frames = len(decoded.samples) // max(1, decoded.nchannels)
