@@ -473,6 +473,31 @@ class PopupWindowTests(TestCase):
         self.assertTrue(popup._ripples)
         popup.finish()
 
+    def test_reselect_spectrum_after_shader_failure_gets_new_stage(self):
+        """Επανεπιλογή «Φάσμα» μετά από αποτυχία shader: νέο widget OpenGL, όχι το
+        αποτυχημένο (ok=False, δεν ζωγραφίζει)· νέα αποτυχία → πάλι «Απλό»."""
+        popup = self.make(gl=lambda: {"renderer": "test"})
+        self.presence.set_active(True)
+        popup.begin()
+        failed = popup.stage
+        failed.ok = False
+        popup._gl_failed("0:1: error")
+        popup.finish()
+        self.choice.choose(pp.SPECTRUM)           # ο χρήστης ξαναδιαλέγει «Φάσμα»
+        popup.begin()
+        self.assertEqual(popup.mode, pp.SPECTRUM)
+        self.assertIsNotNone(popup.stage)
+        self.assertIsNot(popup.stage, failed)
+        self.assertIsNone(failed.parent())
+        self.assertFalse(popup._stage_failed)
+        from client.qt_spectrum_gl import gl_info
+        if gl_info() is not None:                  # πραγματικό OpenGL: το νέο ζωγραφίζει
+            popup.stage.grabFramebuffer()
+            self.assertTrue(popup.stage.ok, popup.stage.error)
+        popup._gl_failed("0:1: error again")
+        self.assertEqual((popup.mode, self.choice.mode), (pp.SIMPLE, pp.SIMPLE))
+        popup.finish()
+
     def test_close_button_area(self):
         from PySide6.QtCore import QPointF
         popup = self.make()

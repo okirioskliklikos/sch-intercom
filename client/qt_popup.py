@@ -94,6 +94,7 @@ class AnnouncementPopup(QWidget):
         #: «Φάσμα» σε GPU (απόφαση χρήστη 1/12/2026)· ``gl()`` → πληροφορίες OpenGL ή None.
         self.gl_probe = gl if gl is not None else _gl_probe
         self.stage: QWidget | None = None
+        self._stage_failed = False
         self._logo = icons.app_pixmap(self.px(20))
         self._close_icon = icons.pixmap("close", theme.WHITE, self.px(18))
         self.timer = QTimer(self)
@@ -140,8 +141,17 @@ class AnnouncementPopup(QWidget):
 
     def _spectrum_stage(self) -> bool:
         """Η περιοχή OpenGL του «Φάσματος»· χωρίς OpenGL → μόνιμα «Απλό» (False)."""
-        if self.stage is not None:
+        if self.stage is not None and not self._stage_failed:
             return True
+        if self.stage is not None:
+            # Ο χρήστης ξαναδιάλεξε «Φάσμα» μετά από αποτυχία shader/οδηγού: το παλιό widget
+            # έμεινε με ok=False και δεν θα ζωγράφιζε ποτέ. Νέο widget, νέα προσπάθεια· αν
+            # αποτύχει ξανά, το _gl_failed γυρίζει πάλι μόνιμα στο «Απλό».
+            self.stage.hide()
+            self.stage.setParent(None)
+            self.stage.deleteLater()
+            self.stage = None
+        self._stage_failed = False
         info = self.gl_probe()
         if info is None:
             self.choice.no_gl("χωρίς OpenGL")
@@ -160,6 +170,7 @@ class AnnouncementPopup(QWidget):
         """Ο shader/οδηγός απέτυχε: αυτή η ανακοίνωση συνεχίζει με «Απλό», και μόνιμα."""
         print(f"[Client] «Φάσμα» σε OpenGL απέτυχε: {error.strip()[:300]}", flush=True)
         self.cpu.stop()                      # η μέτρηση δεν αφορά το «Φάσμα»
+        self._stage_failed = True
         self.choice.no_gl("σφάλμα OpenGL")
         self.mode = pp.SIMPLE
         if self.stage is not None:
