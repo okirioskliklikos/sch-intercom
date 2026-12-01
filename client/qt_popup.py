@@ -2,7 +2,7 @@
 
 Mockup: zontani-anakoinosi c-ribbon («Φάσμα») και A3/popup-apl («Απλό»), docs/ui-style.md §10.
 
-- Παράθυρο με πλαίσιο συστήματος (τίτλος, εικονίδιο, ✕), 760×360 περιεχόμενο στο κέντρο της
+- Παράθυρο με πλαίσιο συστήματος (τίτλος, εικονίδιο, ✕), περιεχόμενο 760×400 × κλίμακα (50% της οθόνης) στο κέντρο της
   οθόνης, πάντα από πάνω, και **παίρνει την εστίαση** (απόφαση χρήστη 1/12/2026· στα Windows
   με ``AttachThreadInput`` + ``SetForegroundWindow``, γιατί αλλιώς τα Windows μόνο
   αναβοσβήνουν το κουμπί στη γραμμή εργασιών).
@@ -80,6 +80,10 @@ class AnnouncementPopup(QWidget):
         self.clock = clock
         self.rng = rng or random.Random()
         self.scale = scale
+        #: Κλίμακα του Client· η κλίμακα του παραθύρου βγαίνει από την οθόνη (fit_scale).
+        self.base_scale = scale
+        #: Μεγέθυνση μόνο του animation (όχι αποστάσεων/κειμένου)· 1 στα καρέ του διαλόγου.
+        self.zoom = pp.ANIM_ZOOM
         #: Ελάχιστο πάχος γραμμών (px)· μόνο στα μικρά καρέ του διαλόγου.
         self.min_pen = 0.0
         self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.CONTENT_H))
@@ -109,8 +113,16 @@ class AnnouncementPopup(QWidget):
     def px(self, value: float) -> int:
         return max(1, int(value * self.scale + 0.5))
 
+    @property
+    def ascale(self) -> float:
+        """Κλίμακα του animation: του παραθύρου × ANIM_ZOOM."""
+        return self.scale * self.zoom
+
+    def apx(self, value: float) -> int:
+        return max(1, int(value * self.ascale + 0.5))
+
     def _w(self, width: float) -> float:
-        return max(width * self.scale, self.min_pen)
+        return max(width * self.ascale, self.min_pen)
 
     def _reset_models(self) -> None:
         self.meter = pp.LevelMeter()
@@ -138,6 +150,7 @@ class AnnouncementPopup(QWidget):
             self.stage.setVisible(self.mode == pp.SPECTRUM)
         if self.mode == pp.SPECTRUM and self.choice.should_measure:
             self.cpu.start()
+        self._fit_to_screen()
         self._center()
         self.show()
         self.raise_()
@@ -168,7 +181,7 @@ class AnnouncementPopup(QWidget):
         except ImportError as exc:
             self.choice.no_gl(f"χωρίς Qt OpenGL: {exc}")
             return False
-        self.stage = SpectrumGL(self.scale, self)
+        self.stage = SpectrumGL(self.ascale, self)
         self.stage.setGeometry(self.stage_rect())
         self.stage.failed.connect(self._gl_failed)
         return True
@@ -183,6 +196,22 @@ class AnnouncementPopup(QWidget):
         if self.stage is not None:
             self.stage.hide()
         self.update()
+
+    def _fit_to_screen(self) -> None:
+        """Μέγεθος ανάλογο της οθόνης (απόφαση χρήστη 2/12/2026): animation και αποστάσεις
+        μεγαλώνουν, το κείμενο μένει στο μέγεθος γραμμάτων του Client."""
+        screen = QGuiApplication.primaryScreen()
+        width = screen.availableGeometry().width() if screen is not None else 0
+        scale = pp.fit_scale(self.base_scale, width)
+        if abs(scale - self.scale) < 1e-6 and self.width() == self.px(pp.POPUP_W):
+            return
+        self.scale = scale
+        self._layer = None
+        self._speaker = None
+        self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.CONTENT_H))
+        if self.stage is not None:
+            self.stage.scale = self.ascale
+            self.stage.setGeometry(self.stage_rect())
 
     def _center(self) -> None:
         screen = QGuiApplication.primaryScreen()
@@ -253,7 +282,7 @@ class AnnouncementPopup(QWidget):
 
     # --- σχεδίαση ------------------------------------------------------------------------
     def stage_rect(self) -> QRect:
-        half = self.px(pp.RADIUS + pp.WAVE_HEIGHT + 6)
+        half = self.apx(pp.RADIUS + pp.WAVE_HEIGHT + 6)
         center_y = self.px(pp.CENTER_Y)
         return QRect(self.width() // 2 - half, center_y - half, 2 * half, 2 * half)
 
@@ -280,18 +309,18 @@ class AnnouncementPopup(QWidget):
             color = QColor(theme.LIVE)
             color.setAlphaF(max(0.0, min(1.0, alpha)))
             painter.setBrush(color)
-            painter.drawEllipse(center, radius * self.scale, radius * self.scale)
+            painter.drawEllipse(center, radius * self.ascale, radius * self.ascale)
         painter.setPen(QPen(QColor(theme.LIVE_DARK), self._w(pp.CIRCLE_BORDER)))
         painter.setBrush(QColor(theme.LIVE))
-        radius = pp.CIRCLE / 2 * self.scale
+        radius = pp.CIRCLE / 2 * self.ascale
         painter.drawEllipse(center, radius, radius)
-        size = self.px(pp.ICON_SIZE)
+        size = self.apx(pp.ICON_SIZE)
         if self._speaker is None or self._speaker.width() != size * 2:
             self._speaker = icons.pixmap("announcements", theme.WHITE, size, stroke_width=2.0)
         painter.drawPixmap(QPointF(center.x() - size / 2, center.y() - size / 2), self._speaker)
 
     def _contour(self, center: QPointF, span: np.ndarray) -> list[QPointF]:
-        radius = (pp.RADIUS + span) * self.scale
+        radius = (pp.RADIUS + span) * self.ascale
         xs = center.x() + radius * pp.COS
         ys = center.y() + radius * pp.SIN
         return [QPointF(x, y) for x, y in zip(xs.tolist(), ys.tolist())]
@@ -324,7 +353,7 @@ class AnnouncementPopup(QWidget):
             painter.strokePath(self._outline(center, span), _pen(_IDLE_EDGE, 90, self._w(.9)))
         span = self._ribbon
         if span.max() > .22:
-            side = self.px(pp.SIDE)
+            side = self.apx(pp.SIDE)
             ratio = self.devicePixelRatioF()
             pixels = round(side * ratio)
             if self._layer is None or self._layer.width() != pixels:
@@ -356,7 +385,7 @@ class AnnouncementPopup(QWidget):
             painter.drawImage(corner, self._layer)
         painter.setPen(_pen(_RING, 225, self._w(1.35)))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        radius = pp.RADIUS * self.scale
+        radius = pp.RADIUS * self.ascale
         painter.drawEllipse(center, radius, radius)
 
     def dump(self) -> dict:
@@ -366,7 +395,16 @@ class AnnouncementPopup(QWidget):
                 "opened_t": self.opened_t, "closed_t": self.closed_t,
                 "gl_frames": getattr(self.stage, "frames", None),
                 "usage": getattr(self, "usage", None),
-                "width": self.width(), "height": self.height()}
+                "width": self.width(), "height": self.height(), "scale": round(self.scale, 3),
+                "screen": _screen_size()}
+
+
+def _screen_size() -> list[int] | None:
+    screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return None
+    area = screen.availableGeometry()
+    return [area.width(), area.height()]
 
 
 def _force_foreground(widget: QWidget) -> None:
@@ -427,6 +465,7 @@ def preview_pixmap(mode: str, size: int, *, ratio: float = 2.0) -> QPixmap:
     popup = AnnouncementPopup(pp.Taps(), pp.AnimationChoice(), pp.Presence(),
                               rng=random.Random(3), gl=lambda: None)
     popup.mode = mode
+    popup.zoom = 1.0
     popup.scale = pixels / (2 * PREVIEW_HALF)
     popup.min_pen = ratio
     if mode == pp.SIMPLE:

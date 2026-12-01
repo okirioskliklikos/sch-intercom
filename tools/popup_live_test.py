@@ -301,8 +301,11 @@ class LiveTest:
         # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, ενώ το παράθυρο ανοίγει με την εντολή.
         ok = -0.8 <= after_start <= 1.0 and before_voice > 1.5 and \
             data["popup"]["mode"] == pp.SPECTRUM
+        popup = data["popup"]
+        screen = popup.get("screen") or ["?", "?"]
         return ok, (f"άνοιξε {after_start:+.2f} s από τον ήχο έναρξης, {before_voice:.2f} s "
-                    f"πριν από τη φωνή, «{pp.LABELS[data['popup']['mode']]}»")
+                    f"πριν από τη φωνή, «{pp.LABELS[popup['mode']]}»· οθόνη "
+                    f"{screen[0]}×{screen[1]} → παράθυρο {popup['width']}×{popup['height']}")
 
     def s04(self):
         data = self.first.get("data") or {}

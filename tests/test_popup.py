@@ -366,6 +366,17 @@ class ChimeTapTests(TestCase):
 
 
 @skipUnless(HAVE_QT, "PySide6")
+class FitScaleTests(TestCase):
+    """Μέγεθος ανάλογο της οθόνης (απόφαση χρήστη 2/12/2026): 50% του πλάτους, όχι μικρότερο."""
+
+    def test_half_screen_never_smaller_than_client_scale(self):
+        self.assertAlmostEqual(pp.fit_scale(1.0, 1920) * pp.POPUP_W, 960)
+        self.assertAlmostEqual(pp.fit_scale(0.9, 2560) * pp.POPUP_W, 1280)
+        self.assertEqual(pp.fit_scale(1.0, 1280), 1.0)       # μικρή οθόνη: όπως πριν
+        self.assertEqual(pp.fit_scale(1.5, 1920), 1.5)         # μεγάλη κλίμακα Client
+        self.assertEqual(pp.fit_scale(1.0, 0), 1.0)
+
+
 class PopupWindowTests(TestCase):
     @classmethod
     def setUpClass(cls):
@@ -399,6 +410,24 @@ class PopupWindowTests(TestCase):
         self.assertEqual(popup.windowTitle(), pp.TITLE)
         self.assertFalse(popup.windowIcon().isNull())
         self.assertEqual((popup.width(), popup.height()), (pp.POPUP_W, pp.CONTENT_H))
+
+    def test_window_follows_screen_but_text_does_not(self):
+        from unittest import mock
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QGuiApplication
+        popup = self.make({"animation": "simple"})
+        font_pt = popup.font().pointSizeF()
+        screen = QGuiApplication.primaryScreen()
+        with mock.patch.object(type(screen), "availableGeometry",
+                               return_value=QRect(0, 0, 1920, 1040)):
+            self.presence.set_active(True)
+            popup.begin()
+        self.assertEqual((popup.width(), popup.height()),
+                         (960, round(pp.CONTENT_H * 960 / pp.POPUP_W)))
+        self.assertAlmostEqual(popup.scale, 960 / pp.POPUP_W)
+        self.assertEqual(popup.font().pointSizeF(), font_pt)   # το κείμενο δεν μεγαλώνει
+        self.assertEqual(popup.dump()["scale"], round(960 / pp.POPUP_W, 3))
+        popup.finish()
 
     def test_close_is_ignored_while_announcement_plays(self):
         """✕/Alt+F4 όσο παίζει η ανακοίνωση: τίποτα· μετά το τέλος: κρύβει."""

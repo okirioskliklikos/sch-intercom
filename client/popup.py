@@ -35,11 +35,16 @@ FPS = 25
 
 # --- Παράθυρο (mockup c-ribbon / popup-apl) ------------------------------------------
 POPUP_W, POPUP_H = 760, 400
+#: Πλάτος του παραθύρου ως μέρος της οθόνης (απόφαση χρήστη 2/12/2026)· ποτέ μικρότερο από
+#: POPUP_W × κλίμακα του Client. Animation και αποστάσεις μεγαλώνουν, το κείμενο όχι.
+SCREEN_FRACTION = 0.5
 TITLE_H = 40
 #: Περιοχή περιεχομένου του παραθύρου (ο τίτλος είναι πλέον του συστήματος, απόφαση 1/12/2026).
-CONTENT_H = POPUP_H - TITLE_H
-CENTER_Y = 150                # κέντρο animation από την κορυφή της περιοχής κάτω από τον τίτλο
-CAPTION_Y = 300
+CONTENT_H = 400               # ψηλότερο για μεγαλύτερο animation (απόφαση χρήστη 2/12/2026)
+#: Το animation σχεδιάζεται ×ANIM_ZOOM σε σχέση με τα px του mockup (2/12/2026)· οι προεπισκοπήσεις 1.
+ANIM_ZOOM = 1.25
+CENTER_Y = 175                # κέντρο animation από την κορυφή του περιεχομένου
+CAPTION_Y = 350
 CLOSE_AFTER_SECONDS = 1.0     # μετά το τέλος του ήχου λήξης
 TITLE = "Ανακοίνωση από τη Διεύθυνση"
 CAPTION = "Μετάδοση ανακοίνωσης…"
@@ -547,5 +552,12 @@ class Presence:
             return now - self._idle_since >= CLOSE_AFTER_SECONDS
 
 
+def fit_scale(base: float, screen_width: float) -> float:
+    """Κλίμακα του παραθύρου ανακοίνωσης: SCREEN_FRACTION της οθόνης, όχι κάτω από ``base``."""
+    if screen_width <= 0:
+        return base
+    return max(base, SCREEN_FRACTION * screen_width / POPUP_W)
+
+
 __all__ = ["AnimationChoice", "AudioTap", "CpuMeter", "IdleBumps", "LevelMeter", "Presence",
-           "Ripples", "Spectrum", "Taps", "auto_text", "clean_settings", "level_of", "ribbon"]
+           "Ripples", "Spectrum", "Taps", "auto_text", "clean_settings", "fit_scale", "level_of", "ribbon"]
