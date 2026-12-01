@@ -98,6 +98,7 @@ class AnnouncementPopup(QWidget):
         self._close_icon = icons.pixmap("close", theme.WHITE, self.px(18))
         self.timer = QTimer(self)
         self.timer.setInterval(1000 // pp.FPS)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)   # Windows: αλλιώς ~20 fps
         self.timer.timeout.connect(self.tick)
 
     def px(self, value: float) -> int:

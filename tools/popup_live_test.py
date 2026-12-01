@@ -57,6 +57,29 @@ def foreground() -> tuple[int, str, str]:
     return int(hwnd or 0), name.value, title.value
 
 
+NOTEPAD_CLASS = "Notepad"
+
+
+def activate_notepad(timeout: float = 10.0) -> tuple[int, str, str]:
+    """Περιμένει το παράθυρο του Σημειωματαρίου και το κάνει ενεργό (αλλιώς ο έλεγχος του
+    βήματος 4 θα μετρούσε ό,τι άλλο ήταν ενεργό, π.χ. το μενού του tray)."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        hwnd = user32.FindWindowW(NOTEPAD_CLASS, None)
+        if hwnd:
+            user32.ShowWindow(hwnd, 9)              # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+            time.sleep(0.3)
+            current = foreground()
+            if current[1] == NOTEPAD_CLASS:
+                time.sleep(1.0)                     # σταθεροποίηση πριν από την ανακοίνωση
+                return foreground()
+        time.sleep(0.2)
+    return foreground()
+
+
 def usage_text(data: dict | None) -> str:
     """CPU του Client σε όλη την εμφάνιση του «Απλού»: μόνο πληροφορία, χωρίς όριο."""
     usage = ((data or {}).get("popup") or {}).get("usage")
@@ -226,8 +249,7 @@ class LiveTest:
         notepad = None
         if WINDOWS and self.visible:
             notepad = subprocess.Popen(["notepad.exe"])
-            time.sleep(2.5)
-            self.focus["before"] = foreground()
+            self.focus["before"] = activate_notepad()
             self.focus["during"] = set()
 
         def watch():
@@ -247,7 +269,9 @@ class LiveTest:
         opened = data["popup"]["opened_t"]
         after_start = (opened - info["start"]["t"]) / 1e6
         before_voice = (info["first"] - opened) / 1e6
-        ok = -0.3 <= after_start <= 1.0 and before_voice > 1.5 and \
+        # Το συμβάν «chime» γράφεται αφού ανοίξει η ροή ήχου· στα Windows αυτό (και η πρώτη
+        # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, ενώ το παράθυρο ανοίγει με την εντολή.
+        ok = -0.8 <= after_start <= 1.0 and before_voice > 1.5 and \
             data["popup"]["mode"] == pp.SPECTRUM
         return ok, (f"άνοιξε {after_start:+.2f} s από τον ήχο έναρξης, {before_voice:.2f} s "
                     f"πριν από τη φωνή, «{pp.LABELS[data['popup']['mode']]}»")
@@ -257,6 +281,10 @@ class LiveTest:
             return True, "SKIP (μόνο στα Windows με το παράθυρο στην οθόνη)"
         before = self.focus.get("before")
         during = self.focus.get("during") or set()
+        if not before or before[1] != NOTEPAD_CLASS:
+            return False, (f"το Σημειωματάριο δεν έγινε ενεργό πριν από την ανακοίνωση "
+                           f"(ενεργό: «{(before or (0, '', ''))[2]}», κλάση "
+                           f"{(before or (0, '', ''))[1]}): ο έλεγχος δεν έγινε")
         if not during:
             return False, "δεν καταγράφηκε ενεργό παράθυρο όσο φαινόταν το popup"
         stolen = [item for item in during if item[2] == POPUP_TITLE]
