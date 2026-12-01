@@ -3,7 +3,8 @@
 20-byte header: magic SI (2) | audio version (1) | type (1) |
 length (4) | sequence (4) | Director monotonic timestamp µs (8).
 Type 0 = PCM (640 bytes), 1 = KEEPALIVE, 2 = STREAM_STOP (χωρίς payload),
-3 = CLIENT_SETTINGS, 4 = UPDATE_CHECK (Φάση 5B2: «κάνε CHECK ενημέρωσης τώρα»).
+3 = CLIENT_SETTINGS, 4 = UPDATE_CHECK (Φάση 5B2: «κάνε CHECK ενημέρωσης τώρα»),
+5 = CHANGE_STATUS, 6 = NEW_IDENTITY, 7 = SOUNDS (Ζωντανή ανακοίνωση Α1: λίστα ήχων).
 Από τη Φάση 5B2 ο Client δέχεται και αγνοεί άγνωστα μικρά μηνύματα ελέγχου, ώστε
 νέα μηνύματα να μη χρειάζονται αλλαγή πρωτοκόλλου.
 Η έκδοση σύνδεσης ελέγχεται χωριστά στο shared.identity.
@@ -36,6 +37,9 @@ MESSAGE_UPDATE_CHECK = 4
 MESSAGE_CHANGE_STATUS = 5
 #: 5C3 (πρωτόκολλο σύνδεσης v9): «νέα ταυτότητα» από τον Director, JSON {room, name, token}.
 MESSAGE_NEW_IDENTITY = 6
+#: Α1 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): ποιοι ήχοι έναρξης/λήξης/συναγερμού ισχύουν,
+#: JSON {ρόλος: {sha256, size}} (shared.default_sounds). Παλιότερος Client το αγνοεί.
+MESSAGE_SOUNDS = 7
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
 HEADER_BYTES = _HEADER.size
@@ -165,6 +169,28 @@ def decode_new_identity(payload: bytes) -> dict:
             any(ch not in "0123456789abcdef" for ch in token):
         raise ValueError("Invalid new identity token")
     return data
+
+
+def encode_sounds(manifest: dict) -> bytes:
+    """Director → Client (Α1): η τρέχουσα λίστα ήχων· τα αρχεία ζητούνται στη θύρα 50560."""
+    from shared.default_sounds import check_manifest
+    payload = json.dumps(check_manifest(manifest), sort_keys=True,
+                         separators=(",", ":")).encode("ascii")
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Sounds payload too large")
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_SOUNDS, len(payload), 0, 0) + payload
+
+
+def decode_sounds(payload: bytes) -> dict:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Sounds payload too large")
+    try:
+        data = json.loads(payload.decode("ascii"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid sounds message") from exc
+    from shared.default_sounds import check_manifest
+    return check_manifest(data)
 
 
 def send_frame(connection: socket.socket, pcm: bytes, seq: int = 0,

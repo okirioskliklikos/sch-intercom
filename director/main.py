@@ -139,6 +139,8 @@ def show_help() -> str:
   registry import <αρχείο> merge [prefer-incoming] confirm  Συγχώνευση
   registry accept-current [confirm]   Συνέχεια με αυτό το μητρώο (νεότερο που ανέφεραν
                                       Clients θεωρείται χαμένο· μόνο Κύριος)
+  sounds        Ήχοι ανακοινώσεων και σε πόσες ενεργές αίθουσες έχουν φτάσει
+                 (αλλαγή: python -m director.sounds set/default)
   quit          Τερματισμός Director"""
 
 
@@ -580,8 +582,11 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  stats: DirectorStats, *, revoke=None,
                  enrollment: EnrollmentServer | None = None, trust=None,
                  controller=None, watcher=None, state_path=None,
-                 registry_file=None, tls_cert=None) -> None:
-    """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director."""
+                 registry_file=None, tls_cert=None, sounds=None) -> None:
+    """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
+
+    ``sounds``: Α1, director.sounds.SoundDistributor της θύρας 50560.
+    """
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
@@ -648,6 +653,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                 for client_id, room, addresses in broadcaster.duplicate_identities():
                     print(f"[Manager] Ίδια ταυτότητα σε δύο υπολογιστές: {client_id} ({room}) "
                           f"από {', '.join(addresses)}", flush=True)
+            elif command == "sounds" and not values and sounds is not None:
+                print(describe_sounds(sounds, broadcaster.clients_snapshot()), flush=True)
             elif command == "serve" and controller is not None:
                 if values in (["on"], ["on", "force"]):
                     controller.start(force=values == ["on", "force"])
@@ -995,7 +1002,8 @@ def main() -> None:
                         "enrollment": enrollment, "trust": trust,
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),
-                        "registry_file": args.registry_file, "tls_cert": args.tls_cert},
+                        "registry_file": args.registry_file, "tls_cert": args.tls_cert,
+                        "sounds": updates.sounds},
                 daemon=True, name="director-commands")
             commands.start()
             reporter = threading.Thread(
@@ -1052,15 +1060,35 @@ def main() -> None:
             restart_manager()
 
 
+def describe_sounds(distributor, online) -> str:
+    """Εντολή «sounds»: ήχοι και κάλυψη ενεργών αιθουσών (ίδια λογική με την καρτέλα)."""
+    from director.sounds import describe
+    lines = [describe(distributor.store)]
+    if distributor.attached:
+        for role, cover in distributor.coverage(online).items():
+            lines.append(f"[Ήχοι] {role}: {cover.ok}/{cover.total} ενεργές αίθουσες"
+                         + (f" (λείπει από: {', '.join(cover.missing)})" if cover.missing
+                            else ""))
+    else:
+        lines.append("[Ήχοι] Δεν διανέμονται: τους στέλνει μόνο ο Κύριος που εξυπηρετεί.")
+    return "\n".join(lines)
+
+
 def make_update_server(args, trust):
     """Φάση 5B2: θύρα ενημερώσεων Client· ανοίγει μόνο όταν εξυπηρετεί ο Κύριος."""
     from director.updates import STATUS_FILE, UpdateServer, UpdateStatus, UpdateStore, updates_dir
     folder = updates_dir(args.registry_file.parent)
     store = UpdateStore(folder, trusted_keys=args.update_trusted_key)
     store.remove_old_packages()     # ό,τι δεν σβήστηκε στην προηγούμενη εισαγωγή (Windows)
-    return UpdateServer(trust, store,
-                        UpdateStatus(folder / STATUS_FILE), host=args.host,
-                        port=args.update_port)
+    server = UpdateServer(trust, store,
+                          UpdateStatus(folder / STATUS_FILE), host=args.host,
+                          port=args.update_port)
+    # Α1: ήχοι ανακοινώσεων από την ίδια θύρα (μόνο ο Κύριος που εξυπηρετεί).
+    from director.sounds import SoundDistributor, SoundStore, sounds_dir
+    sound_store = SoundStore(sounds_dir(args.registry_file.parent))
+    sound_store.remove_unused()
+    server.sounds = SoundDistributor(sound_store, log=server.log)
+    return server
 
 
 def _ask_gui_rollback() -> bool:

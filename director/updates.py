@@ -30,6 +30,7 @@ from shared.package import (FILES_PREFIX, PRODUCT, PackageError, read_signed_man
 from shared.update_protocol import (CHUNK_BYTES, IDLE_TIMEOUT, MAX_DOWNLOADS, UPDATE_PORT,
                                     UpdateProtocolError, busy_retry, parse_check,
                                     parse_get_file, parse_get_manifest, parse_report,
+                                    parse_sounds,
                                     read_message, send_message)
 from shared.version import parse_version
 
@@ -396,6 +397,8 @@ class UpdateServer:
         self.start_error: str | None = None
         self.active_downloads = 0
         self._indexes: dict[tuple[str, str], PackageIndex] = {}
+        #: Α1: ήχοι ανακοινώσεων στην ίδια θύρα (director.sounds.SoundDistributor).
+        self.sounds = None
 
     def index(self, entry: dict) -> PackageIndex:
         """Manifest του πακέτου της ρύθμισης (μία ανάγνωση ανά εισηγμένο πακέτο)."""
@@ -414,8 +417,13 @@ class UpdateServer:
         with self._lock:
             return self._listener is not None
 
-    def open(self, push: Callable | None = None) -> bool:
-        """Αποτυχία (κατειλημμένη θύρα) δεν σταματά τον Manager· μόνο καταγράφεται."""
+    def open(self, push: Callable | None = None, broadcaster=None) -> bool:
+        """Αποτυχία (κατειλημμένη θύρα) δεν σταματά τον Manager· μόνο καταγράφεται.
+
+        ``broadcaster``: Α1, η σύνδεση ήχου όπου στέλνεται η λίστα ήχων.
+        """
+        if broadcaster is not None and self.sounds is not None:
+            self.sounds.attach(broadcaster)
         with self._lock:
             if push is not None:
                 self._push = push
@@ -458,6 +466,8 @@ class UpdateServer:
         for thread in threads:
             if thread is not threading.current_thread():
                 thread.join(timeout=1)
+        if self.sounds is not None:
+            self.sounds.detach()
         self.status.flush()
         if listener is not None:
             self.log("[Ενημερώσεις] Η θύρα ενημερώσεων έκλεισε.")
@@ -469,6 +479,11 @@ class UpdateServer:
             return current, config["auto"], config["start"].get("seq")
         last = key(self.store.config())
         while not stop.wait(self.watch_seconds):
+            if self.sounds is not None:
+                try:
+                    self.sounds.poll()
+                except Exception as exc:  # noqa: BLE001 — οι ενημερώσεις συνεχίζουν
+                    self.log(f"[Ήχοι] Σφάλμα διανομής: {exc}")
             config = self.store.config()
             now = key(config)
             if now == last:
@@ -509,7 +524,20 @@ class UpdateServer:
                 raw.settimeout(self.idle_timeout)
                 with self.trust.context().wrap_socket(raw, server_side=True) as stream:
                     peer = stream.getpeercert(binary_form=True)
-                    check = parse_check(read_message(stream))
+                    first = read_message(stream)
+                    if first.get("type") == "sounds" and self.sounds is not None:
+                        # Α1: λήψη ήχων ανακοινώσεων, ίδιος έλεγχος μητρώου με το check.
+                        hello = parse_sounds(first)
+                        registry = self.trust.registry
+                        with registry.lock:
+                            reason = registry.rejection_reason(peer, hello["client_id"], "")
+                        if reason is not None:
+                            self.log(f"[Ήχοι] Απόρριψη {address[0]}: {reason}")
+                            return
+                        self.sounds.serve(stream, hello["client_id"], hello["have"],
+                                          self._stop)
+                        return
+                    check = parse_check(first)
                     client_id = check["client_id"]
                     registry = self.trust.registry
                     with registry.lock:

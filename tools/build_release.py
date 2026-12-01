@@ -33,8 +33,9 @@ from tools import make_portable as mp  # noqa: E402
 
 PACKAGES = ("client", "shared")
 #: Εξαρτήσεις Client στα Windows (ένταση/εφαρμογές/media: docs/windows-audio-check.md·
-#: PySide6-Essentials για το tray και το παράθυρο του Client, 5C1).
-REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "pycaw", "comtypes", "psutil",
+#: PySide6-Essentials για το tray και το παράθυρο του Client, 5C1· miniaudio για τους ήχους
+#: έναρξης/λήξης ανακοίνωσης, Ζωντανή ανακοίνωση Α1/Α2).
+REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "pycaw", "comtypes", "psutil",
                 "winrt-runtime", "winrt-Windows.Media.Control", "winrt-Windows.Foundation",
                 "winrt-Windows.Foundation.Collections", "PySide6-Essentials>=6.6,<7")
 ISS = ROOT / "installer" / "sch-intercom-client.iss"
@@ -46,13 +47,13 @@ ISCC_CANDIDATES = tuple(
 
 
 def code_files(root: Path = ROOT) -> list[Path]:
-    """.py (και πόροι του shared/ui) των πακέτων του Client, χωρίς cache."""
+    """.py (και πόροι: εικονίδια shared/ui, ήχοι shared/sounds) των πακέτων του Client."""
     found = []
     for package in PACKAGES:
         for path in sorted((root / package).rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
-            if path.suffix in (".py", ".svg"):
+            if path.suffix in (".py", ".svg", ".mp3"):
                 found.append(path.relative_to(root))
     return found
 

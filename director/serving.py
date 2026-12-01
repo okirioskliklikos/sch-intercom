@@ -167,7 +167,8 @@ class SocketServingService:
             if role == "primary" and self.enrollment is not None:
                 self.enrollment.open()
             if role == "primary" and self.updates is not None:
-                self.updates.open(push=self.broadcaster.request_update_check)
+                self.updates.open(push=self.broadcaster.request_update_check,
+                                  broadcaster=self.broadcaster)
         except BaseException:
             if self.updates is not None:
                 self.updates.stop()
@@ -181,7 +182,8 @@ class SocketServingService:
     def change_enrollment(self, enabled: bool) -> None:
         if self.updates is not None:
             if enabled:
-                self.updates.open(push=self.broadcaster.request_update_check)
+                self.updates.open(push=self.broadcaster.request_update_check,
+                                  broadcaster=self.broadcaster)
             else:
                 self.updates.stop()
         if self.enrollment is None:

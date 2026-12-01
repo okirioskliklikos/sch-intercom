@@ -31,6 +31,7 @@ SETTINGS_TITLE = "Ρυθμίσεις"
 TAB_MAINTENANCE = "Συντήρηση"
 TAB_APPEARANCE = "Εμφάνιση"
 TAB_UPDATES = "Ενημερώσεις"
+TAB_SOUNDS = "Ήχοι"
 SCALE_TITLE = "Κλίμακα περιβάλλοντος"
 SCALE_NOTE = "Ισχύει μετά από επανεκκίνηση"
 RESTART_NOW = "Επανεκκίνηση τώρα"
@@ -888,7 +889,8 @@ class SettingsPage(QWidget):
                  layout_settings: Path | None = None,
                  restart_app: Callable[[], None] | None = None,
                  ui_scale: int | None = None, updates=None,
-                 updates_options: dict | None = None, parent=None):
+                 updates_options: dict | None = None, sounds=None,
+                 sounds_options: dict | None = None, parent=None):
         super().__init__(parent)
         self.model = model
         self.start_restore = start_restore
@@ -913,7 +915,9 @@ class SettingsPage(QWidget):
         tabs = QHBoxLayout()
         self.tab_buttons: dict[str, QPushButton] = {}
         # 5B3: τρίτο tab «Ενημερώσεις» όταν υπάρχει θύρα ενημερώσεων (UpdatesModel).
-        self.tab_names = [TAB_APPEARANCE, TAB_MAINTENANCE] + ([TAB_UPDATES] if updates else [])
+        # Α1: «Ήχοι» μετά την «Εμφάνιση» όταν υπάρχει SoundsModel.
+        self.tab_names = ([TAB_APPEARANCE] + ([TAB_SOUNDS] if sounds else [])
+                          + [TAB_MAINTENANCE] + ([TAB_UPDATES] if updates else []))
         for name in self.tab_names:
             button = QPushButton(name)
             button.setObjectName("tab")
@@ -940,6 +944,14 @@ class SettingsPage(QWidget):
         column.addStretch(1)
         self.appearance_scroll = _scroll(appearance)
         self.stack.addWidget(self.appearance_scroll)
+        self.sounds_panel = None
+        if sounds is not None:
+            from director.qt_sounds import SoundsPanel
+            options = dict(sounds_options or {})
+            options.setdefault("choose_open", choose_open)
+            self.sounds_panel = SoundsPanel(sounds, **options)
+            self.sounds_scroll = _scroll(self.sounds_panel)
+            self.stack.addWidget(self.sounds_scroll)
 
         body = QWidget()
         body.setObjectName("maintenanceBody")
