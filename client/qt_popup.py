@@ -2,10 +2,13 @@
 
 Mockup: zontani-anakoinosi c-ribbon («Φάσμα») και A3/popup-apl («Απλό»), docs/ui-style.md §10.
 
-- 760×400 στο κέντρο της οθόνης, πάντα από πάνω, **χωρίς** να γίνεται ενεργό παράθυρο
-  (``WA_ShowWithoutActivating``, ``WindowDoesNotAcceptFocus``): ό,τι γράφει ο χρήστης
-  συνεχίζει να πηγαίνει εκεί που ήταν.
-- Το ✕ κρύβει μόνο το παράθυρο αυτής της ανακοίνωσης· ο ήχος συνεχίζει.
+- Παράθυρο με πλαίσιο συστήματος (τίτλος, εικονίδιο, ✕), 760×360 περιεχόμενο στο κέντρο της
+  οθόνης, πάντα από πάνω, και **παίρνει την εστίαση** (απόφαση χρήστη 1/12/2026· στα Windows
+  με ``AttachThreadInput`` + ``SetForegroundWindow``, γιατί αλλιώς τα Windows μόνο
+  αναβοσβήνουν το κουμπί στη γραμμή εργασιών).
+- **Δεν κλείνει όσο διαρκεί η ανακοίνωση** (✕, Alt+F4 αγνοούνται)· ο ήχος έτσι κι αλλιώς δεν
+  εξαρτάται από το παράθυρο. Μετά το τέλος κλείνει μόνο του σε 1 s (ανακοίνωση χωρίς κείμενο)·
+  το ✕ σε αυτό το διάστημα το κρύβει.
 - Ο timer του animation (25 fps) τρέχει μόνο όσο φαίνεται το παράθυρο.
 - «Φάσμα» σε GPU (``qt_spectrum_gl``)· χωρίς OpenGL κατευθείαν «Απλό». Η σχεδίαση QPainter του
   «Φάσματος» εδώ μένει μόνο για τα μικρά καρέ του διαλόγου (ίδια εικόνα).
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import random
+import sys
 import time
 
 import numpy as np
@@ -58,15 +62,17 @@ class AnnouncementPopup(QWidget):
                  clock: Callable[[], float] = time.monotonic,
                  rng: random.Random | None = None,
                  gl: Callable[[], dict | None] | None = None):
-        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
-                 Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        flags = (Qt.WindowType.Window | Qt.WindowType.CustomizeWindowHint |
+                 Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowSystemMenuHint |
+                 Qt.WindowType.WindowCloseButtonHint | Qt.WindowType.WindowStaysOnTopHint)
         super().__init__(None, flags)
         self.setObjectName("announcementPopup")
         self.setWindowTitle(pp.TITLE)
         self.setWindowIcon(icons.app_icon())
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        #: Πόσες φορές αγνοήθηκε ✕/Alt+F4 όσο έπαιζε η ανακοίνωση (για δοκιμές).
+        self.close_blocked = 0
         self.taps = taps
         self.choice = choice
         self.presence = presence
@@ -76,7 +82,7 @@ class AnnouncementPopup(QWidget):
         self.scale = scale
         #: Ελάχιστο πάχος γραμμών (px)· μόνο στα μικρά καρέ του διαλόγου.
         self.min_pen = 0.0
-        self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.POPUP_H))
+        self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.CONTENT_H))
         self.mode = choice.mode
         self.frames = 0
         self.dismissed = False
@@ -95,8 +101,6 @@ class AnnouncementPopup(QWidget):
         self.gl_probe = gl if gl is not None else _gl_probe
         self.stage: QWidget | None = None
         self._stage_failed = False
-        self._logo = icons.app_pixmap(self.px(20))
-        self._close_icon = icons.pixmap("close", theme.WHITE, self.px(18))
         self.timer = QTimer(self)
         self.timer.setInterval(1000 // pp.FPS)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)   # Windows: αλλιώς ~20 fps
@@ -136,6 +140,9 @@ class AnnouncementPopup(QWidget):
             self.cpu.start()
         self._center()
         self.show()
+        self.raise_()
+        self.activateWindow()
+        _force_foreground(self)
         self.timer.start()
         self.tick()
 
@@ -199,6 +206,16 @@ class AnnouncementPopup(QWidget):
             self.choice.measured(seconds, percent)
         self.closed.emit()
 
+    def closeEvent(self, event) -> None:   # noqa: N802 (Qt)
+        """✕/Alt+F4: αγνοείται όσο παίζει η ανακοίνωση· μετά κρύβει (όπως το αυτόματο κλείσιμο)."""
+        event.ignore()
+        if not self.isVisible():
+            return
+        if self.presence.playing():
+            self.close_blocked += 1
+            return
+        self.dismiss()
+
     def dismiss(self) -> None:
         """✕: κρύβεται μέχρι την επόμενη ανακοίνωση· ο ήχος δεν σταματά."""
         self.dismissed = True
@@ -228,38 +245,15 @@ class AnnouncementPopup(QWidget):
     # --- σχεδίαση ------------------------------------------------------------------------
     def stage_rect(self) -> QRect:
         half = self.px(pp.RADIUS + pp.WAVE_HEIGHT + 6)
-        center_y = self.px(pp.TITLE_H) + self.px(pp.CENTER_Y)
+        center_y = self.px(pp.CENTER_Y)
         return QRect(self.width() // 2 - half, center_y - half, 2 * half, 2 * half)
-
-    def close_rect(self) -> QRectF:
-        size = self.px(pp.TITLE_H)
-        return QRectF(self.width() - size, 0, size, size)
-
-    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
-        if self.close_rect().contains(event.position()):
-            self.dismiss()
-            return
-        super().mousePressEvent(event)
 
     def paintEvent(self, _event) -> None:   # noqa: N802 (Qt)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        width, title = self.width(), self.px(pp.TITLE_H)
+        width = self.width()
         painter.fillRect(self.rect(), QColor(theme.CARD_BG))
-        painter.fillRect(QRectF(0, 0, width, title), QColor(theme.PRIMARY_DARK))
-        logo = self.px(20)
-        painter.drawPixmap(QPointF(self.px(14), (title - logo) / 2), self._logo)
-        font = QFont(QApplication.font())
-        font.setWeight(QFont.Weight.Medium)
-        painter.setFont(font)
-        painter.setPen(QColor(theme.WHITE))
-        painter.drawText(QRectF(self.px(44), 0, width - self.px(100), title),
-                         Qt.AlignmentFlag.AlignVCenter, pp.TITLE)
-        icon = self.px(18)
-        rect = self.close_rect()
-        painter.drawPixmap(QPointF(rect.center().x() - icon / 2, rect.center().y() - icon / 2),
-                           self._close_icon)
-        center = QPointF(width / 2, title + self.px(pp.CENTER_Y))
+        center = QPointF(width / 2, self.px(pp.CENTER_Y))
         if self.mode == pp.SIMPLE:
             self._paint_simple(painter, center)
         elif self.stage is None:
@@ -267,8 +261,8 @@ class AnnouncementPopup(QWidget):
         caption = QFont(QApplication.font())
         painter.setFont(caption)
         painter.setPen(QColor(theme.TEXT_MUTED))
-        painter.drawText(QRectF(0, title + self.px(pp.CAPTION_Y) - self.px(15), width,
-                                self.px(30)), Qt.AlignmentFlag.AlignCenter, pp.CAPTION)
+        painter.drawText(QRectF(0, self.px(pp.CAPTION_Y) - self.px(15), width, self.px(30)),
+                         Qt.AlignmentFlag.AlignCenter, pp.CAPTION)
         painter.end()
 
     def _paint_simple(self, painter: QPainter, center: QPointF) -> None:
@@ -359,10 +353,38 @@ class AnnouncementPopup(QWidget):
     def dump(self) -> dict:
         return {"visible": self.isVisible(), "mode": self.mode, "frames": self.frames,
                 "dismissed": self.dismissed, "measuring": self.cpu.running,
+                "active": self.isActiveWindow(), "close_blocked": self.close_blocked,
                 "opened_t": self.opened_t, "closed_t": self.closed_t,
                 "gl_frames": getattr(self.stage, "frames", None),
                 "usage": getattr(self, "usage", None),
                 "width": self.width(), "height": self.height()}
+
+
+def _force_foreground(widget: QWidget) -> None:
+    """Windows: ένα πρόγραμμα του παρασκηνίου (tray) δεν παίρνει την εστίαση με απλό
+    ``activateWindow`` (τα Windows μόνο αναβοσβήνουν το κουμπί). Σύνδεση με το νήμα του
+    ενεργού παραθύρου για μια στιγμή και ``SetForegroundWindow``. Αλλού: τίποτα."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        hwnd = int(widget.winId())
+        foreground = user32.GetForegroundWindow()
+        if foreground == hwnd:
+            return
+        theirs = user32.GetWindowThreadProcessId(foreground, None)
+        ours = kernel32.GetCurrentThreadId()
+        attached = bool(theirs and theirs != ours and user32.AttachThreadInput(ours, theirs, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(ours, theirs, False)
+    except Exception as exc:  # noqa: BLE001 — η εστίαση δεν σταματά ποτέ την ανακοίνωση
+        print(f"[Client] Το παράθυρο ανακοίνωσης δεν πήρε την εστίαση: {exc}", flush=True)
 
 
 def _gl_probe() -> dict | None:

@@ -383,16 +383,43 @@ class PopupWindowTests(TestCase):
         self.addCleanup(popup.deleteLater)
         return popup
 
-    def test_never_takes_focus_and_stays_on_top(self):
+    def test_system_frame_takes_focus_and_stays_on_top(self):
+        """Πλαίσιο συστήματος με τίτλο/εικονίδιο/✕, παίρνει την εστίαση (απόφαση 1/12/2026)."""
         from PySide6.QtCore import Qt
         popup = self.make()
-        self.assertTrue(popup.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating))
+        self.assertFalse(popup.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating))
         flags = popup.windowFlags()
-        for flag in (Qt.WindowType.WindowDoesNotAcceptFocus,
-                     Qt.WindowType.WindowStaysOnTopHint, Qt.WindowType.FramelessWindowHint):
+        for flag in (Qt.WindowType.WindowStaysOnTopHint, Qt.WindowType.WindowTitleHint,
+                     Qt.WindowType.WindowCloseButtonHint):
             self.assertTrue(flags & flag, flag)
-        self.assertEqual(popup.focusPolicy(), Qt.FocusPolicy.NoFocus)
-        self.assertEqual((popup.width(), popup.height()), (pp.POPUP_W, pp.POPUP_H))
+        for flag in (Qt.WindowType.WindowDoesNotAcceptFocus, Qt.WindowType.FramelessWindowHint,
+                     Qt.WindowType.WindowMinimizeButtonHint,
+                     Qt.WindowType.WindowMaximizeButtonHint):
+            self.assertFalse(flags & flag, flag)
+        self.assertEqual(popup.windowTitle(), pp.TITLE)
+        self.assertFalse(popup.windowIcon().isNull())
+        self.assertEqual((popup.width(), popup.height()), (pp.POPUP_W, pp.CONTENT_H))
+
+    def test_close_is_ignored_while_announcement_plays(self):
+        """✕/Alt+F4 όσο παίζει η ανακοίνωση: τίποτα· μετά το τέλος: κρύβει."""
+        popup = self.make({"animation": "simple"})
+        self.presence.set_active(True)
+        popup.begin()
+        self.assertFalse(popup.close())          # το ✕ του συστήματος → closeEvent
+        self.assertTrue(popup.isVisible())
+        self.assertEqual(popup.close_blocked, 1)
+        self.assertFalse(popup.dismissed)
+        self.presence.set_active(False)          # τέλος· ο ήχος λήξης ακόμη παίζει
+        busy = [True]
+        self.presence.attach(lambda: busy[0])
+        popup.close()
+        self.assertTrue(popup.isVisible())
+        self.assertEqual(popup.close_blocked, 2)
+        busy[0] = False                          # ο ήχος τελείωσε: το ✕ κρύβει
+        popup.close()
+        self.assertFalse(popup.isVisible())
+        self.assertTrue(popup.dismissed)
+        self.assertEqual(popup.dump()["close_blocked"], 2)
 
     def test_opens_animates_and_closes_after_sound(self):
         popup = self.make({"animation": "simple"})
@@ -450,7 +477,7 @@ class PopupWindowTests(TestCase):
                      if image.pixelColor(x, y).blue() > image.pixelColor(x, y).green() + 40)
         self.assertGreater(purple, 50)
         wall.now, cpu.now = 10.0, 1.5             # 15%
-        popup.dismiss()                           # ✕: κρύβεται, η μέτρηση κλείνει
+        popup.dismiss()                           # κρύβεται, η μέτρηση κλείνει
         self.assertFalse(popup.isVisible())
         self.assertTrue(popup.dismissed)
         self.assertEqual(self.choice.mode, pp.SIMPLE)
@@ -497,12 +524,6 @@ class PopupWindowTests(TestCase):
         popup._gl_failed("0:1: error again")
         self.assertEqual((popup.mode, self.choice.mode), (pp.SIMPLE, pp.SIMPLE))
         popup.finish()
-
-    def test_close_button_area(self):
-        from PySide6.QtCore import QPointF
-        popup = self.make()
-        self.assertTrue(popup.close_rect().contains(QPointF(pp.POPUP_W - 10, 10)))
-        self.assertFalse(popup.close_rect().contains(QPointF(10, 10)))
 
     def test_controller_once_per_announcement(self):
         from client.qt_popup import PopupController

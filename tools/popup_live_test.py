@@ -9,8 +9,9 @@
 Το «Φάσμα» ζωγραφίζεται σε GPU (OpenGL)· η δοκιμή τυπώνει ποιον οδηγό βρήκε (renderer/vendor,
 π.χ. «llvmpipe» = χωρίς πραγματική κάρτα γραφικών) και την CPU του Client με «Φάσμα». Χρειάζεται
 οθόνη: στα Windows το παράθυρο εμφανίζεται κανονικά, στο Linux τρέχει στο $DISPLAY (το .sh
-ανοίγει Xvfb αν δεν υπάρχει). Στα Windows ανοίγει και το Σημειωματάριο και ελέγχεται ότι μένει
-το ενεργό παράθυρο. Το τελευταίο βήμα ρωτά αν το animation κινήθηκε με τον ήχο (μόνο Windows).
+ανοίγει Xvfb αν δεν υπάρχει). Στα Windows ανοίγει και το Σημειωματάριο και ελέγχεται ότι το
+παράθυρο ανακοίνωσης **παίρνει** την εστίαση και ότι το ✕ (WM_CLOSE) δεν το κλείνει όσο παίζει η
+ανακοίνωση (απόφαση χρήστη 1/12/2026). Το τελευταίο βήμα ρωτά αν το animation κινήθηκε με τον ήχο (μόνο Windows).
 
     python tools/popup_live_test.py [--no-eye] [--keep]
 """
@@ -252,9 +253,22 @@ class LiveTest:
             self.focus["before"] = activate_notepad()
             self.focus["during"] = set()
 
+        self.focus.setdefault("during", set())
+        self.focus["active"] = False
+
         def watch():
-            if WINDOWS and self.visible and self.popup().get("visible"):
-                self.focus["during"].add(foreground())
+            popup = self.popup()
+            if not popup.get("visible"):
+                return
+            self.focus["active"] = self.focus["active"] or bool(popup.get("active"))
+            if WINDOWS and self.visible:
+                current = foreground()
+                self.focus["during"].add(current)
+                if current[2] == POPUP_TITLE and not self.focus.get("close_sent"):
+                    # Σαν να πάτησε κάποιος το ✕ όσο παίζει η ανακοίνωση.
+                    import ctypes
+                    ctypes.windll.user32.PostMessageW(current[0], 0x0010, 0, 0)   # WM_CLOSE
+                    self.focus["close_sent"] = True
 
         try:
             began = self.announce(watch=watch)
@@ -277,20 +291,24 @@ class LiveTest:
                     f"πριν από τη φωνή, «{pp.LABELS[data['popup']['mode']]}»")
 
     def s04(self):
+        data = self.first.get("data") or {}
+        blocked = (data.get("popup") or {}).get("close_blocked", 0)
         if not (WINDOWS and self.visible):
-            return True, "SKIP (μόνο στα Windows με το παράθυρο στην οθόνη)"
+            active = self.focus.get("active")
+            return bool(active), (f"ενεργό παράθυρο: {'ναι' if active else 'όχι'} "
+                                  "(✕ ελέγχεται μόνο στα Windows· unit test παντού)")
         before = self.focus.get("before")
         during = self.focus.get("during") or set()
         if not before or before[1] != NOTEPAD_CLASS:
             return False, (f"το Σημειωματάριο δεν έγινε ενεργό πριν από την ανακοίνωση "
                            f"(ενεργό: «{(before or (0, '', ''))[2]}», κλάση "
                            f"{(before or (0, '', ''))[1]}): ο έλεγχος δεν έγινε")
-        if not during:
-            return False, "δεν καταγράφηκε ενεργό παράθυρο όσο φαινόταν το popup"
-        stolen = [item for item in during if item[2] == POPUP_TITLE]
-        same = all(item[0] == before[0] for item in during)
-        return not stolen and same, (f"ενεργό έμεινε «{before[2] or before[1]}» "
-                                     f"(κλάση {before[1]}) σε {len(during)} ελέγχους")
+        took = any(item[2] == POPUP_TITLE for item in during)
+        sent = bool(self.focus.get("close_sent"))
+        ok = took and sent and blocked >= 1
+        return ok, (f"πήρε την εστίαση από το Σημειωματάριο: {'ναι' if took else 'όχι'}· "
+                    f"✕ στη διάρκεια: {'αγνοήθηκε' if blocked else 'δεν δοκιμάστηκε'} "
+                    f"({blocked} φορές)")
 
     def s05(self):
         data = self.first.get("data")
@@ -413,7 +431,7 @@ class LiveTest:
             ("Manager με δοκιμαστικό τόνο", self.s01),
             ("Client με tray, εγκεκριμένος, «Animation: Φάσμα» στις Πληροφορίες", self.s02),
             ("Το παράθυρο ανοίγει με τον ήχο έναρξης, πριν από τη φωνή", self.s03),
-            ("Το παράθυρο δεν παίρνει το πληκτρολόγιο (Σημειωματάριο ενεργό)", self.s04),
+            ("Παίρνει την εστίαση και δεν κλείνει με ✕ όσο παίζει η ανακοίνωση", self.s04),
             ("Το animation τρέχει (≥ 15 καρέ/s)", self.s05),
             ("Κλείνει μόνο του ~1 s μετά τον ήχο λήξης", self.s06),
             ("Μέτρηση CPU του «Φάσματος» ≤ 10%", self.s07),
