@@ -149,6 +149,26 @@ class PanelTests(Fixture, unittest.TestCase):
         self.assertEqual(self.panel.lines["alarm"].play.text(), sv.TEXT_PLAY)
         self.assertIsNone(self.panel.playing_role)
 
+    def test_local_option_checkbox_saves(self):
+        self.assertIsNone(self.panel.local)               # χωρίς επιλογή στο μοντέλο: καμία γραμμή
+        saved = []
+        self.model.local = sv.LocalOption(True, saved.append)
+        panel = SoundsPanel(self.model, player=self.player)
+        self.addCleanup(panel.deleteLater)
+        self.assertEqual(panel.local.text(), sv.TEXT_LOCAL)
+        self.assertTrue(panel.local.isChecked())
+        panel.local.click()
+        self.assertEqual(saved, [False])
+        self.assertFalse(self.model.local.value)
+
+    def test_local_option_persists_in_gui_settings(self):
+        from director.qt_gui import load_layout_settings, save_layout_settings
+        path = self.root / "director-gui.json"
+        self.assertNotIn("sounds_local", load_layout_settings(path))
+        save_layout_settings(path, {"ui_scale": 100})
+        save_layout_settings(path, {"sounds_local": False})
+        self.assertEqual(load_layout_settings(path), {"ui_scale": 100, "sounds_local": False})
+
     def test_play_without_output_shows_error(self):
         self.panel.player = FakePlayer(fail="Δεν βρέθηκε έξοδος ήχου: none")
         self.panel.lines["alarm"].play.click()

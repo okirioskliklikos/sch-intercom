@@ -383,11 +383,40 @@ def build_sounds(root: Path, broadcaster, scenario: str):
         have = [entry["sha256"] for role, entry in manifest.items()
                 if not (role == "end" and room in late)]
         distributor.record(client_id, have)
-    model = SoundsModel(store, distributor, online=broadcaster.clients_snapshot)
+    from director.sounds_view import LocalOption
+    model = SoundsModel(store, distributor, online=broadcaster.clients_snapshot,
+                        local=LocalOption(True))
     if scenario == "error":
         model.errors["end"] = ("«ληξη-μεγαλη.mp3» διαρκεί 0:48 (όριο 0:15). "
                                "Κρατήθηκε ο προηγούμενος.")
     return model
+
+
+class _DemoChimes:
+    """Α2: ήχοι έναρξης/λήξης χωρίς ήχο (μόνο για την εμφάνιση του κουμπιού)."""
+    player = None
+
+    def start(self):
+        return 3.2
+
+    def end(self):
+        return 3.4
+
+    def cancel(self):
+        pass
+
+
+class _ManualTimer:
+    last = None
+
+    def __init__(self, seconds, function):
+        self.function = function
+
+    def start(self):
+        _ManualTimer.last = self
+
+    def cancel(self):
+        pass
 
 
 def main() -> None:
@@ -405,6 +434,8 @@ def main() -> None:
                         default="none", help="4.3C2: ειδοποιήσεις «γεμάτος» / ίδια ταυτότητα")
     parser.add_argument("--requests", choices=("normal", "sponsored"), default="normal",
                         help="5C3: και αιτήματα κλώνου / νέας ταυτότητας χωρίς κωδικό")
+    parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
+                        help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
     parser.add_argument("--page", choices=("home", "security", "settings"), default="security")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
@@ -438,7 +469,10 @@ def main() -> None:
                                            root / "director.key",
                                            registry_version=lambda: model.trust.registry.version)
             updates = build_updates(root, model, broadcaster, args.updates)
-            window = DirectorWindow(broadcaster, DirectorMicrophone(fake_stream, broadcaster),
+            mic = (DirectorMicrophone(fake_stream, broadcaster) if args.chime == "none" else
+                   DirectorMicrophone(fake_stream, broadcaster, chimes=_DemoChimes(),
+                                      timer=_ManualTimer))
+            window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
                                     updates=updates,
@@ -447,6 +481,13 @@ def main() -> None:
                 window.resize(args.width, 900)
             window.show()
             window.show_page(args.page)
+            if args.chime != "none":
+                window.show_page("home")
+                window.toggle_announcement()
+                if args.chime == "end":
+                    _ManualTimer.last.function()
+                    window.toggle_announcement()
+                window.refresh()
             if args.page == "security" and args.tab == "certificates":
                 window.security_page.show_tab("Πιστοποιητικά")
             if args.page == "settings":

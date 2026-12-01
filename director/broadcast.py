@@ -346,6 +346,19 @@ class AudioBroadcaster:
         with self._lock:
             self._sounds_frame = None
 
+    def send_selected(self, frame: bytes) -> int:
+        """Α2: μήνυμα (ήχος έναρξης/λήξης) μόνο στους επιλεγμένους, στη σειρά των PCM."""
+        with self._lock:
+            if self._closed:
+                return 0
+            count = 0
+            for session in self._sessions.values():
+                session.set_selected(self._is_selected(session))
+                if session.selected:
+                    session.enqueue(frame)
+                    count += 1
+        return count
+
     def resend_sounds(self, client_ids) -> int:
         """Α1: ξανά η λίστα ήχων σε όσους δεν ανέφεραν ότι έχουν τους τρέχοντες ήχους."""
         with self._lock:

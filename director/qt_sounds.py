@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from director import sounds_view as sv
@@ -142,6 +142,19 @@ class SoundsPanel(QWidget):
             line.reset.clicked.connect(lambda _=False, role=row.role: self.reset(role))
             layout.addWidget(line)
             self.lines[row.role] = line
+        self.local = None
+        if model.local is not None:
+            # Α2: τελευταία γραμμή της κάρτας, με την ίδια διαχωριστική γραμμή.
+            row = QFrame()
+            row.setObjectName("soundRow")
+            box = QHBoxLayout(row)
+            box.setContentsMargins(0, px(12), 0, 0)
+            self.local = QCheckBox(sv.TEXT_LOCAL)
+            self.local.setChecked(model.local.value)
+            self.local.toggled.connect(model.local.set)
+            box.addWidget(self.local)
+            box.addStretch(1)
+            layout.addWidget(row)
         outer.addWidget(self.card, 0, Qt.AlignmentFlag.AlignLeft)
         outer.addStretch(1)
         self.refresh()

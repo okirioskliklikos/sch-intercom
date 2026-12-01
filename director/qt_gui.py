@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from director.broadcast import AudioBroadcaster, MAX_CLIENTS
+from director.chimes import PHASE_END, PHASE_START
 from director.gui import (MODE_ALL, MODE_ROOMS, DirectorMicrophone, choose_targets,
                           meter_fraction, room_grid_shape,
                           room_states)
@@ -47,6 +48,9 @@ HINT_LIVE_MUTED = "Σίγαση · πατήστε για λήξη"
 LIVE_BADGE = "Live"
 HINT_MUTED = "Σίγαση ενεργή · άρση σίγασης για έναρξη"
 HINT_PREVIEW = "Προεπισκόπηση · δεν μεταδίδεται"
+#: Α2 (εγκεκριμένο mockup zontani-anakoinosi/m-chime, m-ending).
+HINT_CHIME_START = "Ήχος έναρξης… περιμένετε"
+HINT_CHIME_END = "Ήχος λήξης…"
 
 # Μενού: (κλειδί εικονιδίου, κείμενο), σειρά ui-style.md §4.
 # Υλοποιημένες: Κεντρική και Ασφάλεια (η δεύτερη μόνο όταν δοθεί μοντέλο ασφάλειας).
@@ -110,6 +114,9 @@ class AnnounceButton(QAbstractButton):
         self.WAVE_PEN = px(theme.WAVE_WIDTH)
         self.live = False
         self.muted = False
+        #: Α2: παίζει ήχος έναρξης/λήξης (χωρίς κύματα)· στη λήξη ο κύκλος είναι απαλός κόκκινος.
+        self.chiming = False
+        self.ending = False
         # 0 = σταθερό δαχτυλίδι, 1 = κύματα· ενδιάμεσες τιμές στη μετάβαση.
         self.waves_mix = 0.0
         self._mix_anim = QVariantAnimation(self)
@@ -133,6 +140,12 @@ class AnnounceButton(QAbstractButton):
             self._update_waves()
             self.update()
 
+    def set_chime(self, chiming: bool, ending: bool = False) -> None:
+        if (chiming, ending) != (self.chiming, self.ending):
+            self.chiming, self.ending = chiming, ending
+            self._update_waves()
+            self.update()
+
     def set_muted(self, muted: bool) -> None:
         """Σίγαση: λευκό μικρόφωνο με διαγώνια γραμμή (ui-style.md §4)."""
         if muted != self.muted:
@@ -142,7 +155,7 @@ class AnnounceButton(QAbstractButton):
 
     def waves_wanted(self) -> bool:
         """Κύματα μόνο σε ζωντανή ανακοίνωση χωρίς σίγαση (ui-style.md §4)."""
-        return self.live and not self.muted and self.isEnabled()
+        return self.live and not self.muted and not self.chiming and self.isEnabled()
 
     def waves_running(self) -> bool:
         return self._frame.isActive()
@@ -208,7 +221,8 @@ class AnnounceButton(QAbstractButton):
         if not self.isEnabled():
             fill, ring = theme.DISABLED_FILL, theme.DISABLED_RING
         elif self.live:
-            fill, ring = theme.LIVE, theme.LIVE_LIGHT
+            fill = theme.LIVE_ENDING if self.ending else theme.LIVE
+            ring = theme.LIVE_LIGHT
         else:
             fill, ring = theme.PRIMARY, theme.PRIMARY_LIGHT
         painter = QPainter(self)
@@ -473,6 +487,8 @@ def load_layout_settings(path: Path | None) -> dict:
     scale = data.get("ui_scale")
     if type(scale) is int and scale in theme.UI_SCALES:
         result["ui_scale"] = scale
+    if type(data.get("sounds_local")) is bool:      # Α2: ήχοι ανακοίνωσης και εδώ
+        result["sounds_local"] = data["sounds_local"]
     return result
 
 
@@ -1126,6 +1142,8 @@ class DirectorWindow(QMainWindow):
 
     # --- ενέργειες χρήστη --------------------------------------------------
     def toggle_announcement(self) -> None:
+        if self.mic.phase == PHASE_END:
+            return                      # ο ήχος λήξης τελειώνει μόνος του
         if self.mic.live:
             self.mic.stop_announcement()
         else:
@@ -1511,11 +1529,16 @@ class DirectorWindow(QMainWindow):
 
     def _refresh_announcement(self) -> None:
         mic = self.mic
-        self.announce_button.set_live(mic.live)
+        phase = mic.phase
+        ending = phase == PHASE_END
+        self.announce_button.set_live(mic.live or ending)
+        self.announce_button.set_chime(phase in (PHASE_START, PHASE_END), ending)
         self.announce_button.set_muted(mic.muted)
-        self.live_badge.setVisible(mic.live)
+        self.live_badge.setVisible(mic.live or ending)
         # Σε ενεργή ανακοίνωση το κουμπί λήξης είναι πάντα διαθέσιμο.
-        self.announce_button.setEnabled(mic.live or mic.can_start)
+        self.announce_button.setEnabled(mic.live or mic.can_start or ending)
+        self.announce_button.setCursor(Qt.CursorShape.ArrowCursor if ending
+                                       else Qt.CursorShape.PointingHandCursor)
         self.announce_button.setToolTip(
             "Λήξη ανακοίνωσης" if mic.live else "Έναρξη ανακοίνωσης")
 
@@ -1536,6 +1559,10 @@ class DirectorWindow(QMainWindow):
             text, state = f"Σφάλμα μικροφώνου: {mic.error}", "error"
         elif self.notice:
             text, state = self.notice[0], "error"
+        elif phase == PHASE_START:
+            text, state = HINT_CHIME_START, "chime"
+        elif ending:
+            text, state = HINT_CHIME_END, "chime"
         elif mic.live:
             text, state = (HINT_LIVE_MUTED if mic.muted else HINT_LIVE), "idle"
         elif mic.muted:
@@ -1686,8 +1713,22 @@ class GuiRuntime:
                                             on_event=lambda s: print(s, flush=True))
         if trust is not None and hasattr(trust, "attach"):
             trust.attach(self.broadcaster)   # 5C2: αιτήματα αλλαγής από Clients
+        # Α2: ήχοι έναρξης/λήξης στους επιλεγμένους Clients (και εδώ, αν ζητήθηκε).
+        from director.sounds_view import LocalOption
+        path = self.layout_settings
+        self.sounds_local = LocalOption(
+            load_layout_settings(path).get("sounds_local", True),
+            lambda value: save_layout_settings(path, {"sounds_local": value}))
+        self.chimes = None
+        if self.updates is not None and getattr(self.updates, "sounds", None) is not None:
+            from director.chimes import AnnouncementChimes
+            from shared.chime import ChimePlayer
+            self.chimes = AnnouncementChimes(self.updates.sounds.store, self.broadcaster,
+                                             ChimePlayer(),
+                                             local=lambda: self.sounds_local.value)
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
-                                             device=args.device, latency=args.latency)
+                                             device=args.device, latency=args.latency,
+                                             chimes=self.chimes)
         self.window: DirectorWindow | None = None
         self.controller = None
         self.watcher = None
@@ -1762,7 +1803,8 @@ class GuiRuntime:
             from director.sounds_view import SoundsModel
             distributor = self.updates.sounds
             sounds_model = SoundsModel(distributor.store, distributor,
-                                       online=self.broadcaster.clients_snapshot)
+                                       online=self.broadcaster.clients_snapshot,
+                                       local=self.sounds_local)
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
         self.window = DirectorWindow(

@@ -146,10 +146,11 @@ class VoiceGate:
         with self._lock:
             self._open = False
 
-    def publish(self, pcm: bytes, captured_us: int) -> None:
+    def publish(self, pcm: bytes, captured_us: int):
         with self._lock:
             if self._open and captured_us >= self._since_us:
-                self.broadcaster.publish(pcm, captured_us)
+                return self.broadcaster.publish(pcm, captured_us)
+        return None
 
 
 class _MicSession:
@@ -169,10 +170,15 @@ class DirectorMicrophone:
 
     def __init__(self, stream_microphone, broadcaster, *,
                  controls: AnnouncementControls | None = None,
-                 clock: Callable[[], float] = time.monotonic, **stream_kwargs):
+                 clock: Callable[[], float] = time.monotonic, chimes=None,
+                 timer=None, **stream_kwargs):
+        from director.chimes import AnnouncementSequence
         self._stream = stream_microphone
         self.controls = controls or AnnouncementControls(broadcaster)
         self.gate = VoiceGate(broadcaster)
+        #: Α2: ήχος έναρξης → φωνή → ήχος λήξης (director.chimes).
+        self.sequence = AnnouncementSequence(self.controls, self.gate, chimes, clock=clock,
+                                             **({} if timer is None else {"timer": timer}))
         self._stream_kwargs = stream_kwargs
         self._clock = clock
         self._lock = threading.Lock()
@@ -200,8 +206,14 @@ class DirectorMicrophone:
         return session is not None and session.ready.is_set()
 
     @property
+    def phase(self) -> str:
+        """idle / chime-start / live / chime-end (director.chimes)."""
+        return self.sequence.phase
+
+    @property
     def can_start(self) -> bool:
-        return not self.live and not self.muted
+        from director.chimes import PHASE_IDLE
+        return not self.live and not self.muted and self.sequence.phase == PHASE_IDLE
 
     @property
     def can_preview(self) -> bool:
@@ -223,15 +235,14 @@ class DirectorMicrophone:
             return
         if self.muted:
             raise ValueError("Η σίγαση είναι ενεργή. Άρση σίγασης για έναρξη.")
-        self.controls.start(rooms)   # ValueError: τίποτα δεν άλλαξε
+        self.sequence.set_voice(True)
+        self.sequence.start(rooms)   # ValueError: τίποτα δεν άλλαξε· η φωνή μετά τον ήχο έναρξης
         self.preview = False         # η έναρξη σταματά την προεπισκόπηση
-        self.gate.open()
         self._sync()
 
     def stop_announcement(self) -> None:
-        # Πρώτα κλείνει η πύλη, μετά STREAM_STOP: κανένα PCM μετά τη λήξη.
-        self.gate.close()
-        self.controls.stop()
+        # Πρώτα κλείνει η πύλη, μετά ήχος λήξης και STREAM_STOP: κανένα PCM μετά τη λήξη.
+        self.sequence.stop()
         self._sync()
 
     def set_preview(self, enabled: bool) -> None:
@@ -244,10 +255,7 @@ class DirectorMicrophone:
         self.muted = muted
         if self.live:
             # Η συσκευή μένει ανοιχτή· κόβεται μόνο η φωνή, χωρίς λήξη.
-            if muted:
-                self.gate.close()
-            else:
-                self.gate.open()
+            self.sequence.set_voice(not muted)
         elif muted:
             self.preview = False
         self._sync()
@@ -263,13 +271,11 @@ class DirectorMicrophone:
         self._close()
         self.preview = False
         if self.live:
-            self.gate.close()
-            self.controls.stop()
+            self.sequence.stop()
         return message
 
     def shutdown(self) -> None:
-        self.gate.close()
-        self.controls.stop()
+        self.sequence.shutdown()
         self.preview = False
         self._close()
         last = self._last
