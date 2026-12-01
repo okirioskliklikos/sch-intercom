@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGri
 
 from client import status as st
 from shared.ui import icons, theme
+from shared.ui.style import app_style
 
 APP_NAME = "School Intercom"
 TAB_HISTORY = "Ιστορικό"
@@ -58,7 +59,7 @@ def setup_application(argv: list[str] | None = None, *, base_pt: float | None = 
     global _metrics
     app = QApplication.instance() or QApplication(argv or [APP_NAME])
     app.setApplicationName(APP_NAME)
-    app.setStyle("Fusion")
+    app.setStyle(app_style())  # Fusion + «Άκυρο» τέρμα δεξιά (shared/ui/style.py)
     app.setQuitOnLastWindowClosed(False)   # το ✕ κρύβει στο tray
     scale = ui_scale or theme.default_ui_scale()
     system_pt = app.property("schSystemFontPt")
@@ -510,16 +511,15 @@ class _Dialog(QDialog):
         self.body.addWidget(label)
         return label
 
-    def footer(self, accept_text: str, *, cancel_last: bool = False
-               ) -> tuple[QPushButton, QPushButton]:
-        """``cancel_last``: «Άκυρο» τέρμα δεξιά (κανόνας χρήστη 1/12/2026, νέοι διάλογοι)."""
+    def footer(self, accept_text: str) -> tuple[QPushButton, QPushButton]:
+        """«Άκυρο» τέρμα δεξιά (κανόνας χρήστη 1/12/2026, όλοι οι διάλογοι)."""
         row = QHBoxLayout()
         row.addStretch(1)
         cancel = QPushButton("Άκυρο")
         cancel.setObjectName("secondaryAction")
         accept = QPushButton(accept_text)
         accept.setObjectName("primaryAction")
-        for button in ((accept, cancel) if cancel_last else (cancel, accept)):
+        for button in (accept, cancel):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
         cancel.clicked.connect(self.reject)
@@ -687,7 +687,7 @@ class AnimationDialog(_Dialog):
         self.text(pp.DIALOG_NOTE, "muted")
         self.chosen = current if current in pp.MODES else pp.DEFAULT_MODE
         self._choose(self.chosen)
-        self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY, cancel_last=True)
+        self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY)
         self.accept_button.setDefault(True)
         self.accept_button.clicked.connect(self.accept)
 
