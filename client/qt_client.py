@@ -1025,6 +1025,8 @@ class ClientTray(QObject):
         self.toasts.append((pp.TOAST_TITLE, pp.TOAST_TEXT))
         if self.tray.isVisible():
             self.tray.showMessage(pp.TOAST_TITLE, pp.TOAST_TEXT, icons.app_icon(), 10_000)
+        self.refresh()          # Πληροφορίες «Απλό · αυτόματα…» μαζί με την ειδοποίηση
+        self.write_dump()
         self.write_dump()
 
     def notify(self) -> None:

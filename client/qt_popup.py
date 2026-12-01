@@ -21,7 +21,7 @@ import sys
 import time
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import QApplication, QWidget
@@ -205,6 +205,15 @@ class AnnouncementPopup(QWidget):
             self.measured.emit(seconds, percent)
             self.choice.measured(seconds, percent)
         self.closed.emit()
+
+    def changeEvent(self, event) -> None:   # noqa: N802 (Qt)
+        """Ελαχιστοποίηση όσο παίζει η ανακοίνωση (Linux: το κουμπί το βάζει ο window manager)
+        → επαναφορά. Στο Wayland ο Qt δεν μαθαίνει την ελαχιστοποίηση, οπότε εκεί δεν πιάνει."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized() \
+                and self.presence.playing():
+            self.close_blocked += 1
+            QTimer.singleShot(0, self.showNormal)
 
     def closeEvent(self, event) -> None:   # noqa: N802 (Qt)
         """✕/Alt+F4: αγνοείται όσο παίζει η ανακοίνωση· μετά κρύβει (όπως το αυτόματο κλείσιμο)."""

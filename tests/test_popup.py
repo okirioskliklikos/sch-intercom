@@ -415,11 +415,16 @@ class PopupWindowTests(TestCase):
         popup.close()
         self.assertTrue(popup.isVisible())
         self.assertEqual(popup.close_blocked, 2)
+        from PySide6.QtCore import Qt
+        popup.setWindowState(Qt.WindowState.WindowMinimized)   # ελαχιστοποίηση στη διάρκεια
+        self.app.processEvents()
+        self.app.processEvents()
+        self.assertFalse(popup.isMinimized())
         busy[0] = False                          # ο ήχος τελείωσε: το ✕ κρύβει
         popup.close()
         self.assertFalse(popup.isVisible())
         self.assertTrue(popup.dismissed)
-        self.assertEqual(popup.dump()["close_blocked"], 2)
+        self.assertGreaterEqual(popup.dump()["close_blocked"], 2)
 
     def test_opens_animates_and_closes_after_sound(self):
         popup = self.make({"animation": "simple"})

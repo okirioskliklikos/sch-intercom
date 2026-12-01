@@ -361,7 +361,10 @@ class LiveTest:
         self.start_client("--test-cpu-limit", "0.0001")
         began = self.announce()
         data = self.closed_after(began)
-        data = self.wait(lambda d: d["toasts"], 5) or data
+        # Η ειδοποίηση και η γραμμή των Πληροφοριών ενημερώνονται σε διαφορετικά καρέ του Qt.
+        data = self.wait(lambda d: d["toasts"] and any(
+            r["label"] == "Animation" and r["value"] == "Απλό"
+            for r in d["window"]["info_rows"]), 5) or data
         settings = self.one.settings()
         row = next((r for r in (data or {}).get("window", {}).get("info_rows", [])
                     if r["label"] == "Animation"), {})
