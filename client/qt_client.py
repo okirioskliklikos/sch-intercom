@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 import signal
 import threading
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGri
 
 from client import status as st
 from shared.ui import icons, theme
+from shared.ui.style import app_style
 
 APP_NAME = "School Intercom"
 TAB_HISTORY = "Ιστορικό"
@@ -58,7 +60,7 @@ def setup_application(argv: list[str] | None = None, *, base_pt: float | None = 
     global _metrics
     app = QApplication.instance() or QApplication(argv or [APP_NAME])
     app.setApplicationName(APP_NAME)
-    app.setStyle("Fusion")
+    app.setStyle(app_style())  # Fusion + «Άκυρο» τέρμα δεξιά (shared/ui/style.py)
     app.setQuitOnLastWindowClosed(False)   # το ✕ κρύβει στο tray
     scale = ui_scale or theme.default_ui_scale()
     system_pt = app.property("schSystemFontPt")
@@ -103,7 +105,9 @@ def tray_svg(color: str) -> str:
 
 def taskbar_is_dark() -> bool:
     """Σκούρα γραμμή εργασιών → λευκά κύματα. Windows: ρύθμιση θέματος της γραμμής
-    εργασιών (SystemUsesLightTheme)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
+    εργασιών (SystemUsesLightTheme)· Linux: πάντα λευκά (απόφαση χρήστη 1/12/2026: το
+    panel του Plasma/GNOME είναι σκούρο και με φωτεινό θέμα εφαρμογών, και το χρώμα του
+    δεν φαίνεται από το Qt)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
     if os.name == "nt":
         try:
             import winreg
@@ -112,6 +116,8 @@ def taskbar_is_dark() -> bool:
                 return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
         except OSError:
             return True     # Windows 10 πριν από το φωτεινό θέμα: σκούρα γραμμή
+    if sys.platform.startswith("linux"):
+        return True
     app = QApplication.instance()
     if app is None:
         return False
@@ -456,7 +462,9 @@ class _InfoView(QWidget):
             label.setText(row["label"])
             text = (_dot(row["tone"]) if row["dot"] else "") + _escape(row["value"])
             if row["note"]:
-                text += (f' <span style="color:{theme.TEXT_MUTED}; font-size:{small}">'
+                # Α3: κίτρινη σημείωση για αυτόματο «Απλό» (mockup info-auto).
+                color = NOTE_COLORS.get(row.get("note_tone", ""), theme.TEXT_MUTED)
+                text += (f' <span style="color:{color}; font-size:{small}">'
                          f'{_escape(row["note"])}</span>')
             value.setTextFormat(Qt.TextFormat.RichText)
             value.setText(text)
@@ -471,6 +479,7 @@ class _InfoView(QWidget):
 
 #: Η κουκκίδα κατάστασης· η κίτρινη πιο φωτεινή από το κείμενο (mockup #c-pending).
 DOT_COLORS = {"ok": theme.CONNECTED, "wait": theme.PENDING, "bad": theme.LIVE}
+NOTE_COLORS = {"wait": theme.PENDING_TEXT}
 
 
 def _dot(tone: str) -> str:
@@ -508,13 +517,14 @@ class _Dialog(QDialog):
         return label
 
     def footer(self, accept_text: str) -> tuple[QPushButton, QPushButton]:
+        """«Άκυρο» τέρμα δεξιά (κανόνας χρήστη 1/12/2026, όλοι οι διάλογοι)."""
         row = QHBoxLayout()
         row.addStretch(1)
         cancel = QPushButton("Άκυρο")
         cancel.setObjectName("secondaryAction")
         accept = QPushButton(accept_text)
         accept.setObjectName("primaryAction")
-        for button in (cancel, accept):
+        for button in (accept, cancel):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
         cancel.clicked.connect(self.reject)
@@ -606,6 +616,90 @@ class ScaleDialog(_Dialog):
 
     def _choose(self, value: int) -> None:
         self.chosen = value
+
+
+class _ChoiceCard(QFrame):
+    """Κάρτα επιλογής με εικονίδιο (καρέ του animation), τίτλο και περιγραφή."""
+
+    def __init__(self, mode: str, on_click: Callable[[str], None], parent=None):
+        super().__init__(parent)
+        self.setObjectName("choiceCard")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode = mode
+        self.on_click = on_click
+        row = QHBoxLayout(self)
+        row.setContentsMargins(px(14), px(12), px(14), px(12))
+        row.setSpacing(px(14))
+        self.icon = QLabel()
+        from client.qt_popup import preview_pixmap
+        self.icon.setPixmap(preview_pixmap(mode, px(CHOICE_ICON)))
+        self.icon.setFixedSize(px(CHOICE_ICON), px(CHOICE_ICON))
+        texts = QVBoxLayout()
+        texts.setSpacing(px(2))
+        from client import popup as pp
+        self.title = QLabel(pp.LABELS[mode])
+        self.title.setObjectName("choiceTitle")
+        self.text = QLabel(pp.DESCRIPTIONS[mode])
+        self.text.setObjectName("choiceText")
+        self.text.setWordWrap(True)
+        texts.addWidget(self.title)
+        texts.addWidget(self.text)
+        row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addLayout(texts, 1)
+
+    def set_selected(self, selected: bool) -> None:
+        _repolish(self, selected=selected)
+        for label in (self.title, self.text):
+            _repolish(label)
+
+    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        self.on_click(self.mode)
+        super().mousePressEvent(event)
+
+
+#: Εικονίδιο κάρτας επιλογής animation (px του mockup· mockup 44, λίγο μεγαλύτερο για το καρέ).
+CHOICE_ICON = 48
+
+
+class AnimationDialog(_Dialog):
+    """Α3: «Φάσμα» / «Απλό»· σημείωση όταν το «Απλό» μπήκε αυτόματα (mockup dialog-auto)."""
+
+    def __init__(self, current: str, auto: dict | None, parent=None):
+        from client import popup as pp
+        super().__init__(pp.DIALOG_TITLE, parent)
+        self.text(pp.DIALOG_INTRO)
+        row = QHBoxLayout()
+        row.setSpacing(px(12))
+        self.cards = {mode: _ChoiceCard(mode, self._choose) for mode in pp.MODES}
+        for card in self.cards.values():
+            row.addWidget(card, 1)
+        self.body.addLayout(row)
+        self.note = None
+        if auto and current == pp.SIMPLE:
+            self.note = QFrame()
+            self.note.setObjectName("autoNote")
+            line = QHBoxLayout(self.note)
+            line.setContentsMargins(px(12), px(9), px(12), px(9))
+            line.setSpacing(px(10))
+            icon = QLabel()
+            icon.setPixmap(icons.pixmap("info", theme.PENDING_TEXT, px(theme.ICON), stroke_width=2))
+            text = QLabel(pp.auto_text(auto))
+            text.setWordWrap(True)
+            line.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+            line.addWidget(text, 1)
+            self.note_text = text
+            self.body.addWidget(self.note)
+        self.text(pp.DIALOG_NOTE, "muted")
+        self.chosen = current if current in pp.MODES else pp.DEFAULT_MODE
+        self._choose(self.chosen)
+        self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY)
+        self.accept_button.setDefault(True)
+        self.accept_button.clicked.connect(self.accept)
+
+    def _choose(self, mode: str) -> None:
+        self.chosen = mode
+        for key, card in self.cards.items():
+            card.set_selected(key == mode)
 
 
 # --- Παράθυρο ------------------------------------------------------------------------------
@@ -817,7 +911,8 @@ class ClientTray(QObject):
                  dump_file: Path | None = None, tray_available: bool | None = None,
                  on_change: Callable[[str, str], object] | None = None,
                  on_scale: Callable[[int], None] | None = None,
-                 dialog_hook: Callable[[QDialog], int] | None = None):
+                 dialog_hook: Callable[[QDialog], int] | None = None,
+                 popup: dict | None = None):
         super().__init__()
         self.status = status
         self.history = history
@@ -870,12 +965,69 @@ class ClientTray(QObject):
         self._dirty = False
         self.bridge = _Bridge()
         self.bridge.changed.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
+        # Α3: παράθυρο ανακοίνωσης (μόνο αν υπάρχουν τα μέρη του: GUI + numpy).
+        self.popup_parts = popup if popup and popup.get("choice") is not None else None
+        self.popup = None
+        self.popup_controller = None
+        self.toasts: list[tuple[str, str]] = []
+        self.gl: dict | None = None
+        if self.popup_parts is not None:
+            choice = self.popup_parts["choice"]
+            choice.on_auto = self._auto_simple
+            choice.on_change = self._animation_changed
+            self._make_popup()
+            # «Φάσμα» σε GPU: OpenGL ελέγχεται μία φορά στην εκκίνηση· χωρίς αυτό → «Απλό».
+            self.gl = self.popup.gl_probe()
+            if self.gl is None:
+                print("[Client] OpenGL: δεν υπάρχει", flush=True)
+                choice.no_gl("χωρίς OpenGL")
+            else:
+                print(f"[Client] OpenGL: {self.gl['renderer']} ({self.gl['vendor']}, "
+                      f"{self.gl['version']})", flush=True)
         status.add_listener(self.notify)
         self.refresh()
         if tray_available:
             self.tray.show()
         elif not offscreen:
             self.window.show()
+
+    def _make_popup(self) -> None:
+        from client.qt_popup import AnnouncementPopup, PopupController
+        parts = self.popup_parts
+        self.popup = AnnouncementPopup(parts["taps"], parts["choice"], parts["presence"],
+                                       scale=_metrics.scale, gl=parts.get("gl"))
+        shown_for = self.popup_controller._shown_for if self.popup_controller else None
+        self.popup_controller = PopupController(self.popup)
+        self.popup_controller._shown_for = shown_for
+        self.popup.closed.connect(self.write_dump)
+        # Για τις πραγματικές δοκιμές: dump μία φορά το δευτερόλεπτο όσο φαίνεται.
+        self.popup.timer.timeout.connect(self._popup_tick)
+
+    def _popup_tick(self) -> None:
+        from client.popup import FPS
+        if self.dump_file is not None and self.popup is not None and \
+                self.popup.frames % FPS == 0:
+            self.write_dump()
+
+    def _publish_animation(self) -> None:
+        choice = self.popup_parts["choice"]
+        self.status.update(animation={"mode": choice.mode, "auto": choice.auto})
+
+    def _animation_changed(self) -> None:
+        self._publish_animation()
+        self.write_dump()
+
+    def _auto_simple(self, _auto: dict | None) -> None:
+        """Το «Φάσμα» πέρασε το 15%: μόνιμα «Απλό» και ειδοποίηση **μία** φορά (χωρίς
+        ενεργοποίηση παραθύρου· ειδοποίηση των Windows από το εικονίδιο του tray)."""
+        from client import popup as pp
+        self._publish_animation()
+        self.toasts.append((pp.TOAST_TITLE, pp.TOAST_TEXT))
+        if self.tray.isVisible():
+            self.tray.showMessage(pp.TOAST_TITLE, pp.TOAST_TEXT, icons.app_icon(), 10_000)
+        self.refresh()          # Πληροφορίες «Απλό · αυτόματα…» μαζί με την ειδοποίηση
+        self.write_dump()
+        self.write_dump()
 
     def notify(self) -> None:
         """Από οποιοδήποτε thread· πολλές αλλαγές μαζί → ένα refresh."""
@@ -911,6 +1063,8 @@ class ClientTray(QObject):
         self.menu_title.setText(first)
         self.menu_state.setText(second)
         self.window.render(snap, self.history.all())
+        if self.popup_controller is not None and not self.popup_parts.get("no_window"):
+            self.popup_controller.update(snap.get("live_since"))
         # Πρώτη εγκατάσταση: το παράθυρο ανοίγει μόνο του μία φορά ανά νέο κωδικό.
         enrollment = snap.get("enrollment")
         if snap["state"] == st.PENDING and enrollment and \
@@ -930,6 +1084,8 @@ class ClientTray(QObject):
             self.change_dialog()
         elif action == st.ACTION_SCALE:
             self.scale_dialog()
+        elif action == st.ACTION_ANIMATION:
+            self.animation_dialog()
 
     def _run(self, dialog: QDialog) -> int:
         self.dialog = dialog
@@ -967,6 +1123,20 @@ class ClientTray(QObject):
         self.apply_scale(dialog.chosen)
         return dialog.chosen
 
+    def animation_dialog(self) -> str | None:
+        """Α3: «Φάσμα» / «Απλό»· ισχύει από την επόμενη ανακοίνωση."""
+        if self.popup_parts is None:
+            return None
+        choice = self.popup_parts["choice"]
+        dialog = AnimationDialog(choice.mode, choice.auto, self.window)
+        if self._run(dialog) != QDialog.DialogCode.Accepted:
+            return None
+        if dialog.chosen == choice.mode and not choice.auto:
+            return None
+        choice.choose(dialog.chosen)
+        self._publish_animation()
+        return dialog.chosen
+
     def apply_scale(self, scale: int) -> None:
         """Ισχύει αμέσως: νέες μετρήσεις/QSS και νέο παράθυρο· η σύνδεση δεν διακόπτεται."""
         if self.on_scale is not None:
@@ -986,6 +1156,10 @@ class ClientTray(QObject):
         old.hide_on_close = False
         old.close()
         old.deleteLater()
+        if self.popup is not None and not self.popup.isVisible():
+            old_popup = self.popup
+            self._make_popup()          # νέα κλίμακα και στο παράθυρο ανακοίνωσης
+            old_popup.deleteLater()
         self.write_dump()
 
     def dump(self) -> dict:
@@ -998,6 +1172,11 @@ class ClientTray(QObject):
                      for action in self.menu.actions() if not action.isSeparator()],
             "window": self.window.dump(),
             "state": self.status.snapshot()["state"],
+            "popup": self.popup.dump() if self.popup is not None else None,
+            "animation": self.popup_parts["choice"].snapshot()
+            if self.popup_parts is not None else None,
+            "toasts": [list(item) for item in self.toasts],
+            "gl": self.gl,
         }
 
     def write_dump(self) -> None:
@@ -1016,11 +1195,12 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
              stop: Callable[[], None], dump_file: Path | None = None,
              show_window: bool = False,
              on_change: Callable[[str, str], object] | None = None,
-             on_scale: Callable[[int], None] | None = None) -> int:
+             on_scale: Callable[[int], None] | None = None,
+             popup: dict | None = None) -> int:
     """Qt στο κύριο thread, ``network`` σε thread εργασίας· επιστρέφει όταν τελειώσει."""
     app = setup_application(ui_scale=status.snapshot().get("scale"))
     tray = ClientTray(status, history, dump_file=dump_file, on_change=on_change,
-                      on_scale=on_scale)
+                      on_scale=on_scale, popup=popup)
     if show_window:
         tray.open_window()
     bridge = tray.bridge
@@ -1062,5 +1242,5 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
     return code
 
 
-__all__ = ["ChangeDialog", "ClientTray", "ClientWindow", "ScaleDialog", "run_tray",
+__all__ = ["AnimationDialog", "ChangeDialog", "ClientTray", "ClientWindow", "ScaleDialog", "run_tray",
            "setup_application", "taskbar_is_dark", "tray_icon", "tray_pixmap", "tray_svg", "window_bars", "window_title"]

@@ -301,6 +301,14 @@ class TrayTests(TestCase):
         self.assertTrue(tray.dump()["tray_dark"])
         self.assertEqual(tray.dump()["tone"], "ok")
 
+    def test_linux_tray_always_white(self):
+        """Linux: λευκά κύματα πάντα (σκούρο panel και με φωτεινό θέμα, απόφαση 1/12/2026)."""
+        from unittest import mock
+        from client import qt_client
+        with mock.patch.object(qt_client.sys, "platform", "linux"), \
+                mock.patch.object(qt_client.os, "name", "posix"):
+            self.assertTrue(qt_client.taskbar_is_dark())
+
     def test_menu_has_no_exit_and_window_hides_on_close(self):
         status, _history, tray = self.make(room="C2627-Γ1", name="Board1")
         status.set_state(st.CONNECTED)

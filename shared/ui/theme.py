@@ -41,6 +41,8 @@ APP_ICON = "#0e7490"
 PENDING = "#e0a100"           # κίτρινη κουκκίδα / περίγραμμα κάρτας κωδικού
 PENDING_TEXT = "#9a6b00"
 PENDING_LIGHT = "#fff8e1"
+#: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
+SPECTRUM = "#6f34c2"
 
 #: Όνομα token όπως στο ui-style.md → τιμή.
 TOKENS: dict[str, str] = {
@@ -65,6 +67,7 @@ TOKENS: dict[str, str] = {
     "pending": PENDING,
     "pending_text": PENDING_TEXT,
     "pending_light": PENDING_LIGHT,
+    "spectrum": SPECTRUM,
 }
 
 # Λευκό σε έγχρωμο φόντο (τικ, εικονίδιο μικροφώνου) δεν είναι token.
@@ -734,6 +737,40 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 }}
 #clientStatus[tone="bad"], #kvValue[tone="state_bad"] {{
     color: {LIVE};
+}}
+#choiceCard {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#choiceCard[selected="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+}}
+#choiceCard QLabel {{
+    background: transparent;
+    border: none;
+}}
+#choiceTitle {{
+    font-weight: 600;
+}}
+#choiceCard[selected="true"] #choiceTitle {{
+    color: {PRIMARY};
+}}
+#choiceText {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#autoNote {{
+    background: {PENDING_LIGHT};
+    border: 1px solid {PENDING};
+    border-radius: {px(NAV_RADIUS)}px;
+    color: {PENDING_TEXT};
+}}
+#autoNote QLabel {{
+    background: transparent;
+    border: none;
+    color: {PENDING_TEXT};
 }}
 #codeCard {{
     background: {PENDING_LIGHT};

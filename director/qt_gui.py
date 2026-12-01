@@ -34,6 +34,7 @@ from director.manager_state import (load as load_manager_state,
 from director.serving import ServingController, SocketServingService
 import uuid
 from shared.ui import icons, theme
+from shared.ui.style import app_style
 
 WINDOW_TITLE = "School Intercom — Director"   # 5C2 (Client: «— αίθουσα · PC»)
 #: Υπότιτλος κάτω από το «School Intercom» στην αριστερή μπάρα (ο Client: «Client»).
@@ -1635,7 +1636,7 @@ def create_application(argv: list[str] | None = None, *,
     app = QApplication.instance() or QApplication(argv or [])
     app.setApplicationName("School Intercom")
     app.setWindowIcon(icons.app_icon())
-    app.setStyle("Fusion")  # ίδια σχεδίαση στοιχείων σε Windows/Linux
+    app.setStyle(app_style())  # Fusion + «Άκυρο» τέρμα δεξιά (shared/ui/style.py)
     _ui_scale = ui_scale or theme.UI_SCALE_DEFAULT
     # Η γραμματοσειρά του συστήματος μετριέται μία φορά: μετά το setFont παρακάτω το
     # app.font() είναι η δική μας (σημαντικό όταν η κλίμακα ξαναεφαρμόζεται, π.χ. δοκιμές).

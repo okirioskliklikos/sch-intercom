@@ -70,7 +70,9 @@ class ClientStatus:
               # 5C2: κλίμακα παραθύρου (%) και αίτημα αλλαγής {room, name, state}.
               "scale", "change",
               # 5C3: κλώνος που περιμένει όνομα {origin_room, origin_name, room, name, deadline}.
-              "naming")
+              "naming",
+              # Α3: animation του παραθύρου ανακοίνωσης {mode, auto}.
+              "animation")
 
     def __init__(self, *, clock: Callable[[], float] = time.time, **initial):
         self.clock = clock
@@ -97,6 +99,8 @@ class ClientStatus:
             data["change"] = dict(data["change"])
         if data["naming"] is not None:
             data["naming"] = dict(data["naming"])
+        if data["animation"] is not None:
+            data["animation"] = dict(data["animation"])
         return data
 
     def update(self, **fields) -> bool:
@@ -261,6 +265,14 @@ def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
     if not naming:
         rows.append({"label": "Κλίμακα", "value": scale_text(snap.get("scale")),
                      "action": ACTION_SCALE})
+        animation = snap.get("animation")
+        if animation:
+            # Α3: κάτω από την Κλίμακα· αυτόματο «Απλό» με κίτρινη σημείωση (mockup info-auto).
+            rows.append({"label": "Animation",
+                         "value": ANIMATION_LABELS.get(animation.get("mode"), "—"),
+                         "note": animation_note(animation.get("auto")),
+                         "note_tone": "wait" if animation.get("auto") else "",
+                         "action": ACTION_ANIMATION})
     rows.append({"label": "Director", "value": snap.get("manager") or "—"})
     if snap.get("fingerprint"):
         rows.append({"label": "Αποτύπωμα Director",
@@ -279,12 +291,47 @@ def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
         row.setdefault("mono", False)
         row.setdefault("note", "")
         row.setdefault("dot", False)
+        row.setdefault("note_tone", "")
     return rows
 
 
 ACTION_CHANGE = "change"
 ACTION_SCALE = "scale"
+ACTION_ANIMATION = "animation"
+#: Α3: τα δύο animation του παραθύρου ανακοίνωσης (client/popup.py).
+ANIMATION_SPECTRUM = "spectrum"
+ANIMATION_SIMPLE = "simple"
+ANIMATION_LABELS = {ANIMATION_SPECTRUM: "Φάσμα", ANIMATION_SIMPLE: "Απλό"}
+ANIMATION_AUTO_NOTE = "· αυτόματα (Φάσμα > 15% CPU)"
+ANIMATION_GL_NOTE = "· αυτόματα (χωρίς OpenGL)"
+#: Γιατί μπήκε αυτόματα το «Απλό» (animation_auto.reason).
+ANIMATION_REASON_CPU = "cpu"
+ANIMATION_REASON_GL = "gl"
+
+
+def clean_animation_auto(auto) -> dict | None:
+    """``animation_auto`` του client-settings.json: {reason, date[, percent]} ή None.
+
+    Παλιά μορφή {percent, date} (πριν από το «Φάσμα» σε GPU) = λόγος CPU.
+    """
+    if not isinstance(auto, dict):
+        return None
+    reason = auto.get("reason", ANIMATION_REASON_CPU)
+    date = str(auto.get("date") or "")
+    if reason == ANIMATION_REASON_GL:
+        return {"reason": reason, "date": date}
+    percent = auto.get("percent")
+    if reason != ANIMATION_REASON_CPU or isinstance(percent, bool) or \
+            not isinstance(percent, (int, float)):
+        return None
+    return {"reason": reason, "percent": float(percent), "date": date}
 CHANGE_BUTTON = "Αλλαγή…"
+
+
+def animation_note(auto: dict | None) -> str:
+    if not auto:
+        return ""
+    return ANIMATION_GL_NOTE if auto.get("reason") == ANIMATION_REASON_GL else ANIMATION_AUTO_NOTE
 
 
 def scale_text(scale) -> str:

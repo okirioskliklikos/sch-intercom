@@ -128,6 +128,9 @@ class ClientChimes:
     def _event(self, kind: str, **fields) -> None:
         if self.report is not None:
             try:
-                self.report.event(kind, t=time.monotonic_ns() // 1000, **fields)
+                # «cpu»: χρόνος CPU της διεργασίας (µs)· η δοκιμή Α3 μετρά από αυτόν την
+                # επιβάρυνση του animation (από τον ήχο έναρξης ως τον ήχο λήξης).
+                self.report.event(kind, t=time.monotonic_ns() // 1000,
+                                  cpu=time.process_time_ns() // 1000, **fields)
             except Exception:  # noqa: BLE001
                 pass

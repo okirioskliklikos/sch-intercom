@@ -315,8 +315,8 @@ class _Dialog(QDialog):
         cancel = _button("Άκυρο", "secondaryAction")
         accept = _button(accept_text, "primaryAction")
         cancel.clicked.connect(self.reject)
-        row.addWidget(cancel)
         row.addWidget(accept)
+        row.addWidget(cancel)   # «Άκυρο» τέρμα δεξιά (κανόνας χρήστη 1/12/2026)
         self.body.addSpacing(px(4))
         self.body.addLayout(row)
         return cancel, accept
