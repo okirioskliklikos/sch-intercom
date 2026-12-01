@@ -62,6 +62,27 @@ def foreground() -> tuple[int, str, str]:
 NOTEPAD_CLASS = "Notepad"
 
 
+def bring_to_front(hwnd: int) -> None:
+    """SetForegroundWindow από διεργασία που δεν είναι η ενεργή: τα Windows το αρνούνται
+    (π.χ. όταν είναι ανοιχτό το μενού του tray). Πάτημα Alt και σύνδεση με το νήμα του
+    ενεργού παραθύρου για μια στιγμή, όπως κάνει και ο Client."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    user32.keybd_event(0x12, 0, 0, 0)               # Alt κάτω
+    user32.keybd_event(0x12, 0, 2, 0)               # Alt πάνω
+    current = user32.GetForegroundWindow()
+    theirs = user32.GetWindowThreadProcessId(current, None)
+    ours = kernel32.GetCurrentThreadId()
+    attached = bool(theirs and theirs != ours and user32.AttachThreadInput(ours, theirs, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(ours, theirs, False)
+
+
 def activate_notepad(timeout: float = 10.0) -> tuple[int, str, str]:
     """Περιμένει το παράθυρο του Σημειωματαρίου και το κάνει ενεργό (αλλιώς ο έλεγχος του
     βήματος 4 θα μετρούσε ό,τι άλλο ήταν ενεργό, π.χ. το μενού του tray)."""
@@ -72,7 +93,7 @@ def activate_notepad(timeout: float = 10.0) -> tuple[int, str, str]:
         hwnd = user32.FindWindowW(NOTEPAD_CLASS, None)
         if hwnd:
             user32.ShowWindow(hwnd, 9)              # SW_RESTORE
-            user32.SetForegroundWindow(hwnd)
+            bring_to_front(hwnd)
             time.sleep(0.3)
             current = foreground()
             if current[1] == NOTEPAD_CLASS:
