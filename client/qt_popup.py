@@ -121,6 +121,11 @@ class AnnouncementPopup(QWidget):
         self._reset_models()
         self._started = self._last = self.clock()
         self.opened_t, self.closed_t = time.monotonic_ns() // 1000, None
+        # CPU κάθε εμφάνισης (και του «Απλού»), μόνο για αναφορά/δοκιμές· ο κανόνας 10%
+        # αφορά μόνο τη μέτρηση self.cpu του «Φάσματος».
+        self._usage_meter = pp.CpuMeter(cpus=self.cpu.cpus)
+        self._usage_meter.start()
+        self.usage = None
         if self.mode == pp.SPECTRUM and not self._spectrum_stage():
             self.mode = pp.SIMPLE
         if self.stage is not None:
@@ -172,6 +177,8 @@ class AnnouncementPopup(QWidget):
         """Τέλος εμφάνισης (μόνο του ή με ✕)· η μέτρηση CPU κλείνει εδώ."""
         self.timer.stop()
         result = self.cpu.stop()
+        meter = getattr(self, "_usage_meter", None)
+        self.usage = meter.stop() if meter is not None else None
         self.hide()
         self.closed_t = time.monotonic_ns() // 1000
         if result is not None:
@@ -342,6 +349,7 @@ class AnnouncementPopup(QWidget):
                 "dismissed": self.dismissed, "measuring": self.cpu.running,
                 "opened_t": self.opened_t, "closed_t": self.closed_t,
                 "gl_frames": getattr(self.stage, "frames", None),
+                "usage": getattr(self, "usage", None),
                 "width": self.width(), "height": self.height()}
 
 

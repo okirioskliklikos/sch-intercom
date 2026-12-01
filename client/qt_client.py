@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 import signal
 import threading
@@ -104,7 +105,9 @@ def tray_svg(color: str) -> str:
 
 def taskbar_is_dark() -> bool:
     """Σκούρα γραμμή εργασιών → λευκά κύματα. Windows: ρύθμιση θέματος της γραμμής
-    εργασιών (SystemUsesLightTheme)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
+    εργασιών (SystemUsesLightTheme)· Linux: πάντα λευκά (απόφαση χρήστη 1/12/2026: το
+    panel του Plasma/GNOME είναι σκούρο και με φωτεινό θέμα εφαρμογών, και το χρώμα του
+    δεν φαίνεται από το Qt)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
     if os.name == "nt":
         try:
             import winreg
@@ -113,6 +116,8 @@ def taskbar_is_dark() -> bool:
                 return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
         except OSError:
             return True     # Windows 10 πριν από το φωτεινό θέμα: σκούρα γραμμή
+    if sys.platform.startswith("linux"):
+        return True
     app = QApplication.instance()
     if app is None:
         return False

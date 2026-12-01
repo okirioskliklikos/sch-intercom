@@ -57,6 +57,15 @@ def foreground() -> tuple[int, str, str]:
     return int(hwnd or 0), name.value, title.value
 
 
+def usage_text(data: dict | None) -> str:
+    """CPU του Client σε όλη την εμφάνιση του «Απλού»: μόνο πληροφορία, χωρίς όριο."""
+    usage = ((data or {}).get("popup") or {}).get("usage")
+    if not usage:
+        return "CPU —"
+    seconds, percent = usage
+    return f"CPU του Client με «Απλό»: {percent:.1f}% σε {seconds:.0f} s, {os.cpu_count()} πυρήνες"
+
+
 class PopupDevice(ChimeDevice):
     """Client με tray και ``--status-dump`` (offscreen ή στην οθόνη)."""
 
@@ -319,12 +328,13 @@ class LiveTest:
                     f"{row.get('value', '—')} {row.get('note', '')}")
 
     def s10(self):
-        began = self.announce(talk=1.0)
+        began = self.announce(talk=3.0)
         data = self.closed_after(began)
         settings = self.one.settings()
         ok = (data is not None and data["popup"]["mode"] == pp.SIMPLE
               and len(data["toasts"]) == 1 and settings.get("spectrum_checks") == 2)
-        return ok, "επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση και χωρίς νέα ειδοποίηση"
+        return ok, ("επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση και χωρίς νέα ειδοποίηση· "
+                    + usage_text(data))
 
     def s11(self):
         # Σαν υπολογιστής χωρίς OpenGL: κατευθείαν «Απλό», μόνιμα, χωρίς ειδοποίηση.
@@ -341,7 +351,8 @@ class LiveTest:
         ok = (data is not None and closed is not None and closed["popup"]["mode"] == pp.SIMPLE
               and (settings.get("animation_auto") or {}).get("reason") == "gl"
               and row.get("note") == st.ANIMATION_GL_NOTE and closed["toasts"] == [])
-        return ok, f"Πληροφορίες: {row.get('value', '—')} {row.get('note', '')}, χωρίς ειδοποίηση"
+        return ok, (f"Πληροφορίες: {row.get('value', '—')} {row.get('note', '')}, χωρίς "
+                    f"ειδοποίηση· {usage_text(closed)}")
 
     def s12(self):
         process = self.one.process
