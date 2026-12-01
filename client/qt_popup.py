@@ -383,7 +383,7 @@ class AnnouncementPopup(QWidget):
             painter.drawImage(QPointF(-side / 2, -side / 2), self._layer)
             painter.restore()
             painter.drawImage(corner, self._layer)
-        painter.setPen(_pen(_RING, 225, self._w(1.35)))
+        painter.setPen(_pen(_RING, 225, self._w(pp.RING_WIDTH)))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         radius = pp.RADIUS * self.ascale
         painter.drawEllipse(center, radius, radius)

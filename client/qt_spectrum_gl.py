@@ -171,7 +171,7 @@ void main() {
     c = vec4(turned.rgb * 0.5 + c.rgb * (1.0 - turned.a * 0.5), 1.0);
     vec4 straight = layer(angle, r);
     c = vec4(straight.rgb + c.rgb * (1.0 - straight.a), 1.0);
-    c = over(c, ring, 225.0 / 255.0 * stroke(abs(r - %(radius)f) * scale, 1.35));
+    c = over(c, ring, 225.0 / 255.0 * stroke(abs(r - %(radius)f) * scale, %(ring)f));
     gl_FragColor = vec4(c.rgb, 1.0);
 }
 """
@@ -216,7 +216,8 @@ class SpectrumGL(QOpenGLWidget):
     def initializeGL(self) -> None:   # noqa: N802 (Qt)
         try:
             program = QOpenGLShaderProgram(self)
-            source = FRAGMENT % {"points": pp.POINTS, "radius": pp.RADIUS}
+            source = FRAGMENT % {"points": pp.POINTS, "radius": pp.RADIUS,
+                                 "ring": pp.RING_WIDTH}
             if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERTEX):
                 return self._fail(program.log())
             if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, source):
