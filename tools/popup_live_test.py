@@ -43,6 +43,7 @@ UPDATE_PORT = 52260
 sounds_live_test.UPDATE_PORT = UPDATE_PORT      # δικές του θύρες, ανεξάρτητες από Α1/Α2
 WINDOWS = sys.platform.startswith("win")
 POPUP_TITLE = pp.TITLE
+TALK = 5.0          # δευτερόλεπτα φωνής στις ανακοινώσεις που μετρούν CPU
 
 
 # --- Windows: ενεργό παράθυρο ---------------------------------------------------------------
@@ -79,6 +80,17 @@ def activate_notepad(timeout: float = 10.0) -> tuple[int, str, str]:
                 return foreground()
         time.sleep(0.2)
     return foreground()
+
+
+def announcement_cpu(events: list[dict]) -> tuple[float, float] | None:
+    """(% CPU του Client, δευτερόλεπτα) από τον ήχο έναρξης ως τον ήχο λήξης, από το «cpu»
+    των γεγονότων του --test-report: ίδιο παράθυρο χρόνου με ή χωρίς παράθυρο ανακοίνωσης."""
+    chimes = {e.get("role"): e for e in events if e["ev"] == "chime" and "cpu" in e}
+    start, end = chimes.get("start"), chimes.get("end")
+    if start is None or end is None or end["t"] <= start["t"]:
+        return None
+    wall = (end["t"] - start["t"]) / 1e6
+    return 100.0 * (end["cpu"] - start["cpu"]) / 1e6 / (wall * (os.cpu_count() or 1)), wall
 
 
 def usage_text(data: dict | None) -> str:
@@ -144,7 +156,7 @@ class LiveTest:
         self.root = root
         self.eye = eye
         self.visible = visible
-        self.total = 13 if eye else 12
+        self.total = 14 if eye else 13
         self.m = SoundMachine(root, "manager", 52255, 52256, 52259, 52257, 52267)
         self.one = PopupDevice(root, "Board1").use(self.m)
         self.one.visible = visible
@@ -152,6 +164,7 @@ class LiveTest:
         self.joined_mark = 0
         self.first: dict = {}
         self.focus: dict = {}
+        self.load: dict = {}
 
     # -------------------------------------------------------------- βοηθητικά
     def step(self, title, function) -> None:
@@ -271,13 +284,14 @@ class LiveTest:
                     self.focus["close_sent"] = True
 
         try:
-            began = self.announce(watch=watch)
+            began = self.announce(talk=TALK, watch=watch)
             data = self.closed_after(began)
         finally:
             if notepad is not None:
                 notepad.kill()
         info = self.chimes(began)
         self.first = {"began": began, "data": data, "info": info}
+        self.load["spectrum"] = announcement_cpu(self.one.events(began))
         if data is None or info["start"] is None or info["first"] is None:
             return False, f"λείπουν στοιχεία: popup={self.popup()} ήχοι={info}"
         opened = data["popup"]["opened_t"]
@@ -377,8 +391,9 @@ class LiveTest:
                     f"{row.get('value', '—')} {row.get('note', '')}")
 
     def s10(self):
-        began = self.announce(talk=3.0)
+        began = self.announce(talk=TALK)
         data = self.closed_after(began)
+        self.load["simple"] = announcement_cpu(self.one.events(began))
         settings = self.one.settings()
         ok = (data is not None and data["popup"]["mode"] == pp.SIMPLE
               and len(data["toasts"]) == 1 and settings.get("spectrum_checks") == 2)
@@ -410,6 +425,25 @@ class LiveTest:
         return good and alive, "ο Client έμεινε συνδεδεμένος, χωρίς σφάλματα"
 
     def s13(self):
+        """Ίδια ανακοίνωση χωρίς παράθυρο: η διαφορά από αυτήν είναι η επιβάρυνση του animation."""
+        self.one.stop()
+        self.start_client("--test-no-popup")
+        began = self.announce(talk=TALK)
+        time.sleep(5)                                   # ήχος λήξης
+        self.load["none"] = announcement_cpu(self.one.events(began))
+        opened = self.popup().get("opened_t")
+        base = self.load.get("none")
+        if base is None or opened is not None and opened >= began:
+            return False, f"χωρίς μέτρηση ή άνοιξε παράθυρο: {self.load}"
+        parts = [f"χωρίς παράθυρο {base[0]:.1f}%"]
+        for key, label in (("spectrum", "Φάσμα"), ("simple", "Απλό")):
+            value = self.load.get(key)
+            if value is not None:
+                parts.append(f"«{label}» {value[0]:.1f}% (animation {value[0] - base[0]:+.1f})")
+        return True, (f"CPU του Client από τον ήχο έναρξης ως τον ήχο λήξης (~{base[1]:.0f} s), "
+                      f"{os.cpu_count()} πυρήνες: " + " · ".join(parts))
+
+    def s14(self):
         self.one.stop()
         self.one.settings_file.write_text(json.dumps({"animation": pp.SPECTRUM,
                                                       "spectrum_checks": 3}), encoding="utf-8")
@@ -437,16 +471,17 @@ class LiveTest:
             ("Παίρνει την εστίαση και δεν κλείνει με ✕ όσο παίζει η ανακοίνωση", self.s04),
             ("Το animation τρέχει (≥ 15 καρέ/s)", self.s05),
             ("Κλείνει μόνο του ~1 s μετά τον ήχο λήξης", self.s06),
-            ("Μέτρηση CPU του «Φάσματος» ≤ 10%", self.s07),
+            ("Μέτρηση CPU του «Φάσματος» ≤ 15%", self.s07),
             ("Λήξη μέσα στον ήχο έναρξης: ανοίγει και κλείνει χωρίς ήχο λήξης", self.s08),
             ("Πάνω από το όριο: μόνιμα «Απλό», μία ειδοποίηση, σημείωση στις Πληροφορίες",
              self.s09),
             ("Επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση/ειδοποίηση", self.s10),
             ("Χωρίς OpenGL: κατευθείαν μόνιμα «Απλό», χωρίς ειδοποίηση", self.s11),
             ("Ο Client έμεινε σταθερός", self.s12),
+            ("Επιβάρυνση του animation (σύγκριση με ανακοίνωση χωρίς παράθυρο)", self.s13),
         ]
         if self.eye:
-            steps.append(("Ματιά στην οθόνη (ερώτηση)", self.s13))
+            steps.append(("Ματιά στην οθόνη (ερώτηση)", self.s14))
         try:
             for title, function in steps:
                 self.step(title, function)

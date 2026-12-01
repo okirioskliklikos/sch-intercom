@@ -127,7 +127,7 @@ class AnnouncementPopup(QWidget):
         self._reset_models()
         self._started = self._last = self.clock()
         self.opened_t, self.closed_t = time.monotonic_ns() // 1000, None
-        # CPU κάθε εμφάνισης (και του «Απλού»), μόνο για αναφορά/δοκιμές· ο κανόνας 10%
+        # CPU κάθε εμφάνισης (και του «Απλού»), μόνο για αναφορά/δοκιμές· ο κανόνας 15%
         # αφορά μόνο τη μέτρηση self.cpu του «Φάσματος».
         self._usage_meter = pp.CpuMeter(cpus=self.cpu.cpus)
         self._usage_meter.start()

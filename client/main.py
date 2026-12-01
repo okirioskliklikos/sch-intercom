@@ -729,6 +729,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Α3, μόνο για την πραγματική δοκιμή: όριο % CPU του «Φάσματος» (αντί για 10%).
     parser.add_argument("--test-cpu-limit", type=float, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--test-no-gl", action="store_true", help=argparse.SUPPRESS)
+    # Α3, μόνο για την πραγματική δοκιμή: ανακοίνωση χωρίς παράθυρο (βάση για την CPU).
+    parser.add_argument("--test-no-popup", action="store_true", help=argparse.SUPPRESS)
     # 5C1: εικονίδιο tray και παράθυρο· χωρίς γραφικό περιβάλλον ή με --no-tray όπως πριν.
     parser.add_argument("--no-tray", action="store_true",
                         help="Χωρίς εικονίδιο tray και παράθυρο (μόνο κονσόλα)")
@@ -742,7 +744,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def make_popup_parts(data_folder: Path, status: st.ClientStatus, *,
-                     cpu_limit: float | None = None, no_gl: bool = False) -> dict:
+                     cpu_limit: float | None = None, no_gl: bool = False,
+                     no_window: bool = False) -> dict:
     """Α3: δείγματα που παίζουν, «παίζει ακόμη» και ρύθμιση animation (χωρίς Qt)."""
     try:
         from client import popup
@@ -763,6 +766,8 @@ def make_popup_parts(data_folder: Path, status: st.ClientStatus, *,
     parts = {"taps": popup.Taps(), "presence": popup.Presence(), "choice": choice}
     if no_gl:
         parts["gl"] = lambda: None      # μόνο δοκιμές: σαν υπολογιστής χωρίς OpenGL
+    if no_window:
+        parts["no_window"] = True       # μόνο δοκιμές: ο ήχος/η ανάλυση τρέχουν, χωρίς παράθυρο
     return parts
 
 
@@ -988,7 +993,7 @@ def main() -> None:
            and importlib.util.find_spec("PySide6") is not None)
     # Α3: παράθυρο ανακοίνωσης μόνο με γραφικό περιβάλλον (και numpy).
     popup_parts = make_popup_parts(data_folder, status, cpu_limit=args.test_cpu_limit,
-                                   no_gl=args.test_no_gl) \
+                                   no_gl=args.test_no_gl, no_window=args.test_no_popup) \
         if gui else \
         {"taps": None, "presence": None, "choice": None}
     naming: dict = {"wait": False, "event": threading.Event(), "values": None}

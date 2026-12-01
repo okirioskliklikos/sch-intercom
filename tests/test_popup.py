@@ -256,10 +256,10 @@ class ChoiceTests(TestCase):
         choice = pp.AnimationChoice(load_settings(folder),
                                     save=lambda **f: save_settings(folder, **f),
                                     today=lambda: dt.date(2026, 12, 1))
-        choice.measured(5.0, 12.0)
+        choice.measured(5.0, 17.0)
         again = pp.AnimationChoice(load_settings(folder))
         self.assertEqual((again.mode, again.checks), (pp.SIMPLE, 1))
-        self.assertEqual(again.auto["percent"], 12.0)
+        self.assertEqual(again.auto["percent"], 17.0)
 
     def test_no_gl_is_permanent_without_notification(self):
         choice = self.make()
@@ -323,7 +323,7 @@ class StatusRowTests(TestCase):
         self.assertEqual(labels.index("Animation"), labels.index("Κλίμακα") + 1)
         row = rows[labels.index("Animation")]
         self.assertEqual((row["value"], row["note"], row["note_tone"], row["action"]),
-                         ("Απλό", "· αυτόματα (Φάσμα > 10% CPU)", "wait", st.ACTION_ANIMATION))
+                         ("Απλό", "· αυτόματα (Φάσμα > 15% CPU)", "wait", st.ACTION_ANIMATION))
         snap["animation"] = {"mode": "spectrum", "auto": None}
         row = [r for r in st.info_rows(snap) if r["label"] == "Animation"][0]
         self.assertEqual((row["value"], row["note"]), ("Φάσμα", ""))
@@ -481,7 +481,7 @@ class PopupWindowTests(TestCase):
         purple = sum(1 for x in range(0, image.width(), 3) for y in range(0, image.height(), 3)
                      if image.pixelColor(x, y).blue() > image.pixelColor(x, y).green() + 40)
         self.assertGreater(purple, 50)
-        wall.now, cpu.now = 10.0, 1.5             # 15%
+        wall.now, cpu.now = 10.0, 2.0             # 20%
         popup.dismiss()                           # κρύβεται, η μέτρηση κλείνει
         self.assertFalse(popup.isVisible())
         self.assertTrue(popup.dismissed)

@@ -105,17 +105,17 @@ h1{font-size:22px;font-weight:600;margin:0}.st{color:var(--connected);font-size:
 <section class="view" id="toast"><div class="desk"><div class="doc"><div style="color:#4b5563;font-size:20px;margin-bottom:10px">Εργασία μαθήματος</div><div class="l" style="width:90%"></div><div class="l" style="width:76%"></div><div class="l" style="width:84%"></div><div class="l" style="width:60%"></div><div class="l" style="width:88%"></div><div class="l" style="width:70%"></div></div>
 <div class="toast"><div class="h"><span class="logo"><i></i></span>School Intercom<span class="x">✕</span></div>
 <b>Το animation άλλαξε σε «Απλό»</b>
-<p>Το «Φάσμα» χρειαζόταν πάνω από 10% της CPU σε αυτόν τον υπολογιστή. Μπορείτε να το επιλέξετε ξανά από τις Πληροφορίες.</p></div>
+<p>Το «Φάσμα» χρειαζόταν πάνω από 15% της CPU σε αυτόν τον υπολογιστή. Μπορείτε να το επιλέξετε ξανά από τις Πληροφορίες.</p></div>
 <div class="taskbar"><i></i><i></i><i></i><i></i><i></i><span class="clock">11:02<br>01/12/2026</span></div></div></section>
 
 <section class="view" id="popup-apl"><div class="desk"><div class="doc"><div style="color:#4b5563;font-size:20px;margin-bottom:10px">Εργασία μαθήματος</div><div class="l" style="width:90%"></div><div class="l" style="width:76%"></div><div class="l" style="width:84%"></div><div class="l" style="width:60%"></div></div><div class="pop"><div class="tb"><span class="logo"><i></i></span>Ανακοίνωση από τη Διεύθυνση<span class="x">✕</span></div><div class="stage"><div class="d" style="width:196px;height:196px;opacity:.06"></div><div class="d" style="width:162px;height:162px;opacity:.22"></div><div class="d" style="width:112px;height:112px;opacity:.32"></div><div class="d c"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/></svg></div><div class="cap">Μετάδοση ανακοίνωσης…</div></div></div><div class="taskbar"><i></i><i></i><i></i><i></i><i></i><span class="clock">11:02<br>01/12/2026</span></div></div></section>
 <script>
 const info = document.getElementById('info').innerHTML, dlg = document.getElementById('dialog').innerHTML;
-const NOTE = '<div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Ενεργοποιήθηκε αυτόματα το «Απλό», γιατί το «Φάσμα» χρειάζεται πάνω από 10% της CPU σε αυτόν τον υπολογιστή (μετρήθηκε 1/12/2026: 17%).</span></div>';
+const NOTE = '<div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Ενεργοποιήθηκε αυτόματα το «Απλό», γιατί το «Φάσμα» χρειάζεται πάνω από 15% της CPU σε αυτόν τον υπολογιστή (μετρήθηκε 1/12/2026: 17%).</span></div>';
 document.getElementById('info-spectrum').innerHTML = info.replace('{{ANIM}}', 'Φάσμα');
-document.getElementById('info-auto').innerHTML = info.replace('{{ANIM}}', 'Απλό <span class="sub">· αυτόματα (Φάσμα &gt; 10% CPU)</span>');
+document.getElementById('info-auto').innerHTML = info.replace('{{ANIM}}', 'Απλό <span class="sub">· αυτόματα (Φάσμα &gt; 15% CPU)</span>');
 document.getElementById('dialog-spectrum').innerHTML = '<div style="position:relative">' + info.replace('{{ANIM}}','Φάσμα') + '<div class="dim"></div>' + dlg.replace('{{S1}}','sel').replace('{{S2}}','').replace('{{NOTE}}','') + '</div>';
-document.getElementById('dialog-auto').innerHTML = '<div style="position:relative">' + info.replace('{{ANIM}}','Απλό <span class="sub">· αυτόματα (Φάσμα &gt; 10% CPU)</span>') + '<div class="dim"></div>' + dlg.replace('{{S1}}','').replace('{{S2}}','sel').replace('{{NOTE}}', NOTE) + '</div>';
+document.getElementById('dialog-auto').innerHTML = '<div style="position:relative">' + info.replace('{{ANIM}}','Απλό <span class="sub">· αυτόματα (Φάσμα &gt; 15% CPU)</span>') + '<div class="dim"></div>' + dlg.replace('{{S1}}','').replace('{{S2}}','sel').replace('{{NOTE}}', NOTE) + '</div>';
 (document.getElementById(location.hash.slice(1)) || document.getElementById('info-auto')).classList.add('on');
 </script>
 </body></html>

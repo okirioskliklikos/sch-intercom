@@ -1018,7 +1018,7 @@ class ClientTray(QObject):
         self.write_dump()
 
     def _auto_simple(self, _auto: dict | None) -> None:
-        """Το «Φάσμα» πέρασε το 10%: μόνιμα «Απλό» και ειδοποίηση **μία** φορά (χωρίς
+        """Το «Φάσμα» πέρασε το 15%: μόνιμα «Απλό» και ειδοποίηση **μία** φορά (χωρίς
         ενεργοποίηση παραθύρου· ειδοποίηση των Windows από το εικονίδιο του tray)."""
         from client import popup as pp
         self._publish_animation()
@@ -1063,7 +1063,7 @@ class ClientTray(QObject):
         self.menu_title.setText(first)
         self.menu_state.setText(second)
         self.window.render(snap, self.history.all())
-        if self.popup_controller is not None:
+        if self.popup_controller is not None and not self.popup_parts.get("no_window"):
             self.popup_controller.update(snap.get("live_since"))
         # Πρώτη εγκατάσταση: το παράθυρο ανοίγει μόνο του μία φορά ανά νέο κωδικό.
         enrollment = snap.get("enrollment")

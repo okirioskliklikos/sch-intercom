@@ -302,7 +302,7 @@ ACTION_ANIMATION = "animation"
 ANIMATION_SPECTRUM = "spectrum"
 ANIMATION_SIMPLE = "simple"
 ANIMATION_LABELS = {ANIMATION_SPECTRUM: "Φάσμα", ANIMATION_SIMPLE: "Απλό"}
-ANIMATION_AUTO_NOTE = "· αυτόματα (Φάσμα > 10% CPU)"
+ANIMATION_AUTO_NOTE = "· αυτόματα (Φάσμα > 15% CPU)"
 ANIMATION_GL_NOTE = "· αυτόματα (χωρίς OpenGL)"
 #: Γιατί μπήκε αυτόματα το «Απλό» (animation_auto.reason).
 ANIMATION_REASON_CPU = "cpu"
