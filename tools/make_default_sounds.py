@@ -6,7 +6,8 @@
     python tools/make_default_sounds.py [φάκελος]
 
 Έναρξη: καμπανάκι (vibraphone) C4 E4 G4 C5· λήξη: C5 G4 E4 C4· συναγερμός: 853 + 960 Hz,
-3 × (1 s ήχος, 0,5 s παύση) και 2 s συνεχής. Κορυφή −1 dBFS, MP3 128 kbps, 44,1 kHz mono.
+3 × (1 s ήχος, 0,5 s παύση) και 2 s συνεχής. Έναρξη/λήξη με περιοριστή +8 dB (≈ −9,5 LUFS),
+συναγερμός χωρίς. Κορυφή −1 dBFS, MP3 128 kbps, 44,1 kHz mono.
 """
 from pathlib import Path
 import subprocess
@@ -39,7 +40,20 @@ def tone(d):
 gap = np.zeros(int(.5*SR))
 alarm = np.concatenate([np.zeros(int(.1*SR))] + [np.concatenate([tone(1.0), gap]) for _ in range(3)] + [tone(2.0), np.zeros(int(.1*SR))])
 out = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parents[1] / "shared" / "sounds")
-for name, y in (("start", start), ("end", end), ("alarm", alarm)):
+def louder(y, gain_db=8.0, look=0.005, release=0.08):
+    """Ενίσχυση με περιοριστή: η ουρά κάθε νότας δυναμώνει, η κυματομορφή δεν ψαλιδίζεται."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    y = y / np.abs(y).max() * 10**(gain_db/20)
+    n = int(look*SR)
+    peak = sliding_window_view(np.pad(np.abs(y), (n, n)), 2*n + 1).max(axis=1)
+    need = np.minimum(1.0, 1.0/np.maximum(peak, 1e-9))
+    g = np.empty_like(need); cur = 1.0; r = np.exp(-1/(release*SR))
+    for i, v in enumerate(need):        # άμεση μείωση, ομαλή επαναφορά
+        cur = v if v < cur else v + (cur - v)*r
+        g[i] = cur
+    g = np.minimum(np.convolve(g, np.ones(n)/n, mode="same"), need)
+    return y*g
+for name, y in (("start", louder(start)), ("end", louder(end)), ("alarm", alarm)):
     y = y / np.abs(y).max() * 10**(-1/20)       # κορυφή -1 dBFS
     pcm = (y*32767).astype('<i2').tobytes()
     subprocess.run(["ffmpeg","-loglevel","error","-y","-f","s16le","-ar",str(SR),"-ac","1","-i","-",
