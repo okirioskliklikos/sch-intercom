@@ -258,7 +258,7 @@ end;
 procedure FocusBox(Index: Integer);
 begin
   if WizardForm.CurPageID = CodePage.ID then
-    CodeBoxes[Index].SetFocus;
+    WizardForm.ActiveControl := CodeBoxes[Index];
 end;
 
 { Επικόλληση (Ctrl+V) ή πληκτρολόγηση πέρα από τα 4: μοιράζεται σε όλα τα κουτιά. }
@@ -506,7 +506,7 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = CodePage.ID then
-    CodeBoxes[0].SetFocus;
+    WizardForm.ActiveControl := CodeBoxes[0];
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
