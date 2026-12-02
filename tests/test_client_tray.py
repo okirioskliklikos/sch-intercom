@@ -56,13 +56,11 @@ class StatusTests(TestCase):
         self.assertEqual(status.snapshot()["since"], NOW + 60)
 
     def test_texts(self):
-        snap = st.ClientStatus(room="C2627-Γ1", name="Board1",
-                               enrollment={"code": "482913", "expires_at": NOW + DAY}).snapshot()
-        snap["state"] = st.PENDING
-        self.assertEqual(st.tooltip(snap),
-                         "C2627-Γ1 · Board1 — Αναμονή έγκρισης, κωδικός 482 913")
-        self.assertEqual(st.menu_lines(snap), ["C2627-Γ1 · Board1", "Αναμονή έγκρισης"])
-        self.assertEqual(st.tone(snap), "wait")
+        snap = st.ClientStatus(room="C2627-Γ1", name="Board1").snapshot()
+        snap["state"] = st.UNAPPROVED
+        self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Χωρίς εγγραφή")
+        self.assertEqual(st.menu_lines(snap), ["C2627-Γ1 · Board1", "Χωρίς εγγραφή"])
+        self.assertEqual(st.tone(snap), "bad")
         snap["state"] = st.CONNECTED
         self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(st.tone(snap), "ok")
@@ -97,46 +95,42 @@ class StatusTests(TestCase):
         self.assertEqual(rows["Συσκευή ήχου"]["value"], "Ηχεία")
         self.assertEqual(rows["ID υπολογιστή"]["value"], "8c57")
 
-    def test_pending_info_has_no_audio_rows(self):
+    def test_unapproved_info_has_no_audio_rows(self):
         status = st.ClientStatus(room="C2627-Γ1", name="Board1", client_id="x")
-        status.set_state(st.PENDING)
+        status.set_state(st.UNAPPROVED)
         labels = [row["label"] for row in st.info_rows(status.snapshot())]
         self.assertNotIn("Ένταση ανακοίνωσης", labels)
         self.assertNotIn("Ενημέρωση", labels)
 
-    def test_expiry_text(self):
-        self.assertTrue(st.expiry_text(NOW + DAY, now=NOW).startswith("Λήγει αύριο "))
-        self.assertTrue(st.expiry_text(NOW + 3600, now=NOW).startswith("Λήγει σήμερα "))
-        self.assertTrue(st.expiry_text(NOW + 3 * DAY, now=NOW).startswith("Λήγει 30/11 "))
+    def test_code_card_only_when_revoked_or_unapproved(self):
+        # Δ (mockup kodikos-egkatastasis/client): «Επανεγγραφή» με τον κωδικό εγκατάστασης.
+        status = st.ClientStatus(room="C2627-Γ1", name="Board1")
+        status.set_state(st.CONNECTED)
+        self.assertIsNone(st.code_card(status.snapshot()))
+        status.set_state(st.REVOKED)
+        card = st.code_card(status.snapshot())
+        self.assertEqual((card["title"], card["button"], card["status"]),
+                         (st.REENROLL_TITLE, st.REENROLL_TITLE, ""))
+        self.assertIn("νέα ταυτότητα ως <b>C2627-Γ1 · Board1</b>", card["text"])
+        self.assertEqual(st.window_bars(status.snapshot())[0],
+                         "Ο υπολογιστής ανακλήθηκε από τον Manager και δεν λαμβάνει ανακοινώσεις.")
+        status.update(reenroll={"state": "busy"})
+        self.assertEqual(st.code_card(status.snapshot())["status"], st.REENROLL_BUSY)
+        status.update(reenroll={"state": "wrong"})
+        card = st.code_card(status.snapshot())
+        self.assertEqual((card["status"], card["tone"]), (st.REENROLL_WRONG, "bad"))
+        status.update(reenroll={"state": "done", "revoked": True})
+        status.set_state(st.CONNECTED)
+        self.assertEqual(st.ok_bar(status.snapshot()), st.REENROLLED)
+        fresh = st.ClientStatus()
+        fresh.set_state(st.UNAPPROVED)
+        self.assertEqual(st.code_card(fresh.snapshot())["title"], st.ENROLL_TITLE)
 
     def test_tray_supported(self):
         self.assertTrue(st.tray_supported({}, "win32"))
         self.assertFalse(st.tray_supported({st.NO_TRAY_ENV: "1"}, "win32"))
         self.assertFalse(st.tray_supported({}, "linux"))
         self.assertTrue(st.tray_supported({"DISPLAY": ":0"}, "linux"))
-
-
-class PendingFileTests(TestCase):
-    def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
-        self.file = self.dir / st.PENDING_FILE
-
-    def test_round_trip_and_ownership(self):
-        st.save_pending(self.file, code="482913", room="C2627-Γ1", name="Board1",
-                        expires_at=NOW + DAY, client_id="A")
-        self.assertEqual(st.load_pending(self.file, "A", now=NOW)["code"], "482913")
-        self.assertIsNone(st.load_pending(self.file, "B", now=NOW))       # άλλη ταυτότητα
-        self.assertIsNone(st.load_pending(self.file, "A", now=NOW + 2 * DAY))  # έληξε
-        st.clear_pending(self.file)
-        st.clear_pending(self.file)
-        self.assertIsNone(st.load_pending(self.file, "A", now=NOW))
-
-    def test_garbage_is_ignored(self):
-        self.file.write_text("{", encoding="utf-8")
-        self.assertIsNone(st.load_pending(self.file, "A"))
-        self.file.write_text(json.dumps({"client_id": "A", "code": "12ab", "expires_at": 9e12}),
-                             encoding="utf-8")
-        self.assertIsNone(st.load_pending(self.file, "A"))
 
 
 class HistoryTests(TestCase):
@@ -329,26 +323,33 @@ class TrayTests(TestCase):
         saved = json.loads((self.dir / "dump.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["state"], st.CONNECTED)
 
-    def test_pending_opens_window_once_with_code(self):
-        enrollment = {"code": "482913", "expires_at": time.time() + DAY, "room": "C2627-Γ1",
-                      "name": "Board1"}
-        status, _history, tray = self.make(room="C2627-Γ1", name="Board1",
-                                           enrollment=enrollment)
-        status.set_state(st.PENDING)
+    def test_revoked_opens_window_once_with_code_boxes(self):
+        codes = []
+        status, _history, tray = self.make(room="C2627-Γ1", name="Board1")
+        tray.on_code = lambda code: codes.append(code)
+        status.set_state(st.REVOKED)
         self.flush()
         window = tray.dump()["window"]
         self.assertTrue(window["visible"])
-        self.assertEqual(window["code"], "482 913")
-        self.assertTrue(window["code_expires"].startswith("Λήγει αύριο"))
-        self.assertEqual(window["status_tone"], "wait")
+        self.assertEqual(window["enroll"]["title"], st.REENROLL_TITLE)
+        self.assertFalse(window["enroll"]["enabled"])           # κενά κουτιά
+        self.assertEqual(window["status_tone"], "bad")
+        boxes = tray.window.enroll_card.boxes
+        boxes.set_code("k7qf-m2xp-9ard")
+        self.assertTrue(tray.window.enroll_card.button.isEnabled())
+        tray.window.enroll_card.button.click()
+        self.assertEqual(codes, ["K7QFM2XP9ARD"])
         tray.window.hide()
-        status.set_state(st.CONNECTING)
-        status.set_state(st.PENDING)
+        status.set_state(st.SEARCHING)
+        status.set_state(st.REVOKED)
         self.flush()
-        self.assertFalse(tray.window.isVisible())     # ίδιος κωδικός: όχι ξανά
+        self.assertFalse(tray.window.isVisible())     # ίδια κατάσταση: όχι ξανά
+        status.update(reenroll={"state": "done", "revoked": True})
         status.set_state(st.CONNECTED)
         self.flush()
-        self.assertIsNone(tray.dump()["window"]["code"])
+        window = tray.dump()["window"]
+        self.assertIsNone(window["enroll"])
+        self.assertEqual(window["ok"], st.REENROLLED)
 
     def test_history_rows_and_tabs(self):
         status, history, tray = self.make(room="C2627-Γ1", name="Board1")
@@ -479,15 +480,10 @@ class ChangeWindowTests(TestCase):
         tray.dialog_hook = hook
         tray.action(st.ACTION_CHANGE)
         self.assertEqual(self.changes, [("C2627-Γ2", "Board 2")])
-        for state, extra, text in ((st.REVOKED, {}, "Νέα αίτηση εγγραφής"),
-                                   (st.PENDING, {"enrollment": {"code": "482913",
-                                                                "expires_at": 9e9}},
-                                    "Διόρθωση αιτήματος")):
-            status.update(**extra)
-            status.set_state(state)
-            tray.dialog_hook = lambda d, t=text: (self.assertEqual(d.accept_button.text(), t), 0)[1]
-            tray.action(st.ACTION_CHANGE)
-        self.assertEqual(len(self.changes), 1)                   # Άκυρο: τίποτα
+        # Δ: ανακλημένος δεν ζητά αλλαγή· γράφει κωδικό στην κάρτα «Επανεγγραφή».
+        status.set_state(st.REVOKED)
+        self.assertEqual(st.change_mode(status.snapshot()), st.MODE_NONE)
+        self.assertEqual(len(self.changes), 1)
 
     def test_scale_dialog_applies_without_reconnect(self):
         from client.qt_client import ScaleDialog

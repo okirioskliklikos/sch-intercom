@@ -492,8 +492,7 @@ def import_view(path: Path, local: dict, incoming: dict, result: dict, kind: str
 def preview_rows(info: dict) -> list[tuple[str, str, str | None]]:
     """Γραμμές σύνοψης του διαλόγου επαναφοράς: (ετικέτα, κείμενο, τόνος ok/err/muted)."""
     registry = (f"v{info['registry_version']} · "
-                + _plural(info.get("approved", info["clients"]), "υπολογιστής", "υπολογιστές")
-                + " · " + _plural(info["pending"], "αίτημα", "αιτήματα"))
+                + _plural(info.get("approved", info["clients"]), "υπολογιστής", "υπολογιστές"))
     identity = {"same": (TEXT_SAME_IDENTITY, "ok"), "different": (TEXT_OTHER_IDENTITY, "err"),
                 "none": (TEXT_NEW_INSTALL, "muted")}[info["identity"]]
     rows = [("Δημιουργήθηκε", f"{date_text(info['created_at'])} · {info['source_computer']}", None),

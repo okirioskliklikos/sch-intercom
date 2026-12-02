@@ -31,7 +31,10 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from shared.install_code import store_path  # noqa: E402
 from shared.manager_key import is_protected, plaintext_pem  # noqa: E402
+from tools.install_code_support import (TEST_CODE, client_id, install,  # noqa: E402
+                                        manager_args, wait_approved)
 from tools.mtls_live_test import JOINED, Process, child_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +84,9 @@ class Machine:
         self.director = Process(
             ["-m", "director.main", *self.paths(), "--host", HOST, "--port", str(PORT),
              "--discovery-port", str(DISCOVERY_PORT), "--enrollment-port", str(ENROLL_PORT),
-             "--director-id-file", str(self.dir / "director.id")],
+             "--director-id-file", str(self.dir / "director.id"),
+             # Γνωστός κωδικός μόνο την πρώτη φορά· μετά από restore μένει του backup.
+             *([] if store_path(self.registry).is_file() else manager_args())],
             label=f"Manager {self.dir.name}")
         self.director.wait_for("Manager ακούει", timeout=20)
         return self.director
@@ -146,19 +151,13 @@ class Device:
                 "--registry-seen-file", str(self.dir / "registry-seen.json"),
                 "--host", HOST, "--port", str(PORT), "--enrollment-port", str(ENROLL_PORT)]
 
-    def enroll(self, trust: Path) -> str | None:
-        """Εγγραφή χωρίς αναμονή: ο Client δείχνει τον κωδικό και κλείνει μόνος του."""
-        process = Process(["-m", "client.main", *self.args(trust), "--enroll",
-                           "--room", ROOM, "--computer-name", self.name],
-                          label=f"Εγγραφή {self.name}")
-        try:
-            process.proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            process.stop()
-        line = process.wait_for("Κωδικός:", timeout=1)
-        self.client_id = json.loads((self.dir / "client.json").read_text(
-            encoding="utf-8"))["client_id"]
-        return line.split("Κωδικός:")[1].split("|")[0].strip() if line else None
+    def enroll(self, trust: Path, code: str = TEST_CODE, *, room: str = ROOM) -> int:
+        """Εγγραφή με τον κωδικό εγκατάστασης (Δ): εγκρίνεται αμέσως· κωδικός εξόδου του
+        Client (0 = εγκρίθηκε, 3 = λάθος κωδικός)."""
+        rc, _process = install(Process, self.args(trust), self.dir, room=room, name=self.name,
+                               code=code)
+        self.client_id = client_id(self.dir / "client.json")
+        return rc
 
     def start(self, trust: Path) -> Process:
         self.stop()
@@ -183,8 +182,7 @@ class LiveTest:
         self.usb = base / "usb"
         self.usb.mkdir()
         self.file = self.usb / "sch-intercom-backup-test.sicb"
-        self.c_short: str | None = None
-        self.c_code: str | None = None
+        self.code2: str | None = None
         self.inspected: dict = {}
 
     # -------------------------------------------------------------- βοηθητικά
@@ -203,17 +201,11 @@ class LiveTest:
         self.result(name, ok, detail)
 
     @staticmethod
-    def approve(director: Process, device: Device, code: str | None, since: int) -> str | None:
-        """Όπως ο διαχειριστής: βρίσκει το αίτημα από αίθουσα/όνομα και γράφει τον κωδικό."""
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {device.name}", since=since,
-                                 timeout=10)
-        if line is None or code is None:
+    def approve(director: Process, device: Device, rc: int, since: int) -> str | None:
+        """Δ: η έγκριση είναι αυτόματη· ελέγχεται η γραμμή του Manager."""
+        if rc != 0:
             return None
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        mark = director.mark()
-        director.send(f"approve {short} {code}")
-        return short if director.wait_for("Εγκρίθηκε:", device.client_id or "?", since=mark,
-                                          timeout=10) else None
+        return "auto" if wait_approved(director, ROOM, device.name, since=since) else None
 
     def stop_all(self) -> None:
         for device in (self.a, self.b, self.c):
@@ -237,22 +229,19 @@ class LiveTest:
         self.a.start(self.old.cert)
         return director.wait_for(self.a.client_id, JOINED, since=mark, timeout=40) is not None
 
-    def s03_revoke_b_pending_c(self):
+    def s03_revoke_b_new_code(self):
         director = self.old.director
         mark = director.mark()
         code = self.b.enroll(self.old.cert)
         approved = self.approve(director, self.b, code, mark) is not None
         mark = director.mark()
-        director.send(f"revoke {self.b.client_id}")
+        director.send(f"revoke {self.b.client_id} new-code")
         revoked = director.wait_for(f"Ανακλήθηκε ο Client {self.b.client_id}", since=mark,
                                     timeout=10) is not None
-        mark = director.mark()
-        self.c_code = self.c.enroll(self.old.cert)
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {self.c.name}", since=mark,
-                                 timeout=10)
-        self.c_short = line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else None
-        return (approved and revoked and self.c_short is not None,
-                f"έγκριση B {approved}, ανάκληση B {revoked}, αίτημα C {self.c_short}")
+        line = director.wait_for("Νέος κωδικός εγκατάστασης:", since=mark, timeout=10)
+        self.code2 = line.split(":", 1)[1].strip() if line else None
+        return (approved and revoked and bool(self.code2) and self.code2 != TEST_CODE,
+                f"έγκριση B {approved}, ανάκληση B {revoked}, νέος κωδικός {bool(self.code2)}")
 
     def s04_media(self):
         self.old.media.mkdir()
@@ -281,12 +270,13 @@ class LiveTest:
         rc2, full = self.old.backup("inspect", str(self.file), "--decrypt")
         summary = json.loads(full)["summary"] if rc2 == 0 else {}
         self.inspected = summary
-        no_secret = all(s not in plain + full for s in ("PRIVATE KEY", "CERTIFICATE", PASSWORD))
+        no_secret = all(s not in plain + full for s in ("PRIVATE KEY", "CERTIFICATE", PASSWORD,
+                                                        self.code2 or "?"))
         ok = (rc1 == 0 and "summary" not in json.loads(plain) and rc2 == 0
-              and summary.get("clients") == 2 and summary.get("pending") == 1
+              and summary.get("clients") == 2 and summary.get("install_code") is True
               and summary.get("mp3") == 2
               and summary.get("tls_fingerprint") == fingerprint(self.old.cert) and no_secret)
-        return ok, (f"Clients {summary.get('clients')}, αιτήματα {summary.get('pending')}, "
+        return ok, (f"Clients {summary.get('clients')}, κωδικός {summary.get('install_code')}, "
                     f"MP3 {summary.get('mp3')}, χωρίς μυστικά {no_secret}")
 
     def s07_wrong_password(self):
@@ -326,7 +316,6 @@ class LiveTest:
 
     def s12_same_state(self):
         registry = json.loads(self.new.registry.read_text(encoding="utf-8"))["registry"]
-        pending = self.new.dir / "enrollment-pending.json"
         last_seen = self.new.dir / "clients-last-seen.json"
         checks = {
             "αποτύπωμα TLS": fingerprint(self.new.cert) == self.inspected.get("tls_fingerprint"),
@@ -336,8 +325,7 @@ class LiveTest:
                        and self.new.key.read_bytes() != self.old.key.read_bytes()),
             "έκδοση μητρώου": registry["registry_version"] == self.inspected.get(
                 "registry_version"),
-            "εκκρεμές αίτημα": pending.is_file() and self.c.name in pending.read_text(
-                encoding="utf-8"),
+            "κωδικός εγκατάστασης": self.installed_code(self.new) == self.code2,
             "τελευταία σύνδεση": last_seen.is_file() and (self.a.client_id or "?") in
             last_seen.read_text(encoding="utf-8"),
             # 4.2D1: μετά από restore Εφεδρικός, χωρίς εξυπηρέτηση, με ειδοποίηση.
@@ -359,7 +347,7 @@ class LiveTest:
         mark = director.mark()
         client = self.a.start(self.new.cert)
         joined = director.wait_for(self.a.client_id, JOINED, since=mark, timeout=40)
-        enrolled_again = director.seen("Νέο αίτημα", since=mark)
+        enrolled_again = director.seen("Εγκρίθηκε αυτόματα", since=mark)
         client_mark = client.mark()
         director.send("all")
         line = client.wait_for("κατάσταση: ανακοίνωση | blocks", since=client_mark, timeout=25)
@@ -379,12 +367,22 @@ class LiveTest:
         self.b.stop()
         return rejected is not None and not joined, f"απόρριψη TLS {rejected is not None}"
 
-    def s15_approve_pending(self):
+    def s15_enroll_with_restored_code(self):
         director = self.new.director
+        old_rc = self.c.enroll(self.new.cert, TEST_CODE)        # ο παλιός κωδικός δεν ισχύει
         mark = director.mark()
-        director.send(f"approve {self.c_short} {self.c_code}")
-        ok = director.wait_for("Εγκρίθηκε:", self.c.client_id or "?", since=mark, timeout=10)
-        return ok is not None, f"αίτημα {self.c_short}"
+        rc = self.c.enroll(self.new.cert, self.code2 or "?")
+        ok = self.approve(director, self.c, rc, mark) is not None
+        return old_rc == 3 and ok, f"παλιός κωδικός rc {old_rc}, κωδικός του backup rc {rc}"
+
+    @staticmethod
+    def installed_code(machine: Machine) -> str | None:
+        from shared.install_code import InstallCodeError, InstallCodeStore, store_path
+        try:
+            return InstallCodeStore(store_path(machine.registry)).code() \
+                if store_path(machine.registry).is_file() else None
+        except InstallCodeError:
+            return None
 
     def s16_locked(self):
         before = self.new.registry.read_bytes()
@@ -432,7 +430,8 @@ class LiveTest:
         steps = [
             ("Ταυτότητα TLS στον pc-old", self.s01_identity),
             ("Εγγραφή και σύνδεση Client A στον pc-old", self.s02_enroll_a),
-            ("Client B εγκρίνεται και ανακαλείται, αίτημα C σε αναμονή", self.s03_revoke_b_pending_c),
+            ("Client B εγκρίνεται και ανακαλείται με νέο κωδικό εγκατάστασης",
+             self.s03_revoke_b_new_code),
             ("Φάκελος MP3 με 2 αρχεία", self.s04_media),
             ("create με Manager σε λειτουργία και αντίγραφο MP3", self.s05_create_running),
             ("inspect χωρίς και με κωδικό, χωρίς μυστικά", self.s06_inspect),
@@ -441,10 +440,12 @@ class LiveTest:
             ("Διακοπή Manager pc-old", self.s09_stop_old),
             ("restore στον pc-new, αναφορά MP3 που λείπουν", self.s10_restore),
             ("restore --restore-media: MP3 με σωστό hash", self.s11_restore_media),
-            ("Ίδια ταυτότητα, μητρώο, αίτημα, τελευταία σύνδεση· Εφεδρικός → Κύριος", self.s12_same_state),
+            ("Ίδια ταυτότητα, μητρώο, κωδικός εγκατάστασης, τελευταία σύνδεση· Εφεδρικός → Κύριος",
+             self.s12_same_state),
             ("Client A συνδέεται χωρίς νέα εγγραφή και λαμβάνει ήχο", self.s13_reconnect_and_audio),
             ("Ο ανακλημένος Client B απορρίπτεται", self.s14_revoked_rejected),
-            ("Το εκκρεμές αίτημα C εγκρίνεται στον pc-new", self.s15_approve_pending),
+            ("Client C εγγράφεται στον pc-new με τον κωδικό του backup",
+             self.s15_enroll_with_restored_code),
             ("restore ενώ τρέχει ο Manager: κωδικός 4", self.s16_locked),
             ("Διακοπή restore, άρνηση εκκίνησης, rollback, σύνδεση", self.s17_interrupted_rollback),
             ("Άλλη ταυτότητα: κωδικός 5, μετά --replace-identity", self.s18_replace_identity),

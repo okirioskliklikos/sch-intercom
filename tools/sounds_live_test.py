@@ -28,6 +28,7 @@ from shared import default_sounds as ds  # noqa: E402
 from tests.test_sounds import long_mp3  # noqa: E402
 from tools.client_tray_live_test import ToneMachine  # noqa: E402
 from tools.manager_role_live_test import ROOM, TestDevice  # noqa: E402
+from tools.install_code_support import manager_args, wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED, ROOT, Process, child_env  # noqa: E402
 
 ROOM2 = "C2627-Γ2"
@@ -45,7 +46,7 @@ class SoundMachine(ToneMachine):
             "--enrollment-port", str(self.enrollment), "--update-port", str(UPDATE_PORT),
             "--director-id-file", str(self.dir / "director.id"),
             "--watch-port", str(self.watch), "--extra-beacon-port", str(self.extra),
-            "--start-check-seconds", "3", "--test-tone", "440"],
+            "--start-check-seconds", "3", "--test-tone", "440", *manager_args()],
             label=f"Manager {self.dir.name}")
         if self.director.wait_for("[Ενημερώσεις] Ενεργή TLS θύρα", timeout=40) is None:
             raise RuntimeError(f"Δεν εκκίνησε ο {self.dir.name}")
@@ -153,13 +154,10 @@ class LiveTest:
             time.sleep(0.3)
         return False
 
-    def approve(self, device: SoundDevice, code: str, mark: int) -> bool:
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {device.name}", since=mark,
-                                        timeout=15)
-        if line is None:
-            return False
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        return self.m.command(f"approve {short} {code}", "Εγκρίθηκε:")
+    def approve(self, device: SoundDevice, code: int, mark: int) -> bool:
+        """Δ: εγγραφή με κωδικό εγκατάστασης· ο Manager εγκρίνει αμέσως."""
+        return code == 0 and wait_approved(self.m.director, ROOM, device.name,
+                                           since=mark) is not None
 
     # -------------------------------------------------------------- βήματα
     def s01(self):
@@ -172,7 +170,7 @@ class LiveTest:
         for device in (self.one, self.two):
             mark = self.m.director.mark()
             code = device.enroll(self.m.cert)
-            approved.append(self.approve(device, code or "", mark))
+            approved.append(self.approve(device, code, mark))
         moved = self.m.command(f"set-room {self.two.client_id} {ROOM2}", ROOM2)
         self.joined_mark = self.m.director.mark()
         self.start(self.one)

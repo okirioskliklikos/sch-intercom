@@ -1,8 +1,8 @@
 """Σελίδα «Ασφάλεια» του Director σε PySide6 (docs/ui-style.md §6).
 
 Μόνο εμφάνιση και σύνδεση σημάτων· η λογική είναι στο `director/security.py`.
-Tab «Υπολογιστές» (απόφαση χρήστη 22/11/2026): αριστερά «Νέες εγγραφές», μία
-κάρτα ανά αίτημα σε μία στήλη· ήπιο διαχωριστικό· δεξιά «Εγγεγραμμένοι υπολογιστές»,
+Tab «Υπολογιστές» (απόφαση χρήστη 22/11/2026): αριστερά «Αιτήσεις» (αλλαγές και
+αυτόματες εγκρίσεις, Δ 2/12/2026), μία κάρτα ανά αίτηση σε μία στήλη· ήπιο διαχωριστικό· δεξιά «Εγγεγραμμένοι υπολογιστές»,
 μία κάρτα ανά αίθουσα, όσες χωρούν ανά γραμμή. Το tab «Πιστοποιητικά» δείχνει την
 ταυτότητα του Manager (`director/qt_maintenance.py`, ui-style.md §7).
 """
@@ -13,8 +13,8 @@ import time
 from collections.abc import Callable
 from shared.room_names import room_title, short_room
 
-from PySide6.QtCore import QRegularExpression, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFontDatabase, QPalette, QRegularExpressionValidator
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QGraphicsDropShadowEffect, QProxyStyle, QStyle, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMenu,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy,
@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QGraphi
 
 from director.qt_gui import (ElidedLabel, SplitHandle, StatusDot, _repolish, fit_tab_text,
                              load_layout_settings, px, save_layout_settings)
-from director.security import (CLONE_NAME_HINT, CODE_LENGTH, KIND_CHANGE, KIND_CLONE,
-                               NEW_IDENTITY, SPONSOR_TAGS, TAG_CHANGE, new_identity_action,
+from director.security import (KIND_CHANGE, NEW_IDENTITY, TAG_AUTO, TAG_CHANGE, TEXT_OK,
+                               TEXT_OK_ALL, new_identity_action, requests_text,
                                TEXT_CHANGES_PRIMARY_ONLY, TEXT_PRIMARY_ONLY,
                                ComputerView, Decision, RequestView, RoleStatus, RoomView,
                                SecurityModel, computers_text)
@@ -34,7 +34,8 @@ from shared.ui import icons, theme
 PAGE_TITLE = "Ασφάλεια"
 TAB_COMPUTERS = "Υπολογιστές"
 TAB_CERTIFICATES = "Πιστοποιητικά"
-NO_REQUESTS = "Δεν υπάρχουν νέες εγγραφές"
+REQUESTS_TITLE = "Αιτήσεις"
+NO_REQUESTS = "Δεν υπάρχουν αιτήσεις"
 NO_COMPUTERS = "Δεν υπάρχουν εγγεγραμμένοι υπολογιστές"
 #: Πόσο μένει ορατό το αποτέλεσμα ενός αιτήματος που έκλεισε.
 RESULT_SECONDS = 15.0
@@ -156,24 +157,21 @@ def _label(text: str, name: str) -> QLabel:
 
 
 class RequestRow(QFrame):
-    """Κάρτα αιτήματος (ui-style.md §6, §10).
+    """Κάρτα της στήλης «Αιτήσεις» (ui-style.md §6, §10).
 
-    Πρώτη εγκατάσταση (5C2, mockup ``#mgr-edit-request``): πάνω ID/χρόνοι με το
-    αποτέλεσμα δεξιά, δύο πεδία Αίθουσα/Υπολογιστής που διορθώνονται πριν από την
-    έγκριση, και πεδίο κωδικού που γεμίζει αριστερά με Έγκριση/Απόρριψη τέρμα δεξιά.
-    Αλλαγή (``#mgr-change``): ετικέτα «Αλλαγή», παλιό σε γκρι, «→ νέο» έντονο, χωρίς κωδικό.
-    Κλώνος / νέα ταυτότητα (5C3, ``#mgr-clones``): ετικέτα και «του Αίθουσα · PC» σε γκρι,
-    πεδία Αίθουσα/Υπολογιστής (στον κλώνο το όνομα κενό), χωρίς κωδικό.
+    Αλλαγή (``#mgr-change``): ετικέτα «Αλλαγή», παλιό σε γκρι, «→ νέο» έντονο,
+    Έγκριση/Απόρριψη. Αυτόματη έγκριση (Δ, mockup ``kodikos-egkatastasis/aitiseis``):
+    πράσινη ετικέτα «Εγκρίθηκε αυτόματα» και ο υπολογιστής έντονα, από κάτω πώς εγκρίθηκε
+    με το όνομα Windows, και στο κάτω μέρος χρόνος · IP με «Εντάξει» δεξιά.
     """
 
-    def __init__(self, request: RequestView, on_approve: Callable[[str, str], None],
-                 on_deny: Callable[[str], None], parent=None):
+    def __init__(self, request: RequestView, on_approve: Callable[[str], None],
+                 on_deny: Callable[[str], None], on_dismiss: Callable[[str], None] | None = None,
+                 parent=None):
         super().__init__(parent)
         self.setObjectName("card")
         self.request = request
         self.change = request.kind == KIND_CHANGE
-        #: 5C3: κλώνος ή νέα ταυτότητα (σύσταση εγκεκριμένης ταυτότητας).
-        self.sponsored = request.kind in SPONSOR_TAGS
         self.final = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(px(14), px(10), px(14), px(11))
@@ -181,88 +179,60 @@ class RequestRow(QFrame):
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(px(10))
-        self.title = ElidedLabel(request.old_title if self.change else request.title)
-        self.title.setObjectName("requestOld" if self.change else "requestTitle")
         self.result = _label("", "result")
         self.result.hide()
         self.meta = _label("", "small")
-        if self.change:
-            self.tag = _label(TAG_CHANGE, "requestTag")
+        rid = request.request_id
+        icon_size = QSize(px(theme.ICON), px(theme.ICON))
+        if request.auto:
+            self.tag = _label(TAG_AUTO, "requestTag")
+            self.tag.setProperty("tone", "ok")
+            self.title = ElidedLabel(request.title)
+            self.title.setObjectName("requestTitle")
             top.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
             top.addWidget(self.title, 1)
-        elif self.sponsored:
-            self.tag = _label(SPONSOR_TAGS[request.kind], "requestTag")
-            self.origin = ElidedLabel(f"του {request.origin_title}" if request.origin_title
-                                      else "")
-            self.origin.setObjectName("requestOld")
-            top.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
-            top.addWidget(self.origin, 1)
-            self.title.hide()
-        else:
-            # Ο τίτλος εμφανίζεται μόνο όταν κλείσει το αίτημα, στη θέση των πεδίων.
-            self.title.hide()
-            top.addWidget(self.title, 1)
-            top.addWidget(self.meta, 1)
+            layout.addLayout(top)
+            self.reason = QLabel(request.reason())
+            self.reason.setObjectName("requestReason")
+            self.reason.setTextFormat(Qt.TextFormat.RichText)
+            self.reason.setWordWrap(True)
+            layout.addWidget(self.reason)
+            self.actions = QWidget()
+            actions = QHBoxLayout(self.actions)
+            actions.setContentsMargins(0, 0, 0, 0)
+            actions.setSpacing(px(8))
+            self.ok = QPushButton(TEXT_OK)
+            self.ok.setObjectName("secondaryAction")
+            self.ok.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.ok.clicked.connect(lambda: on_dismiss(rid) if on_dismiss else None)
+            actions.addWidget(self.meta, 1, Qt.AlignmentFlag.AlignVCenter)
+            actions.addWidget(self.ok)
+            layout.addWidget(self.actions)
+            return
+        self.title = ElidedLabel(request.old_title)
+        self.title.setObjectName("requestOld")
+        self.tag = _label(TAG_CHANGE, "requestTag")
+        top.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.title, 1)
         top.addWidget(self.result, 0, Qt.AlignmentFlag.AlignRight)
         layout.addLayout(top)
-        self.room_edit = self.name_edit = None
-        if self.change:
-            arrow_row = QHBoxLayout()
-            arrow_row.setContentsMargins(0, 0, 0, 0)
-            arrow_row.setSpacing(px(6))
-            arrow = QLabel("→")
-            arrow.setObjectName("requestArrow")
-            self.new_title = ElidedLabel(request.title)
-            self.new_title.setObjectName("requestTitle")
-            arrow_row.addWidget(arrow)
-            arrow_row.addWidget(self.new_title, 1)
-            layout.addLayout(arrow_row)
-            self.meta.setWordWrap(True)
-            layout.addWidget(self.meta)
-        else:
-            if self.sponsored:
-                self.meta.setWordWrap(True)
-                layout.addWidget(self.meta)
-                layout.addWidget(self.title)
-            self.fields = QWidget()
-            fields = QHBoxLayout(self.fields)
-            fields.setContentsMargins(0, 0, 0, 0)
-            fields.setSpacing(px(8))
-            self.room_edit = self._field(request.room, "Αίθουσα")
-            # Κλώνος: το όνομα που έστειλε ο Client (παράθυρο ονόματος, 5C3)· ο χρήστης
-            # μπορεί να το αλλάξει. Κενό μόνο αν δεν έστειλε όνομα.
-            self.name_edit = self._field(request.name or "", "Υπολογιστής")
-            if request.kind == KIND_CLONE:
-                self.name_edit.setPlaceholderText(CLONE_NAME_HINT)
-            fields.addWidget(self.room_edit, 1)
-            fields.addWidget(self.name_edit, 1)
-            layout.addWidget(self.fields)
+        arrow_row = QHBoxLayout()
+        arrow_row.setContentsMargins(0, 0, 0, 0)
+        arrow_row.setSpacing(px(6))
+        arrow = QLabel("→")
+        arrow.setObjectName("requestArrow")
+        self.new_title = ElidedLabel(request.title)
+        self.new_title.setObjectName("requestTitle")
+        arrow_row.addWidget(arrow)
+        arrow_row.addWidget(self.new_title, 1)
+        layout.addLayout(arrow_row)
+        self.meta.setWordWrap(True)
+        layout.addWidget(self.meta)
 
         self.actions = QWidget()
         actions = QHBoxLayout(self.actions)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(px(8))
-        self.code = QLineEdit()
-        self.code.setObjectName("codeInput")
-        self.code.setMaxLength(CODE_LENGTH)
-        self.code.setValidator(QRegularExpressionValidator(
-            QRegularExpression(f"[0-9]{{0,{CODE_LENGTH}}}"), self.code))
-        self.code.setPlaceholderText("·" * CODE_LENGTH)
-        self.code.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.code.setAccessibleName(f"Κωδικός για {request.title}")
-        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        mono.setPointSizeF(self.font().pointSizeF() * 1.05)
-        mono.setLetterSpacing(mono.SpacingType.PercentageSpacing, 118)
-        self.code.setFont(mono)
-        palette = self.code.palette()
-        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(theme.CONTROL_BORDER))
-        self.code.setPalette(palette)
-        # Γεμίζει τον χώρο αριστερά, ποτέ στενότερο από 6 ψηφία (απόφαση 22/11/2026).
-        digits = self.code.fontMetrics().horizontalAdvance("0" * (CODE_LENGTH + 2))
-        self.code.setMinimumWidth(digits + px(22))
-        self.code.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-        icon_size = QSize(px(theme.ICON), px(theme.ICON))
         self.approve = QPushButton("Έγκριση")
         self.approve.setObjectName("approve")
         self.approve.setIcon(icons.icon("check", theme.WHITE, disabled_color=theme.TEXT_MUTED,
@@ -275,42 +245,12 @@ class RequestRow(QFrame):
         for button in (self.approve, self.deny):
             button.setIconSize(icon_size)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-        if self.change or self.sponsored:
-            # Χωρίς κωδικό: εγκεκριμένος υπολογιστής μέσα από mTLS (phase5.md §6.4) ή
-            # σύσταση εγκεκριμένης ταυτότητας (5C3).
-            self.code.hide()
-            actions.addStretch(1)
-        else:
-            actions.addWidget(self.code, 1)
+        actions.addStretch(1)
         actions.addWidget(self.approve)
         actions.addWidget(self.deny)
         layout.addWidget(self.actions)
-
-        rid = request.request_id
-        self.approve.clicked.connect(lambda: on_approve(rid, self.code.text()))
-        self.code.returnPressed.connect(lambda: on_approve(rid, self.code.text()))
+        self.approve.clicked.connect(lambda: on_approve(rid))
         self.deny.clicked.connect(lambda: on_deny(rid))
-
-    def _field(self, value: str, label: str) -> QLineEdit:
-        edit = QLineEdit(value)
-        edit.setObjectName("codeInput")
-        edit.setMaxLength(64)
-        edit.setAccessibleName(label)
-        edit.setToolTip(label)
-        edit.setMinimumWidth(px(60))
-        return edit
-
-    def values(self) -> tuple[str, str]:
-        """Αίθουσα/όνομα όπως είναι στα πεδία (5C3: κλώνος / νέα ταυτότητα)."""
-        return self.room_edit.text().strip(), self.name_edit.text().strip()
-
-    def edited(self) -> tuple[str | None, str | None]:
-        """Αίθουσα/όνομα όπως είναι στα πεδία (None αν δεν άλλαξαν)."""
-        if self.room_edit is None:
-            return None, None
-        room, name = self.room_edit.text().strip(), self.name_edit.text().strip()
-        return (None if room == self.request.room else room,
-                None if name == self.request.name else name)
 
     def set_meta(self, now: float) -> None:
         text = self.request.meta(now)
@@ -325,25 +265,13 @@ class RequestRow(QFrame):
         if decision.final:
             self.final = True
             self.actions.hide()
-            if not self.change:
-                room = self.room_edit.text().strip() or self.request.room
-                name = self.name_edit.text().strip() or self.request.name
-                self.title.setText(room_title(room, name))
-                self.fields.hide()
-                if not self.sponsored:
-                    self.meta.hide()
-                self.title.show()
             _repolish(self.title, final="true")
-        elif self.sponsored:
-            self.name_edit.setFocus()
-        else:
-            self.code.clear()
-            self.code.setFocus()
 
 
 def _content(request: RequestView) -> tuple:
     return (request.kind, request.room, request.name, request.old_room, request.old_name,
-            request.created, request.origin_room, request.origin_name)
+            request.created, request.via, request.hostname, request.ip,
+            request.origin_room, request.origin_name)
 
 
 class ComputerRow(QWidget):
@@ -380,7 +308,16 @@ class ComputerRow(QWidget):
         layout.addWidget(self.dot)
         # Το όνομα παίρνει τον επιπλέον χώρο· η κατάσταση στοιχίζεται δεξιά, δίπλα στο ⋮
         # (απόφαση χρήστη 22/11/2026)· το όνομα κόβεται με «…» μόνο όταν δεν χωρά.
-        layout.addWidget(self.name, 1)
+        # Δ: κλώνος / νέα ταυτότητα· γκρι «κλώνος · DESKTOP-7F3K2» δίπλα στο όνομα.
+        name_box = QHBoxLayout()
+        name_box.setContentsMargins(0, 0, 0, 0)
+        name_box.setSpacing(px(8))
+        name_box.addWidget(self.name)
+        self.clone = ElidedLabel(computer.clone_text)
+        self.clone.setObjectName("cloneNote")
+        self.clone.setVisible(bool(computer.clone_text))
+        name_box.addWidget(self.clone, 1)
+        layout.addLayout(name_box, 1)
         # 4.3C2: «⚠ Σε 2 υπολογιστές» με κόκκινο όταν η ταυτότητα χρησιμοποιείται διπλά.
         self.alert = QLabel()
         self.alert.setPixmap(icons.pixmap("alert", theme.LIVE, px(16), stroke_width=2.0))
@@ -519,7 +456,7 @@ class NewIdentityDialog(_Dialog):
         body.addWidget(_dialog_text(
             f"Ο υπολογιστής στη διεύθυνση <b>{_esc(ip)}</b>, που τώρα συνδέεται ως "
             f"<b>{_esc(room_title(computer.room, computer.name))}</b>, θα αποσυνδεθεί, θα "
-            "πάρει νέα ταυτότητα και θα στείλει νέο αίτημα εγγραφής με αυτά τα στοιχεία:"))
+            "πάρει νέα ταυτότητα με αυτά τα στοιχεία:"))
         row = QHBoxLayout()
         row.setSpacing(px(12))
         self.room = _line_edit()
@@ -538,8 +475,8 @@ class NewIdentityDialog(_Dialog):
             row.addLayout(column, 1)
         body.addLayout(row)
         body.addWidget(_dialog_text(
-            "Το αίτημα έρχεται από την ήδη πιστοποιημένη σύνδεση, οπότε εγκρίνεται εδώ "
-            "<b>χωρίς κωδικό</b>."))
+            "Η εντολή πηγαίνει από την ήδη πιστοποιημένη σύνδεση, οπότε η νέα ταυτότητα "
+            "<b>εγκρίνεται αυτόματα</b>."))
         others = [other for other in computer.duplicate if other != ip]
         if others:
             body.addWidget(_dialog_text(
@@ -570,29 +507,38 @@ class NewIdentityDialog(_Dialog):
 
 
 class RevokeDialog(_Dialog):
-    """Ανάκληση υπολογιστή με κλώνους (mockup ``#mgr-revoke``): checkbox ξετσεκαρισμένο."""
+    """Ανάκληση μόνο αυτού του υπολογιστή (mockup ``kodikos-egkatastasis/aitiseis #revoke``).
 
-    def __init__(self, computer: ComputerView, derived: list[ComputerView], parent=None):
-        super().__init__(f"Ανάκληση {room_title(computer.room, computer.name)}", parent)
+    Checkbox «Νέος κωδικός εγκατάστασης» τσεκαρισμένο από προεπιλογή· πλάτος 680 px.
+    """
+
+    def __init__(self, computer: ComputerView, parent=None):
+        title = room_title(computer.room, computer.name)
+        super().__init__(f"Ανάκληση {title}", parent)
         body = self.body
-        body.addWidget(_dialog_text("Ο υπολογιστής δεν θα μπορεί πλέον να συνδεθεί. Για να "
-                                    "ξαναμπεί χρειάζεται νέο κλειδί και νέα έγκριση."))
-        count = len(derived)
-        what = "του <b>1 κλώνου</b>" if count == 1 else f"των <b>{count} κλώνων</b>"
-        self.also = QCheckBox()
-        self.also.setChecked(False)
-        label = _dialog_text(f"Ανάκληση και {what} που εγκρίθηκαν με σύστασή του")
-        names = _dialog_text(_esc(_derived_names(derived)), name="small")
+        body.addStrut(px(theme.REVOKE_DIALOG_WIDTH) - 2 * px(15))
+        host = f" ({_esc(computer.hostname)})" if computer.hostname else ""
+        body.addWidget(_dialog_text(
+            f"Ο υπολογιστής <b>{_esc(title)}</b>{host} θα αποσυνδεθεί και δεν θα δέχεται "
+            "πλέον ανακοινώσεις. Ανακαλείται μόνο αυτός ο υπολογιστής."))
+        body.addWidget(_dialog_text(
+            "Για να ξαναμπεί, γράψτε τον κωδικό εγκατάστασης στο παράθυρο του Client εκείνου "
+            "του υπολογιστή. Θα πάρει νέα ταυτότητα και θα εγκριθεί αυτόματα."))
+        self.new_code = QCheckBox()
+        self.new_code.setChecked(True)
+        label = _dialog_text("Νέος κωδικός εγκατάστασης")
+        note = _dialog_text("Οι άλλοι εγγεγραμμένοι υπολογιστές δεν επηρεάζονται.",
+                            name="small")
         row = QHBoxLayout()
         row.setSpacing(px(8))
-        row.addWidget(self.also, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.new_code, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
         texts.setSpacing(px(2))
         texts.addWidget(label)
-        texts.addWidget(names)
+        texts.addWidget(note)
         row.addLayout(texts, 1)
         body.addLayout(row)
-        label.mousePressEvent = lambda _event: self.also.toggle()
+        label.mousePressEvent = lambda _event: self.new_code.toggle()
         self.cancel, self.accept_button = self.footer("Ανάκληση")
         self.accept_button.setObjectName("dangerAction")
         self.accept_button.setIcon(icons.icon("trash", theme.WHITE, size=px(theme.ICON),
@@ -603,14 +549,6 @@ class RevokeDialog(_Dialog):
         self.cancel.setDefault(True)
         self.cancel.setFocus()
         self.accept_button.clicked.connect(self.accept)
-
-
-def _derived_names(derived: list[ComputerView]) -> str:
-    """«C2627-Εργ · PC01, PC02 · C2627-Γ1 · Board2»: ανά αίθουσα."""
-    groups: dict[str, list[str]] = {}
-    for computer in derived:
-        groups.setdefault(short_room(computer.room), []).append(computer.name)
-    return " · ".join(f"{room} · {', '.join(names)}" for room, names in groups.items())
 
 
 class SecurityPage(QWidget):
@@ -636,7 +574,11 @@ class SecurityPage(QWidget):
         self.role_card = role_card
         #: Καλείται σε αλλαγή tab (το παράθυρο κρύβει τότε το κουμπί της κόκκινης μπάρας).
         self.tab_changed: Callable[[], None] | None = None
-        # Πλάτος «Νέες εγγραφές» από τη λαβή, σε px του mockup· None = αυτόματο.
+        #: Δ: κάρτα «Κωδικός εγκατάστασης» (Πιστοποιητικά)· ανανεώνεται μετά από ανάκληση
+        #: με νέο κωδικό.
+        self.code_card = None
+        self.code_changed: Callable[[], None] | None = None
+        # Πλάτος «Αιτήσεις» από τη λαβή, σε px του mockup· None = αυτόματο.
         self._layout_settings = layout_settings
         # 0 στο αρχείο = επαναφορά στην προεπιλογή (διπλό κλικ).
         self._left_user: float | None = load_layout_settings(layout_settings).get(
@@ -696,7 +638,7 @@ class SecurityPage(QWidget):
         self.split_handle = SplitHandle(
             self._drag_left, self._save_left, self._reset_left,
             width=2 * px(theme.SECTION_GAP) + 1,
-            tooltip="Σύρετε για πλάτος «Νέες εγγραφές» · διπλό κλικ: προεπιλογή")
+            tooltip="Σύρετε για πλάτος «Αιτήσεις» · διπλό κλικ: προεπιλογή")
         self.side_by_side: bool | None = None
         self.room_columns = 0
         self._room_order: tuple | None = None
@@ -714,7 +656,21 @@ class SecurityPage(QWidget):
         self.tab_pages.addWidget(self.scroll)
         if identity is not None:
             from director.qt_maintenance import CertificatesPanel
-            self.certificates = CertificatesPanel(identity, extra=role_card)
+            extra = role_card
+            codes = getattr(model.enrollment, "codes", None)
+            if codes is not None:
+                from director.qt_install_code import InstallCodeCard
+                self.code_card = InstallCodeCard(codes, clock=clock, dialog_hook=dialog_hook)
+                self.code_changed = self.code_card.refresh
+                # Ταυτότητα, κωδικός εγκατάστασης, ρόλος (mockup kodikos-egkatastasis #certs).
+                extra = QWidget()
+                stack = QVBoxLayout(extra)
+                stack.setContentsMargins(0, 0, 0, 0)
+                stack.setSpacing(px(theme.CARD_SPACING))
+                stack.addWidget(self.code_card)
+                if role_card is not None:
+                    stack.addWidget(role_card)
+            self.certificates = CertificatesPanel(identity, extra=extra)
             self.tab_pages.addWidget(self.certificates)
         layout.addWidget(self.tab_pages, 1)
 
@@ -725,6 +681,8 @@ class SecurityPage(QWidget):
         self.tab_pages.setCurrentIndex(1 if certificates else 0)
         if certificates:
             self.certificates.refresh()
+            if self.code_card is not None:
+                self.code_card.refresh()
         else:
             self.refresh()
         if self.tab_changed is not None:
@@ -771,11 +729,11 @@ class SecurityPage(QWidget):
 
     @property
     def left_width(self) -> int:
-        """Πλάτος στήλης «Νέες εγγραφές» στη διάταξη δίπλα-δίπλα."""
+        """Πλάτος στήλης «Αιτήσεις» στη διάταξη δίπλα-δίπλα."""
         return self.requests_section.width()
 
     def _arrange(self, width: int) -> None:
-        """«Νέες εγγραφές» αριστερά (380–440), διαχωριστικό, αίθουσες δεξιά σε όσες
+        """«Αιτήσεις» αριστερά (380–440), διαχωριστικό, αίθουσες δεξιά σε όσες
         στήλες χωρούν· σε στενό παράθυρο η μία ενότητα κάτω από την άλλη."""
         side_by_side = self.two_columns_fit(width)
         gaps = self._gaps()
@@ -886,10 +844,17 @@ class SecurityPage(QWidget):
         layout = QVBoxLayout(self.requests_section)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(px(theme.REQUEST_CARD_SPACING))
-        head, self.request_count = _section_head("Νέες εγγραφές")
+        head, self.request_count = _section_head(REQUESTS_TITLE)
         self.requests_lock = _lock_note(TEXT_PRIMARY_ONLY)
         self.requests_lock.hide()
         head.layout().insertWidget(1, self.requests_lock, 0, Qt.AlignmentFlag.AlignVCenter)
+        # Δ: «Εντάξει σε όλες» για τις κάρτες «Εγκρίθηκε αυτόματα» (απόφαση 2/12/2026).
+        self.dismiss_all_button = QPushButton(TEXT_OK_ALL)
+        self.dismiss_all_button.setObjectName("pillSmall")
+        self.dismiss_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dismiss_all_button.clicked.connect(self.dismiss_all)
+        self.dismiss_all_button.hide()
+        head.layout().addWidget(self.dismiss_all_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(head)
         # Εφεδρικός (ή χωρίς εξυπηρέτηση): μία κάρτα με λουκέτο αντί για αιτήματα.
         self.closed_card = QFrame()
@@ -939,17 +904,11 @@ class SecurityPage(QWidget):
         self.room_cards: dict[str, RoomCard] = {}
 
     # --- ενέργειες ---------------------------------------------------------
-    def approve(self, request_id: str, code: str) -> None:
+    def approve(self, request_id: str) -> None:
         row = self.request_rows.get(request_id)
         if row is None or row.final:
             return
-        if row.change:
-            decision = self.model.approve_change(request_id)
-        elif row.sponsored:
-            decision = self.model.approve_sponsored(request_id, *row.values())
-        else:
-            room, name = row.edited()
-            decision = self.model.approve(request_id, code, room=room, name=name)
+        decision = self.model.approve_change(request_id)
         row.show_decision(decision)
         if decision.final:
             self.finished[request_id] = self.clock()
@@ -959,10 +918,18 @@ class SecurityPage(QWidget):
         row = self.request_rows.get(request_id)
         if row is None or row.final:
             return
-        decision = (self.model.deny_change(request_id) if row.change
-                    else self.model.deny(request_id))
+        decision = self.model.deny_change(request_id)
         row.show_decision(decision)
         self.finished[request_id] = self.clock()
+        self.refresh()
+
+    def dismiss(self, record_id: str) -> None:
+        """«Εντάξει» σε κάρτα «Εγκρίθηκε αυτόματα»: φεύγει αμέσως."""
+        self.model.dismiss(record_id)
+        self.refresh()
+
+    def dismiss_all(self) -> None:
+        self.model.dismiss_all()
         self.refresh()
 
     def _computer(self, client_id: str) -> ComputerView | None:
@@ -1015,23 +982,17 @@ class SecurityPage(QWidget):
         self._apply(apply)
 
     def revoke(self, client_id: str) -> None:
+        """Ανάκληση μόνο αυτού του υπολογιστή· προαιρετικά και νέος κωδικός εγκατάστασης."""
         computer = self._computer(client_id)
         if computer is None:
             return
-        derived = self.model.derived(client_id)
-        if derived:
-            # 5C3: προτείνει (ξετσεκαρισμένο) να ανακληθούν και οι κλώνοι του.
-            dialog = RevokeDialog(computer, derived, self)
-            if not self._show(dialog):
-                return
-            also = tuple(c.client_id for c in derived) if dialog.also.isChecked() else ()
-            self._apply(lambda: self.model.revoke(client_id, derived=also))
+        dialog = RevokeDialog(computer, self)
+        if not self._show(dialog):
             return
-        question = (f"Ανάκληση του «{computer.name}» ({short_room(computer.room)});\n\n"
-                    "Ο υπολογιστής αποσυνδέεται αμέσως. Για να ξαναμπεί χρειάζεται "
-                    "νέα εγγραφή με νέο κλειδί.")
-        if self.confirm("Ανάκληση υπολογιστή", question, "Ανάκληση"):
-            self._apply(lambda: self.model.revoke(client_id))
+        new_code = dialog.new_code.isChecked()
+        self._apply(lambda: self.model.revoke(client_id, new_code=new_code))
+        if new_code and self.code_changed is not None:
+            self.code_changed()
 
     def new_identity(self, client_id: str, ip: str) -> None:
         """5C3: «Νέα ταυτότητα στο <IP>…» από το ⋮ (μόνο σε διπλή ταυτότητα)."""
@@ -1078,6 +1039,8 @@ class SecurityPage(QWidget):
         self.role = status
         if self.role_card is not None:
             self.role_card.update_status(status)
+        if self.code_card is not None:
+            self.code_card.set_primary(status.primary)
         locked = not status.primary
         closed = status.enrollment_closed
         if (locked, closed) == (self.locked, self.closed_reason):
@@ -1116,9 +1079,9 @@ class SecurityPage(QWidget):
 
     def _refresh_requests(self, now: float) -> None:
         requests = self.model.requests()
-        text, warn = self.model.requests_status(len(requests))
-        self.request_count.setText(text)
-        _repolish(self.request_count, warn="true" if warn else "false")
+        self.request_count.setText(requests_text(len(requests)))
+        self.dismiss_all_button.setVisible(
+            self.closed_reason is None and sum(r.auto for r in requests) > 1)
         wanted = [r.request_id for r in requests]
         # Τα αιτήματα που απαντήθηκαν μένουν λίγο ορατά με το αποτέλεσμα.
         for rid, at in list(self.finished.items()):
@@ -1141,7 +1104,8 @@ class SecurityPage(QWidget):
             while self.requests_layout.count():
                 self.requests_layout.takeAt(0)
             for rid in keep:
-                row = old.pop(rid, None) or RequestRow(views[rid], self.approve, self.deny)
+                row = old.pop(rid, None) or RequestRow(views[rid], self.approve, self.deny,
+                                                       self.dismiss)
                 self.requests_layout.addWidget(row)
                 self.request_rows[rid] = row
             for row in old.values():
@@ -1152,7 +1116,8 @@ class SecurityPage(QWidget):
 
     def _refresh_rooms(self, now: float) -> None:
         rooms = self.model.rooms()
-        key = tuple((room.room, tuple((c.client_id, c.name) for c in room.computers))
+        key = tuple((room.room, tuple((c.client_id, c.name, c.clone_text)
+                                      for c in room.computers))
                     for room in rooms)
         if key != self._rooms_key:
             self._rooms_key = key

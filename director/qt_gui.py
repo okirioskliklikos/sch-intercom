@@ -1714,7 +1714,7 @@ class GuiRuntime:
     """
 
     def __init__(self, args, *, accept_clients, stream_microphone,
-                 enrollment=None, trust=None, last_seen=None,
+                 enrollment=None, trust=None, last_seen=None, approvals=None,
                  security_options: dict | None = None,
                  release_lock: Callable[[], None] | None = None,
                  maintenance_options: dict | None = None,
@@ -1739,6 +1739,7 @@ class GuiRuntime:
         self.enrollment = enrollment
         self.trust = trust
         self.last_seen = last_seen
+        self.approvals = approvals
         self.security_options = security_options
         # Ρυθμίσεις εμφάνισης δίπλα στο μητρώο (π.χ. ~/.school-intercom/director-gui.json).
         self.layout_settings = gui_settings_path(args)
@@ -1789,7 +1790,7 @@ class GuiRuntime:
             self.last_seen_thread.start()
             if self.enrollment is not None and self.trust is not None:
                 security = SecurityModel(self.enrollment, self.trust, self.broadcaster,
-                                         self.last_seen)
+                                         self.last_seen, approvals=self.approvals)
         if registry is not None:
             self.watcher = BeaconWatcher(
                 registry.snapshot()["school_id"], inst,
@@ -1924,13 +1925,13 @@ class GuiRuntime:
 
 
 def run_qt_gui(args, *, accept_clients, stream_microphone, enrollment=None, trust=None,
-               last_seen=None, release_lock=None, updates=None) -> bool:
+               last_seen=None, release_lock=None, updates=None, approvals=None) -> bool:
     """Επιστρέφει True αν ζητήθηκε επανεκκίνηση (επαναφορά backup ή νέα κλίμακα)."""
     app = create_application(ui_scale=load_ui_scale(gui_settings_path(args)))
     runtime = GuiRuntime(args, accept_clients=accept_clients,
                          stream_microphone=stream_microphone, enrollment=enrollment,
                          trust=trust, last_seen=last_seen, release_lock=release_lock,
-                         updates=updates)
+                         updates=updates, approvals=approvals)
     try:
         window = runtime.start()
         window.show()

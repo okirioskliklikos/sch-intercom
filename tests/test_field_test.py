@@ -98,18 +98,16 @@ class DirectorOpsTests(unittest.TestCase):
         service.packages.mkdir(parents=True)
         return service
 
-    def test_approve_enrollment_uses_short_id_and_code(self):
+    def test_wait_approved_matches_room_and_name(self):
+        """Δ: ο setup.exe με /CODE= εγκρίνεται αυτόματα· η δοκιμή περιμένει τη γραμμή του."""
         with tempfile.TemporaryDirectory() as temp:
             service = self.service(Path(temp), [
-                f"[Εγγραφή] Νέο αίτημα abcd1234 | {ft.ROOM1} | {ft.PC1} | λήγει ..."])
-            service.manager.replies["approve "] = f"Εγκρίθηκε: {ft.ROOM1} | {ft.PC1} | uuid-1"
-            reply = service.op_approve_enrollment({"room": ft.ROOM1, "name": ft.PC1,
-                                                   "code": "123456", "timeout": 0})
-            self.assertEqual(service.manager.sent, ["approve abcd1234 123456"])
+                "[Εγγραφή] Εγκρίθηκε αυτόματα (κωδικός εγκατάστασης): "
+                f"{ft.ROOM1} · {ft.PC1} (PC-1, 10.0.0.5)"])
+            reply = service.op_wait_approved({"room": ft.ROOM1, "name": ft.PC1, "timeout": 0})
             self.assertTrue(reply["ok"])
-            self.assertEqual(reply["client_id"], "uuid-1")
-            missing = service.op_approve_enrollment({"room": "Άλλη", "name": ft.PC1,
-                                                     "code": "1", "timeout": 0})
+            self.assertEqual(service.manager.sent, [])
+            missing = service.op_wait_approved({"room": "Άλλη", "name": ft.PC1, "timeout": 0})
             self.assertFalse(missing["ok"])
 
     def test_approve_change_waits_for_exact_request(self):
@@ -263,12 +261,13 @@ class BuildTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
-    def test_silent_enrollment_does_not_wait_for_enter(self):
+    def test_enrollment_uses_install_code_without_console(self):
         text = (ROOT / "installer" / "sch-intercom-client.iss").read_text(encoding="utf-8-sig")
-        silent = text.split("if NeedsDetails and WizardSilent then", 1)[1].split("else if", 1)[0]
-        self.assertIn("--enroll", silent)
-        self.assertNotIn("--pause", silent)
-        self.assertIn("SW_HIDE", silent)
+        enroll = text.split("{ Δ: εγγραφή με τον κωδικό που ελέγχθηκε", 1)[1].split("end", 1)[0]
+        self.assertIn("--install-code", enroll)
+        self.assertNotIn("--pause", text)
+        self.assertNotIn("--enroll", text)
+        self.assertIn("SW_HIDE", enroll)
 
 
 if __name__ == "__main__":

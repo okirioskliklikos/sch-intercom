@@ -1,10 +1,12 @@
 """Αυτόματη πραγματική δοκιμή της σελίδας «Ασφάλεια» (GUI Director) σε δύο υπολογιστές.
 
 Στο Linux ανοίγει το πραγματικό παράθυρο Director (PySide6) και η δοκιμή το οδηγεί
-όπως ο διαχειριστής: μενού, κωδικός, Έγκριση/Απόρριψη, μενού «⋮», όριο αιτημάτων.
+όπως ο διαχειριστής: μενού, κωδικός εγκατάστασης, κάρτες «Εγκρίθηκε αυτόματα»
+με «Εντάξει»/«Εντάξει σε όλες», μενού «⋮», ανάκληση με νέο κωδικό.
 Ο Client στα Windows είναι ο ίδιος με το tools/mtls_live_test (ίδια εντολή).
 Χρησιμοποιούνται προσωρινά κλειδιά/μητρώο: η κανονική εγκατάσταση δεν αγγίζεται.
-Οι διάλογοι «Αλλαγή αίθουσας»/«Μετονομασία»/«Ανάκληση» απαντώνται από τη δοκιμή.
+Οι διάλογοι «Αλλαγή αίθουσας»/«Μετονομασία»/«Ανάκληση» απαντώνται από τη δοκιμή
+(στην «Ανάκληση» μένει η προεπιλογή: και νέος κωδικός εγκατάστασης).
 
     Linux:    tools/security_gui_live_test.sh
     Windows:  powershell -ExecutionPolicy Bypass -File tools\\mtls_live_test.ps1
@@ -27,7 +29,9 @@ from types import SimpleNamespace
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.mtls_live_test import ClientRun, DirectorRun, OTHER_ROOM, RENAMED, ROOM
+from tools.install_code_support import TEST_CODE, enrollment_server  # noqa: E402
+from tools.mtls_live_test import (ClientRun, DirectorRun, OTHER_ROOM, RENAMED,  # noqa: E402
+                                  ROOM, WRONG_CODE)
 
 NAME = "Board1"
 SCREENS = Path.home() / "sch-intercom-test-screens"
@@ -74,6 +78,7 @@ class SecurityGuiRun(DirectorRun):
         self.app = app
         self.runtime = None
         self.answers: list[str | None] = []
+        self.dialogs: list = []
         self.exit_code = 1
 
     # ------------------------------------------------------------ Director GUI
@@ -84,27 +89,28 @@ class SecurityGuiRun(DirectorRun):
         from shared.audio import DEFAULT_PORT
         from shared.client_registry import SignedClientRegistry
         from shared.discovery import DISCOVERY_PORT
-        from shared.enrollment import ENROLL_PORT, EnrollmentServer
+        from shared.enrollment import ENROLL_PORT
 
         def build():
             registry = SignedClientRegistry(self.registry, self.cert, self.key)
             trust = RegistryTrust(registry, self.cert, self.key)
-            enrollment = EnrollmentServer(self.cert, self.key, trust, port=ENROLL_PORT,
-                                          pending_file=self.registry.with_name(
-                                              "enrollment-pending.json"))
+            enrollment, approvals = enrollment_server(self.cert, self.key, trust,
+                                                      self.registry, port=ENROLL_PORT)
             args = SimpleNamespace(host="0.0.0.0", port=DEFAULT_PORT,
                                    discovery_port=DISCOVERY_PORT,
                                    director_id_file=self.director_id, device=None,
-                                   latency="low")
+                                   latency="low", registry_file=self.registry,
+                                   tls_cert=self.cert, tls_key=self.key)
             secure_accept = partial(accept_clients, tls_context=trust.context(),
                                     registry=registry, context_provider=trust.context)
             options = {"ask_text": self._ask_text, "confirm": lambda *_: True,
+                       "dialog_hook": self._dialog,
                        "warn": lambda text: print(f"    [Προειδοποίηση] {text}", flush=True)}
             runtime = GuiRuntime(args, accept_clients=secure_accept,
                                  stream_microphone=stream_microphone, enrollment=enrollment,
                                  trust=trust, last_seen=LastSeenStore(
                                      last_seen_path(self.registry)),
-                                 security_options=options)
+                                 security_options=options, approvals=approvals)
             window = runtime.start()
             window.resize(max(window.width(), 1200), max(window.height(), 720))
             window.show()
@@ -116,6 +122,11 @@ class SecurityGuiRun(DirectorRun):
         if self.runtime is not None:
             runtime, self.runtime = self.runtime, None
             self.gui(runtime.shutdown)
+
+    def _dialog(self, dialog) -> bool:
+        """Διάλογοι της σελίδας (π.χ. «Ανάκληση»): αποδοχή με τις προεπιλογές."""
+        self.dialogs.append(dialog)
+        return True
 
     def _ask_text(self, title, label, value):
         print(f"    [Διάλογος] {title}: {value!r} → {self.answers[0]!r}", flush=True)
@@ -150,21 +161,15 @@ class SecurityGuiRun(DirectorRun):
         self.gui(lambda: self.window.grab().save(str(path)))
         print(f"    Στιγμιότυπο: {path}", flush=True)
 
-    def row_for(self, room: str, name: str):
+    def card_for(self, room: str, name: str):
+        """Κάρτα «Εγκρίθηκε αυτόματα» στις «Αιτήσεις» (ή None)."""
         for row in self.page.request_rows.values():
-            if row.request.room == room and row.request.name == name and not row.final:
+            if row.request.auto and row.request.room == room and row.request.name == name:
                 return row
         return None
 
-    def type_code(self, row, code: str) -> str:
-        from PySide6.QtTest import QTest
-
-        def job():
-            row.code.clear()
-            QTest.keyClicks(row.code, code)
-            row.approve.click()
-            return row.result.text()
-        return self.gui(job)
+    def cards(self) -> int:
+        return sum(row.request.auto for row in self.page.request_rows.values())
 
     def _computer_state(self, client_id: str):
         """Στο νήμα του Qt: τι δείχνει η σελίδα για έναν υπολογιστή (ή None)."""
@@ -178,15 +183,15 @@ class SecurityGuiRun(DirectorRun):
     def computer(self, client_id: str):
         return self.refreshed(lambda: self._computer_state(client_id))
 
-    def enroll_gui(self, name: str = NAME, profile: str = "gui"):
-        reply = self.ask_client("enroll", profile=profile, room=ROOM, name=name)
-        row = self.wait(lambda: self.row_for(ROOM, name), timeout=10 if reply.get("sas") else 2)
+    def install_gui(self, name: str = NAME, profile: str = "gui", code: str = TEST_CODE):
+        """Εγγραφή από τα Windows με τον κωδικό εγκατάστασης· η κάρτα της (ή None)."""
+        reply = self.ask_client("install", profile=profile, room=ROOM, name=name, code=code)
+        row = self.wait(lambda: self.card_for(ROOM, name), timeout=10 if reply["rc"] == 0 else 2)
         return reply, row
 
     # ------------------------------------------------------------ βήματα
     def steps(self) -> None:
-        from director.security import (TEXT_APPROVED, TEXT_DENIED, TEXT_JUST_NOW, TEXT_NEVER,
-                                       TEXT_REJECTED, full_text, wrong_code_text)
+        from director.security import TEXT_JUST_NOW, TEXT_NEVER
 
         def ago_like(state):  # «μόλις τώρα» κάτω από 1 λεπτό, μετά «πριν N …»
             return state == TEXT_JUST_NOW or state.startswith("πριν ")
@@ -199,10 +204,11 @@ class SecurityGuiRun(DirectorRun):
             page = self.page
             return (self.window.current_page, self.window.page_title.text(),
                     page.tab_computers.isChecked(), page.tab_certificates.isEnabled(),
-                    hasattr(page, "port_button"))
+                    hasattr(page, "port_button"), page.code_card is not None)
         state = self.gui(open_page)
-        self.result("1. Μενού «Ασφάλεια»: σελίδα, tabs, χωρίς κουμπί θύρας",
-                    state == ("security", "Ασφάλεια", True, False, False), f"{state}")
+        self.result("1. Μενού «Ασφάλεια»: σελίδα, tabs, χωρίς κουμπί θύρας, "
+                    "κάρτα «Κωδικός εγκατάστασης»",
+                    state == ("security", "Ασφάλεια", True, True, False, True), f"{state}")
 
         # 2. Η θύρα εγγραφής είναι ανοιχτή από την εκκίνηση (απόφαση 22/11/2026)
         def port_state():
@@ -211,38 +217,34 @@ class SecurityGuiRun(DirectorRun):
         self.result("2. Θύρα εγγραφής ανοιχτή από την εκκίνηση, χωρίς προειδοποίηση",
                     state == (True, False), f"{state}")
 
-        # 3. Αίτημα από τα Windows εμφανίζεται· ο κωδικός δεν φαίνεται στον Manager
-        reply, row = self.enroll_gui()
-        code = reply.get("sas")
-        texts = self.gui(self.page.visible_texts) if row else []
-        self.result("3. Αίτημα στη λίστα «Νέες εγγραφές» χωρίς τον κωδικό",
-                    row is not None and code is not None and reply["rc"] == 0
-                    and not any(code in text for text in texts),
-                    f"κωδικός Client {code}")
-        self.screenshot("1-request")
-
-        # 4. Τρεις λάθος κωδικοί → απόρριψη
-        outcomes = []
-        expected = [wrong_code_text(2), wrong_code_text(1), TEXT_REJECTED]
-        for attempt, text in enumerate(expected, 1):
-            outcomes.append(row is not None and self.type_code(row, self.wrong(code, attempt))
-                            == text)
-        gone = self.gui(lambda: row.final and row.actions.isHidden()) if row else False
+        # 3. Λάθος κωδικός εγκατάστασης: καμία κάρτα, καμία εγγραφή
+        reply, row = self.install_gui(code=WRONG_CODE)
         first_id = reply["client_id"]
-        self.result("4. 3 λάθος κωδικοί από το πεδίο: μετά απόρριψη, καμία έγκριση",
-                    all(outcomes) and gone
-                    and self.runtime.trust.registry.approved_entry(first_id) is None,
-                    f"{outcomes}")
+        self.result("3. Λάθος κωδικός εγκατάστασης: καμία κάρτα, καμία εγγραφή",
+                    reply["rc"] == 3 and row is None and self.gui(self.cards) == 0
+                    and (first_id is None or
+                         self.runtime.trust.registry.approved_entry(first_id) is None),
+                    f"rc {reply['rc']}")
 
-        # 5. Νέο αίτημα, σωστός κωδικός → Έγκριση
-        reply, row = self.enroll_gui()
-        board_id, code = reply["client_id"], reply.get("sas")
-        result = self.type_code(row, code) if row and code else None
+        # 4. Σωστός κωδικός → κάρτα «Εγκρίθηκε αυτόματα»· ο κωδικός δεν φαίνεται
+        reply, row = self.install_gui()
+        board_id = reply["client_id"]
+        texts = self.gui(self.page.visible_texts) if row else []
+        reason = self.gui(lambda: row.reason.text()) if row else ""
+        self.result("4. Σωστός κωδικός: κάρτα «Εγκρίθηκε αυτόματα» στις «Αιτήσεις», "
+                    "χωρίς τον κωδικό",
+                    reply["rc"] == 0 and row is not None and "κωδικό εγκατάστασης" in reason
+                    and not any(TEST_CODE in text for text in texts), f"«{reason}»")
+        self.screenshot("1-auto-approved")
+
+        # 5. «Εντάξει»: η κάρτα φεύγει, ο υπολογιστής είναι στους εγγεγραμμένους
+        if row is not None:
+            self.gui(row.ok.click)
+        gone = self.wait(lambda: self.card_for(ROOM, NAME) is None, timeout=5)
         listed = self.computer(board_id)
-        self.result("5. Σωστός κωδικός → «Εγκρίθηκε», εμφανίζεται στους εγγεγραμμένους",
-                    result == TEXT_APPROVED and listed is not None
-                    and listed["room"] == ROOM and listed["state"] == TEXT_NEVER,
-                    f"{listed}")
+        self.result("5. «Εντάξει»: η κάρτα φεύγει, ο υπολογιστής στους εγγεγραμμένους",
+                    bool(gone) and listed is not None and listed["room"] == ROOM
+                    and listed["state"] == TEXT_NEVER, f"{listed}")
         self.screenshot("2-approved")
 
         # 6. Ο υπολογιστής συνδέεται → Online
@@ -308,23 +310,31 @@ class SecurityGuiRun(DirectorRun):
                     f"{listed and listed['state']}")
         self.screenshot("4-after-restart")
 
-        # 11. Απόρριψη αιτήματος με το κουμπί
-        reply, row = self.enroll_gui(name="PC", profile="gui2")
-
-        def deny():
-            row.deny.click()
-            return row.result.text()
-        text = self.gui(deny) if row else None
-        pending = self.gui(self.page.model.requests)
-        self.result("11. Κουμπί «Απόρριψη»: το αίτημα φεύγει, καμία έγκριση",
-                    text == TEXT_DENIED and not pending
-                    and self.runtime.trust.registry.approved_entry(reply["client_id"]) is None)
+        # 11. Δύο νέες εγγραφές → «Εντάξει σε όλες»: φεύγουν οι κάρτες, μένουν εγκεκριμένοι
+        first, _ = self.install_gui(name="PC1", profile="gui2")
+        second, _ = self.install_gui(name="PC2", profile="gui3")
+        both = self.wait(lambda: self.cards() == 2, timeout=10)
+        visible = self.gui(lambda: self.page.dismiss_all_button.isVisible())
+        self.screenshot("5-two-cards")
+        self.gui(self.page.dismiss_all_button.click)
+        cleared = self.wait(lambda: self.cards() == 0, timeout=5)
+        registry = self.runtime.trust.registry
+        self.result("11. «Εντάξει σε όλες»: φεύγουν οι κάρτες, οι υπολογιστές μένουν "
+                    "εγκεκριμένοι",
+                    bool(both) and visible and bool(cleared)
+                    and registry.approved_entry(first["client_id"]) is not None
+                    and registry.approved_entry(second["client_id"]) is not None)
 
         # 12. Ανάκληση από το μενού ⋮ με τον υπολογιστή συνδεδεμένο
         self.ask_client("start_client", room=ROOM, new_key=False, profile="gui")
         online = self.wait(lambda: (self._computer_state(board_id) or {}).get("online"), timeout=40)
+        self.dialogs.clear()
         self.gui(lambda: self.page.computer_rows[board_id].actions["revoke"].trigger())
         removed = self.computer(board_id) is None
+        new_code_default = bool(self.dialogs) and self.gui(
+            lambda: self.dialogs[-1].new_code.isChecked())
+        codes = self.runtime.enrollment.codes
+        new_code = codes.info()["code"]
 
         def is_online():
             return any(cid == board_id and active
@@ -332,31 +342,24 @@ class SecurityGuiRun(DirectorRun):
         dropped = self.wait(lambda: not is_online(), timeout=10)
         time.sleep(15)  # ο Client ξαναδοκιμάζει· πρέπει να απορρίπτεται
         stays_out = not self.gui(is_online)
-        self.result("12. «Ανάκληση»: φεύγει από τη λίστα, αποσυνδέεται, δεν ξαναμπαίνει",
+        others = [self.runtime.trust.registry.approved_entry(c["client_id"]) is not None
+                  for c in (first, second)]
+        self.result("12. «Ανάκληση» (με νέο κωδικό): φεύγει, αποσυνδέεται, δεν ξαναμπαίνει· "
+                    "οι άλλοι μένουν",
                     bool(online) and removed and bool(dropped) and stays_out
-                    and self.runtime.trust.registry.approved_entry(board_id) is None)
+                    and new_code_default and new_code != TEST_CODE and all(others)
+                    and self.runtime.trust.registry.approved_entry(board_id) is None,
+                    f"νέος κωδικός προεπιλογή {new_code_default}, άλλοι {others}")
         self.ask_client("stop_client")
 
-        # 13. Όριο αιτημάτων (50 στην κανονική χρήση, 1 εδώ για συντομία)
-        self.gui(lambda: setattr(self.runtime.enrollment, "_max_pending", 1))
-        _first, first_row = self.enroll_gui(name="Late1", profile="late1")
-        full, full_row = self.enroll_gui(name="Late2", profile="late2")
-
-        def notice():
-            self.page.refresh()
-            count = self.page.request_count
-            return count.text(), count.property("warn") == "true"
-        shown = self.gui(notice)
-        self.screenshot("5-limit")
-        text = self.gui(lambda: (first_row.deny.click(), first_row.result.text())[1]) \
-            if first_row else None
-        _again, again_row = self.enroll_gui(name="Late2", profile="late2")
-        self.result("13. Όριο αιτημάτων: το επιπλέον απορρίπτεται με μήνυμα, μετά χωρά νέο",
-                    first_row is not None and full.get("sas") is None and full["rc"] != 0
-                    and full.get("full") and full_row is None
-                    and shown == (full_text(1), True) and text == TEXT_DENIED
-                    and again_row is not None, f"{shown}")
-        self.screenshot("5-end")
+        # 13. Ο παλιός κωδικός δεν ισχύει πια· ο νέος εγκρίνει αυτόματα
+        old, old_row = self.install_gui(name="Late1", profile="late1")
+        fresh, fresh_row = self.install_gui(name="Late1", profile="late1", code=new_code)
+        self.result("13. Μετά την ανάκληση: ο παλιός κωδικός απορρίπτεται, ο νέος εγκρίνει",
+                    old["rc"] == 3 and old_row is None and fresh["rc"] == 0
+                    and fresh_row is not None,
+                    f"παλιός rc {old['rc']}, νέος rc {fresh['rc']}")
+        self.screenshot("6-end")
 
     def run_steps(self) -> None:
         """Νήμα δοκιμής· το Qt τρέχει στο κύριο νήμα."""

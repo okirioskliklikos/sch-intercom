@@ -34,6 +34,7 @@ if __package__ in (None, ""):
 
 from tools.manager_role_live_test import (ROOM, TestDevice, TestMachine,  # noqa: E402
                                           check_port)
+from tools.install_code_support import enrollment_server, wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED  # noqa: E402
 
 TOTAL = 16
@@ -56,7 +57,6 @@ class RoleGui:
         from director.qt_gui import GuiRuntime
         from director.security import LastSeenStore, last_seen_path
         from shared.client_registry import SignedClientRegistry
-        from shared.enrollment import EnrollmentServer
 
         self.app = app
         self.machine = machine
@@ -67,9 +67,9 @@ class RoleGui:
         self.lock.enter_context(manager_lock(machine.dir))
         registry = SignedClientRegistry(machine.registry, machine.cert, machine.key)
         self.trust = RegistryTrust(registry, machine.cert, machine.key)
-        enrollment = EnrollmentServer(machine.cert, machine.key, self.trust, host=HOST,
-                                      port=machine.enrollment,
-                                      pending_file=machine.dir / "enrollment-pending.json")
+        enrollment, approvals = enrollment_server(machine.cert, machine.key, self.trust,
+                                                  machine.registry, host=HOST,
+                                                  port=machine.enrollment)
         args = SimpleNamespace(host=HOST, port=machine.port, discovery_port=machine.discovery,
                                director_id_file=machine.dir / "director.id", device=None,
                                latency="low", registry_file=machine.registry,
@@ -81,7 +81,7 @@ class RoleGui:
         inform = lambda _title, text: self.informed.append(text)  # noqa: E731
         self.runtime = GuiRuntime(
             args, accept_clients=secure_accept, stream_microphone=fake_stream,
-            enrollment=enrollment, trust=self.trust,
+            enrollment=enrollment, trust=self.trust, approvals=approvals,
             last_seen=LastSeenStore(last_seen_path(machine.registry)),
             release_lock=self.lock.close, quit_app=lambda: None,
             maintenance_options={"inform": inform},
@@ -177,11 +177,9 @@ class LiveTest:
         director = self.a.start()
         marker = director.mark()
         device = self.one.use(self.a)
-        code = device.enroll(self.a.cert)
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {device.name}", since=marker,
-                                 timeout=10)
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else ""
-        approved = self.a.command(f"approve {short} {code}", "Εγκρίθηκε:")
+        rc = device.enroll(self.a.cert)
+        approved = rc == 0 and wait_approved(director, ROOM, device.name,
+                                             since=marker) is not None
         marker = director.mark()
         device.start(self.a.cert)
         joined = director.wait_for(device.client_id, JOINED, since=marker, timeout=40)
@@ -351,26 +349,22 @@ class LiveTest:
         joined = self.gui.wait(lambda: self.gui.online(self.one.client_id), timeout=40)
         page = self.gui.window.security_page
         page.show_tab("Υπολογιστές")
-        code = self.two.use(self.b).enroll(self.b.cert)
+        # Ο κωδικός εγκατάστασης ήρθε στον B με το backup του A.
+        rc = self.two.use(self.b).enroll(self.b.cert)
         model = self.gui.window.security
-        request = self.gui.wait(lambda: next((r for r in model.requests()
-                                              if r.name == self.two.name), None), timeout=10)
-        decision = None
-        if request is not None and code:
-            # Όπως ο διαχειριστής: κωδικός στην κάρτα του αιτήματος και «Έγκριση».
+        card = self.gui.wait(lambda: next((r for r in model.requests()
+                                           if r.auto and r.name == self.two.name), None),
+                             timeout=10)
+        shown = False
+        if card is not None:
             page.refresh()
-            row = page.request_rows.get(request.request_id)
-            if row is not None:
-                row.code.setText(code)
-                row.approve.click()
-                decision = SimpleNamespace(text=row.result.text())
+            shown = card.request_id in page.request_rows
         approved = self.gui.wait(lambda: any(
             c.client_id == self.two.client_id for room in model.rooms()
             for c in room.computers), timeout=10)
-        return bool(joined) and bool(approved), (
-            f"Client 1 online στον B {bool(joined)}, αίτημα {request is not None}, "
-            f"κωδικός {bool(code)}, απόφαση «{decision.text if decision else '—'}», "
-            f"εγγραφή Client 2 από το GUI {bool(approved)}")
+        return bool(joined) and rc == 0 and shown and bool(approved), (
+            f"Client 1 online στον B {bool(joined)}, κωδικός rc {rc}, "
+            f"κάρτα «Εγκρίθηκε αυτόματα» {shown}, Client 2 στο μητρώο {bool(approved)}")
 
     def s14_export_from_settings(self):
         from director import maintenance as m

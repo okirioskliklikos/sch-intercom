@@ -33,8 +33,9 @@ from director.registry_sync import (apply_from_file, examine, export_registry,
                                     status as registry_export_status, _display as show_registry_preview)
 from shared.discovery import BeaconWatcher
 from shared.update_protocol import UPDATE_PORT
-from shared.enrollment import (EnrollmentError, EnrollmentServer, ENROLL_PORT,
-                               IncorrectCodeError, REQUEST_TTL, SPONSOR_RESET)
+from shared.enrollment import EnrollmentServer, ENROLL_PORT, SPONSOR_RESET
+from shared.install_code import InstallCodeStore, store_path as install_code_path
+from director.auto_approvals import AutoApprovals, path_for as auto_approvals_path
 from shared.discovery import announce, director_id, DISCOVERY_PORT
 from shared.identity import ProtocolMismatch, receive_hello_details, send_welcome
 from shared.change_request import DIRECTOR_FILE as CHANGES_FILE, ChangeRequests
@@ -44,24 +45,6 @@ from shared.audio import BLOCK_BYTES, BLOCK_SAMPLES, CHANNELS, DEFAULT_PORT, DTY
 # Κοινή ουρά λήψης του μικροφώνου (5 x 20 ms = 100 ms).
 MAX_PENDING_BLOCKS = 5
 STATS_INTERVAL_SECONDS = 5
-
-
-class RoleAwareEnrollmentServer(EnrollmentServer):
-    """Ελέγχει ρόλο ΠΡΙΝ αφαιρεθεί το εκκρεμές αίτημα από το decide."""
-
-    def decide(self, request_id: str, code: str | None = None, *,
-               approve: bool = False, room: str | None = None,
-               name: str | None = None) -> dict:
-        if self.pending_file is not None:
-            require_primary(load_manager_state(
-                manager_state_path(self.pending_file)))
-        return super().decide(request_id, code, approve=approve, room=room, name=name)
-
-    def edit(self, request_id: str, room: str, name: str) -> None:
-        if self.pending_file is not None:
-            require_primary(load_manager_state(
-                manager_state_path(self.pending_file)))
-        super().edit(request_id, room, name)
 
 
 class DirectorStats:
@@ -120,15 +103,13 @@ def show_help() -> str:
   announce stop Λήξη ανακοίνωσης με ήχο λήξης (πριν από τη φωνή: ακύρωση χωρίς ήχο)
   room <όνομα>  Μετάδοση σε μία ή περισσότερες αίθουσες
   client <UUID> Μετάδοση σε έναν ή περισσότερους Clients
-  revoke <UUID> [with-clones]  Ανάκληση Client και άμεση αποσύνδεσή του
-                 (with-clones: και όσοι εγκρίθηκαν με σύστασή του)
-  pending        Εκκρεμή αιτήματα: ID, αίθουσα, όνομα, λήξη (1 ημέρα)
-  approve <ID> <κωδικός>  Έγκριση με τον κωδικό που έγραψε ο Client
-                 (ID = οι 8 χαρακτήρες του pending· 3 προσπάθειες κωδικού)
-  approve <ID> [<αίθουσα> <όνομα>]  Κλώνος / νέα ταυτότητα: χωρίς κωδικό
+  revoke <UUID> [new-code]  Ανάκληση μόνο αυτού του Client και άμεση αποσύνδεσή του
+                 (new-code: και νέος κωδικός εγκατάστασης)
+  install-code   Κωδικός εγκατάστασης, από πότε ισχύει και πόσες φορές χρησιμοποιήθηκε
+  install-code new confirm  Νέος κωδικός εγκατάστασης (ο τωρινός παύει αμέσως)
+  approvals      Αυτόματες εγκρίσεις (κωδικός, κλώνος, νέα ταυτότητα)· approvals ok: Εντάξει σε όλες
   new-identity <UUID> <IP> [<αίθουσα> <όνομα>]  Νέα ταυτότητα στον υπολογιστή της IP
                  (σε διπλή ταυτότητα· χωρίς αίθουσα/όνομα: τα τρέχοντα)
-  deny <ID>      Απόρριψη αιτήματος εγγραφής
   changes        Αιτήματα αλλαγής αίθουσας/ονόματος από υπολογιστές (χωρίς κωδικό)
   approve-change <ID> / deny-change <ID>  Έγκριση/απόρριψη αιτήματος αλλαγής
                  (ID = οι 8 πρώτοι χαρακτήρες του UUID)
@@ -422,13 +403,14 @@ class RegistryTrust:
                 raise RegistryError("Ο υπολογιστής δεν είναι εγκεκριμένος")
         token = secrets.token_hex(16)
         with self._tokens_lock:
-            self._identity_tokens[client_id] = (token, time.time() + REQUEST_TTL, ip)
+            self._identity_tokens[client_id] = (token, time.time() + 24 * 3600, ip)
         return broadcaster.send_new_identity(client_id, ip, room, name, token)
 
     def sponsor_entry(self, kind: str, origin: str, token: str) -> dict | None:
         """Για τη θύρα εγγραφής (5C3): η εγκεκριμένη εγγραφή της παλιάς ταυτότητας.
 
-        Η «Νέα ταυτότητα» δεκτή μόνο με το token που έστειλε αυτός ο Manager.
+        Η «Νέα ταυτότητα» δεκτή μόνο με το token που έστειλε αυτός ο Manager (σβήνεται με
+        την έγκριση).
         """
         entry = self.registry.approved_entry(origin)
         if entry is None:
@@ -436,9 +418,9 @@ class RegistryTrust:
         if kind == SPONSOR_RESET:
             with self._tokens_lock:
                 expected = self._identity_tokens.get(origin)
-            if expected is None or expected[1] <= time.time() or \
-                    not secrets.compare_digest(expected[0], token or ""):
-                raise RegistryError("Άγνωστο token νέας ταυτότητας")
+                if expected is None or expected[1] <= time.time() or \
+                        not secrets.compare_digest(expected[0], token or ""):
+                    raise RegistryError("Άγνωστο token νέας ταυτότητας")
         return entry
 
     def derived(self, client_id: str) -> list[dict]:
@@ -478,11 +460,12 @@ class RegistryTrust:
             return self._context
 
     def approve(self, client_id: str, room: str, cert_pem: bytes, *,
-                name: str = "", origin: str | None = None) -> None:
+                name: str = "", origin: str | None = None, hostname: str = "") -> None:
         """Έγκριση (και νέου κλειδιού μετά από ανάκληση) με άμεσο νέο mTLS context."""
         with self.registry.lock:
             require_primary(load_manager_state(self._manager_state_path))
-            self.registry.approve(client_id, room, cert_pem, name=name, origin=origin)
+            self.registry.approve(client_id, room, cert_pem, name=name, origin=origin,
+                                  hostname=hostname)
             if origin is not None:
                 with self._tokens_lock:
                     self._identity_tokens.pop(origin, None)
@@ -600,7 +583,7 @@ class ConsoleControls:
 def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  stats: DirectorStats, *, revoke=None,
                  enrollment: EnrollmentServer | None = None, trust=None,
-                 controller=None, watcher=None, state_path=None,
+                 approvals=None, controller=None, watcher=None, state_path=None,
                  registry_file=None, tls_cert=None, sounds=None, gate=None) -> None:
     """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
 
@@ -777,39 +760,45 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                     print("Χρήση: registry export|import <αρχείο> ή registry accept-current "
                           "[confirm]", flush=True)
             elif command == "revoke" and values and revoke is not None and (
-                    len(values) == 1 or values[1:] == ["with-clones"]):
-                derived = (trust.derived(values[0])
-                           if trust is not None and len(values) == 2 else [])
+                    len(values) == 1 or values[1:] == ["new-code"]):
                 revoke(values[0])
                 print(f"Ανακλήθηκε ο Client {values[0]}", flush=True)
-                for entry in derived:
-                    revoke(entry["client_id"])
-                    print(f"Ανακλήθηκε και ο κλώνος {entry['client_id']} "
-                          f"({entry['room']} · {entry.get('name', '')})", flush=True)
-            elif command == "pending" and not values and enrollment is not None:
-                requests = enrollment.pending_details()
-                if not requests:
-                    print("Δεν υπάρχουν εκκρεμείς εγγραφές.", flush=True)
-                for item in requests:
-                    until = time.strftime("%d/%m %H:%M", time.localtime(item["expires"]))
-                    sponsor = item["sponsor"] if item["sponsored"] else None
-                    extra = ""
-                    if sponsor is not None:
-                        what = "κλώνος" if sponsor["kind"] == "clone" else "νέα ταυτότητα"
-                        extra = (f" | {what} του {sponsor['origin_room']} · "
-                                 f"{sponsor['origin_name']} (χωρίς κωδικό)")
-                    print(f"  {item['request_id'][:8]} | {item['room']} | {item['name']} | "
-                          f"λήγει {until}{extra}", flush=True)
-            elif command == "approve" and len(values) in (1, 3) and enrollment is not None:
-                request_id = enrollment.resolve(values[0])
-                details = {item["request_id"]: item for item in enrollment.pending_details()}
-                if not details.get(request_id, {}).get("sponsored"):
-                    print("Χρειάζεται κωδικός: approve <ID> <κωδικός>", flush=True)
+                if len(values) == 2 and enrollment is not None:
+                    require_primary(load_manager_state(state_path))
+                    print(f"Νέος κωδικός εγκατάστασης: {enrollment.codes.regenerate()}",
+                          flush=True)
+            elif command == "install-code" and enrollment is not None and \
+                    values in ([], ["new", "confirm"], ["new"]):
+                if values == ["new"]:
+                    print("Ο τωρινός κωδικός θα πάψει να ισχύει. Για επιβεβαίωση: "
+                          "install-code new confirm", flush=True)
                     continue
-                room, name = (values[1], values[2]) if len(values) == 3 else (None, None)
-                info = enrollment.decide(request_id, None, approve=True, room=room, name=name)
-                print(f"Εγκρίθηκε χωρίς κωδικό: {info['room']} | {info['name']} | "
-                      f"{info['client_id']}", flush=True)
+                if values:
+                    require_primary(load_manager_state(state_path))
+                    enrollment.codes.regenerate()
+                info = enrollment.codes.info()
+                since = time.strftime("%d/%m/%Y %H:%M", time.localtime(info["created"]))
+                last = info["last_use"]
+                used = (f" · τελευταία: {last.get('room', '')} · {last.get('name', '')}, "
+                        f"{time.strftime('%d/%m %H:%M', time.localtime(last.get('at', 0)))}"
+                        if last else "")
+                print(f"Κωδικός εγκατάστασης: {info['code']} | ισχύει από {since} | "
+                      f"χρήσεις: {info['uses']}{used}", flush=True)
+            elif command == "approvals" and values in ([], ["ok"]) and approvals is not None:
+                if values:
+                    print(f"Εντάξει σε {approvals.dismiss_all()} καταγραφές.", flush=True)
+                    continue
+                records = approvals.records()
+                if not records:
+                    print("Δεν υπάρχουν αυτόματες εγκρίσεις.", flush=True)
+                for item in records:
+                    when = time.strftime("%d/%m %H:%M", time.localtime(item["at"]))
+                    how = {"clone": f"κλώνος του {item['origin_room']} · {item['origin_name']}",
+                           "reset": f"νέα ταυτότητα του {item['origin_room']} · "
+                                    f"{item['origin_name']}"}.get(item["via"],
+                                                                  "κωδικός εγκατάστασης")
+                    print(f"  {when} | {item['room']} | {item['name']} | {how} | "
+                          f"{item['hostname'] or '—'} | {item['ip']}", flush=True)
             elif command == "new-identity" and len(values) in (2, 4) and trust is not None:
                 entry = trust.registry.approved_entry(values[0])
                 if entry is None:
@@ -820,25 +809,6 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                 sent = trust.new_identity(values[0], values[1], room, name, broadcaster)
                 print(f"Νέα ταυτότητα στο {values[1]}: " +
                       ("στάλθηκε" if sent else "στέλνεται στην επόμενη σύνδεση"), flush=True)
-            elif command == "approve" and len(values) == 2 and enrollment is not None:
-                request_id = enrollment.resolve(values[0])
-                try:
-                    info = enrollment.decide(request_id, values[1], approve=True)
-                except IncorrectCodeError as exc:
-                    if exc.remaining:
-                        left = ("Απομένει 1 προσπάθεια" if exc.remaining == 1
-                                else f"Απομένουν {exc.remaining} προσπάθειες")
-                        print(f"Λάθος κωδικός για {request_id[:8]}. {left}.", flush=True)
-                    else:
-                        print(f"Λάθος κωδικός: το αίτημα {request_id[:8]} απορρίφθηκε "
-                              "(3 λάθη). Ζητήστε νέα εγγραφή από τον υπολογιστή.", flush=True)
-                    continue
-                print(f"Εγκρίθηκε: {info['room']} | {info['name']} | {info['client_id']}",
-                      flush=True)
-            elif command == "deny" and len(values) == 1 and enrollment is not None:
-                request_id = enrollment.resolve(values[0])
-                info = enrollment.decide(request_id, approve=False)
-                print(f"Απορρίφθηκε: {info['room']} | {info['name']}", flush=True)
             elif command == "changes" and not values and trust is not None:
                 requests = trust.changes.pending()
                 if not requests:
@@ -925,8 +895,8 @@ def main() -> None:
     parser.add_argument("--enrollment-port", type=int, default=ENROLL_PORT,
                         help="Ξεχωριστή TLS θύρα εγγραφής (πάντα ανοιχτή, έως 50 αιτήματα)")
     # Μόνο για τα αυτόματα scripts πραγματικής δοκιμής (όριο αιτημάτων χωρίς 50 εγγραφές).
-    parser.add_argument("--max-pending-requests", type=int, default=None,
-                        help=argparse.SUPPRESS)
+    # Μόνο για τις αυτόματες δοκιμές: γνωστός κωδικός εγκατάστασης στην εκκίνηση.
+    parser.add_argument("--test-install-code", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--watch-port", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--test-tone", nargs="?", const="440", choices=("440", "melody", "silent", "speech"),
                         default=None, help=argparse.SUPPRESS)
@@ -1017,13 +987,14 @@ def main() -> None:
         secure_accept = partial(accept_clients, tls_context=trust.context(),
                                 registry=registry, context_provider=trust.context,
                                 reports=trust.reports, changes=trust.changes)
-        # Η θύρα εγγραφής είναι πάντα ανοιχτή (απόφαση χρήστη 22/11/2026): ανοίγει με το
-        # CLI παρακάτω ή με το GuiRuntime.start στο --gui.
-        enrollment = RoleAwareEnrollmentServer(args.tls_cert, args.tls_key, trust,
+        # Θύρα εγγραφής με τον κωδικό εγκατάστασης· ανοιχτή μόνο στον Κύριο που εξυπηρετεί.
+        codes = InstallCodeStore(install_code_path(args.registry_file))
+        if args.test_install_code:
+            codes.regenerate(args.test_install_code)
+        approvals = AutoApprovals(auto_approvals_path(args.registry_file))
+        enrollment = EnrollmentServer(args.tls_cert, args.tls_key, trust, codes,
                                       host=args.host, port=args.enrollment_port,
-                                      max_pending=args.max_pending_requests,
-                                      pending_file=args.registry_file.with_name(
-                                          "enrollment-pending.json"))
+                                      on_approved=approvals.add)
         last_seen = LastSeenStore(last_seen_path(args.registry_file))
         updates = make_update_server(args, trust)
         if args.gui:
@@ -1031,7 +1002,8 @@ def main() -> None:
             restart = bool(run_gui(args, accept_clients=secure_accept,
                                    stream_microphone=stream_microphone,
                                    enrollment=enrollment, trust=trust, last_seen=last_seen,
-                                   release_lock=lock.close, updates=updates))
+                                   release_lock=lock.close, updates=updates,
+                                   approvals=approvals))
             return
 
         broadcaster = AudioBroadcaster(max_clients=MAX_CLIENTS, on_event=lambda s: print(s, flush=True))
@@ -1065,7 +1037,7 @@ def main() -> None:
             commands = threading.Thread(
                 target=command_loop, args=(broadcaster, stop, stats),
                 kwargs={"revoke": lambda cid: trust.revoke(cid, broadcaster),
-                        "enrollment": enrollment, "trust": trust,
+                        "enrollment": enrollment, "trust": trust, "approvals": approvals,
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),
                         "registry_file": args.registry_file, "tls_cert": args.tls_cert,

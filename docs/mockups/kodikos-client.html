@@ -1,0 +1,278 @@
+<!doctype html><html lang="el"><head><meta charset="utf-8"><title>Client: επανεγγραφή μετά από ανάκληση</title>
+<style>
+:root {
+  --primary:#1d5a99; --primary-light:#dde7f4; --primary-dark:#164a80;
+  --window-bg:#f3f5f9; --sidebar-bg:#e6ebf3; --card-bg:#ffffff; --card-border:#dde3ec;
+  --text:#1f2937; --text-muted:#5b6575; --control-border:#8a96a6;
+  --online:#2e9e4f; --connected:#2e8b57; --live:#c62828; --live-light:#f6d5d5; --app-icon:#0e7490;
+  --font: "Inter", "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin:0; }
+body { background: var(--window-bg); color: var(--text); font: 400 16px/1.35 var(--font); }
+.app { display:grid; grid-template-columns: 246px 1fr; width: var(--w,1366px); height: 900px; position: relative; overflow: hidden; }
+.sidebar { background: var(--sidebar-bg); padding: 16px 12px; display:flex; flex-direction:column; gap:4px; }
+.brand { display:flex; align-items:center; gap:10px; padding: 2px 4px 14px; font-size: 18px; font-weight: 500; }
+.brand-icon { width:28px; height:28px; border-radius:7px; background:var(--app-icon); display:grid; place-items:center; }
+.nav { display:flex; align-items:center; gap:8px; padding: 7px 12px; border-radius:6px; border:1px solid transparent; color: var(--text-muted); font-size:17px; }
+.nav svg { width:18px; height:18px; }
+.nav.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.main { padding: 14px 22px 20px 22px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+.head { display:flex; justify-content:space-between; align-items:center; }
+.head h1 { margin:0; font-size:22px; font-weight:500; }
+.status { color:var(--connected); font-size:16px; }
+.status::before { content:"● "; }
+.tabs { display:flex; gap:8px; }
+.tab { padding: 7px 20px; border-radius:6px; border:1px solid var(--card-border); background:var(--card-bg); color:var(--text-muted); font-size:16px; }
+.tab.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.card { background:var(--card-bg); border:1px solid var(--card-border); border-radius:8px; padding: 14px 18px 18px; }
+.card h2 { margin:0 0 12px; font-size:18px; font-weight:600; display:flex; align-items:center; gap:10px; }
+.card h2 .right { margin-left:auto; font-size:14.5px; font-weight:400; color:var(--text-muted); }
+.kv { display:grid; grid-template-columns: max-content minmax(0,1fr); gap: 11px 22px; margin:0; align-items: baseline; }
+.kv dt { color:var(--text-muted); }
+.kv dd { margin:0; min-width:0; }
+.mono { font-family: var(--mono); font-size: 15px; letter-spacing: .01em; line-height:1.5; }
+.ok { color: var(--connected); }
+.err { color: var(--live); }
+.muted { color: var(--text-muted); }
+.small { font-size: 14.5px; }
+.ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.pill { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 14px; border-radius:999px; border:1px solid var(--control-border); background:#fff; font: inherit; font-size:14.5px; color: var(--text); white-space:nowrap; }
+.pill svg { width:18px; height:18px; }
+.act svg { width:18px; height:18px; }
+.act { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 18px; border-radius:6px; border:1px solid var(--control-border); background:#fff; font: inherit; color: var(--text); white-space:nowrap; }
+.act.primary { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:500; }
+.act.remove { color: var(--live); }
+.act.danger { background: var(--live); border-color: var(--live); color:#fff; font-weight:500; }
+.act[disabled] { background:#fff; border-color:var(--card-border); color:#a3acb9; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.mono.fp { font-size:14px; letter-spacing:0; }
+.fp-row { display:flex; gap:16px; align-items:center; }
+.cards { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+.view { display:none; }
+.view.on { display:flex; flex-direction:column; gap:14px; }
+.view.dialog { display:none; }
+/* Διάλογοι */
+.dim { position:absolute; inset:0; background: rgba(31,41,55,.32); display:none; }
+.dim.on { display:block; }
+.dlg { position:absolute; left:50%; top:50%; transform: translate(-50%,-50%); width: 600px; background: var(--window-bg); border-radius: 8px; border:1px solid var(--card-border); box-shadow: 0 8px 28px rgba(31,41,55,.25); overflow:hidden; display:none; }
+.dlg.on { display:block; }
+.dlg-title { padding: 12px 18px; background:#fff; border-bottom:1px solid var(--card-border); font-weight:600; font-size:16px; display:flex; align-items:center; gap:10px; }
+.dlg-title .x { margin-left:auto; color: var(--text-muted); font-weight:400; }
+.dlg-body { padding: 18px; display:flex; flex-direction:column; gap:14px; }
+.dlg-foot { padding: 0 18px 18px; display:flex; justify-content:flex-end; gap:10px; }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field label { color: var(--text-muted); font-size:14.5px; }
+.input { height:38px; border:1px solid var(--control-border); border-radius:6px; background:#fff; padding: 0 12px; display:flex; align-items:center; gap:8px; min-width:0; }
+.input.focus { border: 2px solid var(--primary); padding: 0 11px; }
+.input .dots { letter-spacing: .25em; font-size: 15px; }
+.input .eye { margin-left:auto; color: var(--text-muted); display:flex; }
+.input .eye svg { width:18px; height:18px; }
+.check { display:flex; gap:10px; align-items:flex-start; }
+.box { width:18px; height:18px; border-radius:3px; border:1.5px solid var(--control-border); background:#fff; flex:none; margin-top:1px; display:grid; place-items:center; }
+.box.on { background: var(--primary); border-color: var(--primary); }
+.box svg { width:13px; height:13px; }
+.warnline { color: var(--live); font-size:14.5px; }
+.sep { height:1px; background: var(--card-border); margin: 2px 0; }
+.steps { display:flex; flex-direction:column; gap:10px; }
+.step { display:flex; gap:10px; align-items:center; }
+.step .ic { width:20px; display:grid; place-items:center; }
+
+.status.off { color: var(--text-muted); }
+.status.off::before { content:"○ "; }
+.status.bad { color: var(--live); font-weight:600; }
+.status.bad::before { content:"● "; }
+.bar { display:flex; align-items:center; gap:14px; border-radius:8px; padding:11px 14px 11px 16px; border:1px solid; }
+.bar.info { background: var(--primary-light); border-color: var(--primary); color: var(--primary-dark); }
+.bar.alarm { background: var(--live-light); border-color: var(--live); color: #8e1c1c; }
+.bar .txt { flex:1; min-width:0; }
+.bar .act { height:34px; }
+.role-big { font-weight:600; }
+.lock { display:inline-flex; align-items:center; gap:6px; color: var(--text-muted); font-size:14.5px; }
+.lock svg { width:15px; height:15px; }
+.grid2 { display:grid; grid-template-columns: 380px 1fr; gap:14px; align-items:start; }
+.reg-head { display:flex; align-items:baseline; gap:10px; margin: 0 0 10px; }
+.reg-head h2 { margin:0; font-size:18px; font-weight:600; }
+.room-cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap:12px; }
+.room-row, .pc { display:flex; align-items:center; gap:8px; }
+.room-row { font-weight:600; margin-bottom:8px; }
+.room-row .count { margin-left:auto; font-weight:400; color:var(--text-muted); font-size:14.5px; white-space:nowrap; flex:none; padding-left:12px; }
+.room-row > span:nth-child(2) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pc { padding:5px 0; }
+.pc .state { margin-left:auto; color: var(--text-muted); font-size:14.5px; }
+.pc .menu { color:#c3cad4; width:24px; text-align:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#c3cad4; flex:none; }
+.dot.on { background: var(--online); }
+.empty { color: var(--text-muted); padding: 22px 0 8px; text-align:center; }
+.card.empty { padding: 22px 18px; }
+.list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:7px; }
+.list li { display:flex; gap:10px; align-items:baseline; }
+.list .tag { width:118px; flex:none; color: var(--text-muted); font-size:14.5px; }
+</style>
+
+<style>
+.bar .ic { width:20px; height:20px; flex:none; }
+.ann { display:flex; flex-direction:column; align-items:center; padding:14px 22px 24px; }
+.ann-top { width:100%; display:flex; align-items:center; gap:14px; }
+.ann-top h2 { margin:0; font-size:18px; font-weight:600; }
+.ann-top .prev { margin-left:auto; color:var(--text-muted); font-size:15px; }
+.mic-ring { width:188px; height:188px; border-radius:50%; background:var(--primary-light); display:grid; place-items:center; margin:18px 0 10px; }
+.mic { width:148px; height:148px; border-radius:50%; background:var(--primary); display:grid; place-items:center; }
+.mic svg { width:46px; height:46px; }
+.hint { color:var(--text-muted); margin-bottom:12px; }
+.rooms h2 { margin:0 0 10px; font-size:18px; font-weight:600; }
+.rooms h2 .on { color:var(--online); font-weight:500; }
+.rgrid { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px 26px; }
+.r { display:flex; align-items:center; gap:10px; }
+.r .cb { width:18px; height:18px; border-radius:3px; background:var(--primary); display:grid; place-items:center; flex:none; }
+.r .cb svg { width:13px; height:13px; }
+.r .dot { margin-left:auto; }
+.req { padding:12px 16px 14px; }
+.req b { font-weight:600; }
+.req .meta { color:var(--text-muted); font-size:14.5px; margin:4px 0 10px; }
+.req .row { flex-wrap:nowrap; }
+.code { flex:1; height:36px; border:1px solid var(--control-border); border-radius:6px; display:grid; place-items:center; color:#a3acb9; letter-spacing:.4em; }
+.ok-btn { background:var(--connected); border-color:var(--connected); color:#fff; height:36px; }
+.no-btn { color:var(--live); border-color:var(--control-border); height:36px; }
+.grid2 { grid-template-columns: 380px 1fr; }
+.room-cards { grid-template-columns: repeat(2, 1fr); }
+.pc .menu, .room-row .menu { color:var(--text-muted); width:18px; text-align:center; flex:none; font-weight:700; }
+.room-row .count { margin-left:auto; }
+.pc .state.dup { color:var(--live); display:inline-flex; align-items:center; gap:5px; font-weight:500; }
+.pc .state.dup svg { width:16px; height:16px; }
+.pc.dup-row { position:relative; }
+.tip { position:absolute; right:0; top:30px; z-index:3; background:#fff; border:1px solid var(--card-border); border-radius:6px; box-shadow:0 4px 14px rgba(31,41,55,.18); padding:8px 11px; font-size:14px; white-space:nowrap; color:var(--text); }
+.bar .sub { font-size:14.5px; margin-top:2px; }
+.bar .sub .mono { font-size:14px; white-space:nowrap; }
+.mute { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 22px; border-radius:999px; border:1px solid var(--control-border); background:#fff; }
+.mute svg { width:18px; height:18px; }
+.note { position:absolute; left:262px; bottom:10px; font-size:13px; color:var(--text-muted); }
+</style>
+<style>
+.reqs { display:flex; flex-direction:column; gap:10px; }
+.frow.cl { margin:2px 0 10px; }
+.frow.cl .input { height:36px; }
+.ph { color:#a3acb9; }
+.frow { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.chg-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.tag { font-size:13px; font-weight:600; color:var(--primary); background:var(--primary-light); border:1px solid var(--primary); border-radius:999px; padding:1px 9px; }
+.arrow { color:var(--text-muted); }
+.chg-new { display:flex; gap:8px; margin-top:4px; }
+.chg-row { justify-content:flex-end; }
+.chg-row .act { min-width:120px; justify-content:center; }
+.pmenu { position:absolute; right:0; top:30px; z-index:5; background:#fff; border:1px solid var(--card-border); border-radius:8px; box-shadow:0 6px 20px rgba(31,41,55,.22); padding:6px 0; min-width:300px; font-weight:400; }
+.mi { display:flex; align-items:center; gap:10px; padding:7px 16px; font-size:15.5px; color:var(--text); white-space:nowrap; }
+.mi svg { width:18px; height:18px; flex:none; color:var(--text-muted); }
+.mi.hl { background:var(--primary-light); }
+.mi.red, .mi.red svg { color:var(--live); }
+.msep { height:1px; background:var(--card-border); margin:5px 0; }
+.pc .menu.open { color:var(--primary); }
+.pc.menu-row { position:relative; }
+.dlg .act svg { width:18px; height:18px; }
+.dlg.on .act.primary svg { stroke:#fff; }
+/* Client */
+body.client { background:#c9d3df; }
+.cview { display:none; padding:24px; }
+.capp { display:grid; grid-template-columns: 212px 1fr; flex:1; min-height:0; }
+.csb { padding:14px 10px; border-right:1px solid var(--card-border); }
+.csb .brand { font-size:16px; padding:2px 4px 12px; white-space:nowrap; }
+.csb .nav { font-size:15.5px; }
+.sbfoot { margin-top:auto; padding:8px 6px 2px; border-top:1px solid var(--card-border); }
+.sbwho { font-weight:600; font-size:14.5px; margin-top:2px; }
+.wl { display:flex; align-items:center; gap:12px; }
+.kv dd { position:relative; }
+.kv .chgbtn { position:absolute; right:0; top:50%; transform:translateY(-50%); }
+.chgbtn { display:inline-flex; align-items:center; gap:6px; font-size:13.5px; padding:2px 11px; border:1px solid var(--control-border); border-radius:999px; background:#fff; color:var(--text); }
+.chgbtn svg { width:15px; height:15px; color:var(--text-muted); }
+.win { position:relative; }
+.wdim { position:absolute; inset:0; background:rgba(31,41,55,.28); }
+.segs { display:flex; justify-content:center; gap:6px; margin:16px 0 12px; }
+.seg { padding:6px 12px; border:1px solid var(--control-border); border-radius:999px; background:#fff; font-size:14px; }
+.seg.on { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600; }
+.cdlg { position:absolute !important; left:50%; top:150px; transform:translateX(-50%); width:520px; }
+.cview.on { display:block; }
+.bt { display:flex; flex-direction:column; line-height:1.15; }
+.bt small { font-size:12.5px; font-weight:500; color:var(--text-muted); margin-top:2px; }
+.kvh { font-weight:600; font-size:16px; margin-bottom:6px; }
+.segs.left { justify-content:flex-start; }
+.win { width:780px; height:600px; background:var(--window-bg); border:1px solid #9aa6b5; border-radius:8px; overflow:hidden; box-shadow:0 10px 30px rgba(31,41,55,.25); display:flex; flex-direction:column; }
+.titlebar { height:34px; background:#fff; display:flex; align-items:center; gap:8px; padding:0 0 0 12px; font-size:13px; color:#222; border-bottom:1px solid var(--card-border); }
+.titlebar .ctrls { margin-left:auto; display:flex; }
+.titlebar .ctrls span { width:46px; text-align:center; color:#444; }
+.wbody { padding:14px 18px 18px; display:flex; flex-direction:column; gap:12px; flex:1; min-height:0; }
+.whead { display:flex; align-items:center; justify-content:space-between; }
+.whead .who { font-size:20px; font-weight:600; }
+.status.wait { color:#9a6b00; }
+.status.wait::before { content:"● "; color:#e0a100; }
+.wait { color:#9a6b00; }
+.trow { display:flex; align-items:center; justify-content:space-between; }
+.hcard { padding:6px 18px 10px; overflow:hidden; }
+.day { color:var(--text-muted); font-size:14px; font-weight:600; margin:12px 0 4px; }
+.hrow { display:flex; align-items:center; gap:12px; padding:6px 0; }
+.ht { width:46px; font-variant-numeric: tabular-nums; }
+.hi svg { width:18px; height:18px; color:var(--text-muted); display:block; }
+.hx { flex:1; }
+.hd { color:var(--text-muted); font-variant-numeric: tabular-nums; }
+.hrow.now .hi svg { color:var(--live); }
+.livetag { color:var(--live); font-weight:500; }
+.empty-h { color:var(--text-muted); text-align:center; padding:40px 18px; }
+.kv { gap: 9px 22px; }
+.idv { font-size:13px; white-space:nowrap; }
+.codecard { display:flex; align-items:center; gap:28px; padding:14px 20px; border-color:#e0a100; background:#fff8e1; }
+.code6 { font-family:var(--mono); font-size:34px; font-weight:600; letter-spacing:.06em; }
+.cmeta { display:flex; flex-direction:column; gap:3px; }
+/* tray */
+.tray-grid { display:flex; gap:22px; }
+.tcell { background:#fff; border:1px solid var(--card-border); border-radius:8px; padding:18px; width:280px; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; }
+.small16 { display:flex; gap:14px; align-items:center; }
+.tbs { display:grid; grid-template-columns: 1fr 1fr; gap:10px 22px; margin-top:24px; width:880px; }
+.cap { font-size:14px; color:var(--text-muted); margin-bottom:6px; }
+.tb { position:relative; width:430px; height:48px; background:#eef1f5; border:1px solid #cfd6df; border-radius:6px; display:flex; align-items:center; justify-content:flex-end; gap:12px; padding:0 12px; margin-top:64px; }
+.tb.m { margin-top:150px; }
+.tbi { display:flex; color:#333; font-size:13px; }
+.tbi.ours { outline:1px solid #b7c0cc; outline-offset:4px; border-radius:2px; }
+.clock { font-size:11.5px; text-align:right; line-height:1.25; }
+.wtip { position:absolute; bottom:56px; right:20px; background:#fff; border:1px solid #c8ced6; border-radius:6px; padding:6px 10px; font-size:13px; box-shadow:0 4px 12px rgba(0,0,0,.15); white-space:nowrap; }
+.wmenu { position:absolute; bottom:56px; right:40px; background:#fff; border:1px solid #c8ced6; border-radius:8px; padding:5px; font-size:14px; box-shadow:0 6px 18px rgba(0,0,0,.18); min-width:190px; }
+.wmi { padding:6px 12px; border-radius:4px; }
+.wmi.dis { color:#8a8f98; }
+.wmi.def { font-weight:600; background:#eef1f5; }
+.wsep { height:1px; background:#e1e4e8; margin:4px 2px; }
+</style><style>
+.recard { display:flex; flex-direction:column; gap:10px; padding:14px 18px; }
+.rehead { display:flex; align-items:center; gap:8px; font-size:16px; }
+.rehead svg { width:18px; height:18px; color:var(--text-muted); }
+.crow { display:flex; align-items:center; gap:8px; }
+.cseg { width:92px; height:40px; border:1px solid var(--control-border); border-radius:6px; background:#fff; box-sizing:border-box;
+  display:grid; place-items:center; font:600 20px/1 var(--mono); letter-spacing:4px; padding-left:4px; }
+.cseg.focus { border:2px solid var(--primary); }
+.cseg.bad { border-color:var(--live); background:#fff6f5; }
+.cseg .ph { color:#c2c8d0; font-weight:400; }
+.cdash { font:20px/1 var(--mono); color:var(--text-muted); }
+.crow .act { margin-left:auto; }
+.act.disabled { opacity:.45; }
+.cfoot { display:flex; align-items:center; justify-content:space-between; min-height:20px; }
+.cst { font-size:14px; display:flex; align-items:center; gap:8px; }
+.cst.bad { color:var(--live); font-weight:500; }
+.cst .spin { width:12px; height:12px; border:2px solid #b9c7d8; border-top-color:var(--primary); border-radius:50%; }
+.bar.okbar { background:#e8f5ec; border-color:#9bd3ad; color:#16723a; }
+.bar.okbar .txt { color:#16723a; }
+.win { height:640px; }
+</style></head><body class="client"><div id="client"><section class="cview" id="revoked"><div class="win"><div class="titlebar"><svg width="16" height="16" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0e7490"/><circle cx="12" cy="12" r="2.2" fill="#fff"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/></svg><span>School Intercom</span><span class="ctrls"><span>—</span><span>☐</span><span>✕</span></span></div>
+<div class="capp"><nav class="sidebar csb"><div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span>School Intercom</div><span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Ιστορικό</span><span class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></svg>Πληροφορίες</span><div class="sbfoot"><div class="sbwho">Εργαστήριο · PC05</div></div></nav>
+<div class="wbody"><div class="whead"><span class="who">Πληροφορίες</span><span class="status bad">Ανακλήθηκε</span></div>
+<div class="bar alarm"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg><div class="txt">Ο υπολογιστής ανακλήθηκε από τον Manager και δεν λαμβάνει ανακοινώσεις.</div></div><div class="card recard"><div class="rehead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><b>Επανεγγραφή</b></div><div>Γράψτε τον κωδικό εγκατάστασης του Manager. Ο υπολογιστής θα πάρει νέα ταυτότητα ως <b>Εργαστήριο · PC05</b> και θα εγκριθεί αυτόματα.</div><div class="crow"><div class="cseg focus"><span class=ph>····</span></div><span class="cdash">–</span><div class="cseg"><span class=ph>····</span></div><span class="cdash">–</span><div class="cseg"><span class=ph>····</span></div><button class="act primary disabled">Επανεγγραφή</button></div><div class="cfoot"><span class="muted small">Από τον Manager: Ασφάλεια → Πιστοποιητικά</span></div></div><div class="card"><dl class="kv"><dt>Κατάσταση</dt><dd><span class="err">● Ανακλήθηκε</span></dd><dt>Αίθουσα</dt><dd>Εργαστήριο</dd><dt>Υπολογιστής</dt><dd>PC05</dd><dt>Manager</dt><dd>192.168.1.20</dd><dt>Αποτύπωμα Manager</dt><dd><span class="mono">84:28:5C:A1 … 7E:41:9D:33</span></dd><dt>ID υπολογιστή</dt><dd><span class="mono idv">8c572527-3f1e-4b0a-9d21-6e0c41a0e2b7</span></dd></dl></div></div></div></div></section>
+<section class="cview" id="revoked-busy"><div class="win"><div class="titlebar"><svg width="16" height="16" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0e7490"/><circle cx="12" cy="12" r="2.2" fill="#fff"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/></svg><span>School Intercom</span><span class="ctrls"><span>—</span><span>☐</span><span>✕</span></span></div>
+<div class="capp"><nav class="sidebar csb"><div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span>School Intercom</div><span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Ιστορικό</span><span class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></svg>Πληροφορίες</span><div class="sbfoot"><div class="sbwho">Εργαστήριο · PC05</div></div></nav>
+<div class="wbody"><div class="whead"><span class="who">Πληροφορίες</span><span class="status bad">Ανακλήθηκε</span></div>
+<div class="bar alarm"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg><div class="txt">Ο υπολογιστής ανακλήθηκε από τον Manager και δεν λαμβάνει ανακοινώσεις.</div></div><div class="card recard"><div class="rehead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><b>Επανεγγραφή</b></div><div>Γράψτε τον κωδικό εγκατάστασης του Manager. Ο υπολογιστής θα πάρει νέα ταυτότητα ως <b>Εργαστήριο · PC05</b> και θα εγκριθεί αυτόματα.</div><div class="crow"><div class="cseg">K7QF</div><span class="cdash">–</span><div class="cseg">M2XP</div><span class="cdash">–</span><div class="cseg">9ARD</div><button class="act primary disabled">Επανεγγραφή</button></div><div class="cfoot"><div class="cst busy"><span class="spin"></span>Έλεγχος κωδικού…</div></div></div><div class="card"><dl class="kv"><dt>Κατάσταση</dt><dd><span class="err">● Ανακλήθηκε</span></dd><dt>Αίθουσα</dt><dd>Εργαστήριο</dd><dt>Υπολογιστής</dt><dd>PC05</dd><dt>Manager</dt><dd>192.168.1.20</dd><dt>Αποτύπωμα Manager</dt><dd><span class="mono">84:28:5C:A1 … 7E:41:9D:33</span></dd><dt>ID υπολογιστή</dt><dd><span class="mono idv">8c572527-3f1e-4b0a-9d21-6e0c41a0e2b7</span></dd></dl></div></div></div></div></section>
+<section class="cview" id="revoked-wrong"><div class="win"><div class="titlebar"><svg width="16" height="16" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0e7490"/><circle cx="12" cy="12" r="2.2" fill="#fff"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/></svg><span>School Intercom</span><span class="ctrls"><span>—</span><span>☐</span><span>✕</span></span></div>
+<div class="capp"><nav class="sidebar csb"><div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span>School Intercom</div><span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Ιστορικό</span><span class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></svg>Πληροφορίες</span><div class="sbfoot"><div class="sbwho">Εργαστήριο · PC05</div></div></nav>
+<div class="wbody"><div class="whead"><span class="who">Πληροφορίες</span><span class="status bad">Ανακλήθηκε</span></div>
+<div class="bar alarm"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg><div class="txt">Ο υπολογιστής ανακλήθηκε από τον Manager και δεν λαμβάνει ανακοινώσεις.</div></div><div class="card recard"><div class="rehead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><b>Επανεγγραφή</b></div><div>Γράψτε τον κωδικό εγκατάστασης του Manager. Ο υπολογιστής θα πάρει νέα ταυτότητα ως <b>Εργαστήριο · PC05</b> και θα εγκριθεί αυτόματα.</div><div class="crow"><div class="cseg bad">K7QF</div><span class="cdash">–</span><div class="cseg bad">M2XP</div><span class="cdash">–</span><div class="cseg bad">9ARB</div><button class="act primary">Επανεγγραφή</button></div><div class="cfoot"><div class="cst bad">Ο κωδικός δεν έγινε δεκτός.</div></div></div><div class="card"><dl class="kv"><dt>Κατάσταση</dt><dd><span class="err">● Ανακλήθηκε</span></dd><dt>Αίθουσα</dt><dd>Εργαστήριο</dd><dt>Υπολογιστής</dt><dd>PC05</dd><dt>Manager</dt><dd>192.168.1.20</dd><dt>Αποτύπωμα Manager</dt><dd><span class="mono">84:28:5C:A1 … 7E:41:9D:33</span></dd><dt>ID υπολογιστή</dt><dd><span class="mono idv">8c572527-3f1e-4b0a-9d21-6e0c41a0e2b7</span></dd></dl></div></div></div></div></section>
+<section class="cview" id="reenrolled"><div class="win"><div class="titlebar"><svg width="16" height="16" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0e7490"/><circle cx="12" cy="12" r="2.2" fill="#fff"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/></svg><span>School Intercom</span><span class="ctrls"><span>—</span><span>☐</span><span>✕</span></span></div>
+<div class="capp"><nav class="sidebar csb"><div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span>School Intercom</div><span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Ιστορικό</span><span class="nav on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></svg>Πληροφορίες</span><div class="sbfoot"><div class="sbwho">Εργαστήριο · PC05</div></div></nav>
+<div class="wbody"><div class="whead"><span class="who">Πληροφορίες</span><span class="status ">Συνδεδεμένος</span></div>
+<div class="bar okbar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><div class="txt">Ο υπολογιστής εγκρίθηκε ξανά με νέα ταυτότητα.</div></div><div class="card"><dl class="kv"><dt>Κατάσταση</dt><dd><span class="ok">● Συνδεδεμένος</span> <span class="muted small">από 09:14</span></dd><dt>Αίθουσα</dt><dd>Εργαστήριο</dd><dt>Υπολογιστής</dt><dd>PC05</dd><dt>Manager</dt><dd>192.168.1.20</dd><dt>Αποτύπωμα Manager</dt><dd><span class="mono">84:28:5C:A1 … 7E:41:9D:33</span></dd><dt>ID υπολογιστή</dt><dd><span class="mono idv">e93b5a10-2c6d-4f87-a1e4-7b20d9c35f68</span></dd></dl></div></div></div></div></section></div>
+<script>document.getElementById(location.hash.slice(1) || 'revoked').classList.add('on');</script></body></html>

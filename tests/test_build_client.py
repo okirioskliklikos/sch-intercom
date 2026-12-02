@@ -152,13 +152,47 @@ class BuildClientTests(unittest.TestCase):
     def test_iss_has_no_embedded_cert_and_required_fields(self):
         iss = build_release.ISS.read_text(encoding="utf-8-sig")
         self.assertNotIn("ManagerCert}", iss)
-        self.assertNotIn("ExtractTemporaryFile", iss)
-        self.assertIn("Log('ManagerCert=' + CertSource", iss)
+        self.assertNotIn("manager-ca.pem", iss)       # Δ: το πιστοποιητικό έρχεται με τον κωδικό
         self.assertIn("MarkRequired(0);", iss)
         self.assertIn("MarkRequired(1);", iss)
         self.assertNotIn("MarkRequired(2)", iss)
-        self.assertIn("InfoPage.Add('Διεύθυνση IP του Manager', False);", iss)
-        self.assertIn("SetHint(InfoPage.Edits[2], 'Προαιρετικό: κενό για αυτόματο εντοπισμό');", iss)
+        self.assertIn("ManagerPage.Add('Διεύθυνση IP του Manager', False);", iss)
+        self.assertIn("SetHint(ManagerPage.Edits[0], 'Προαιρετικό: κενό για αυτόματο "
+                      "εντοπισμό στο εσωτερικό δίκτυο');", iss)
+
+    def test_iss_three_steps_and_install_code(self):
+        """Δ (mockup 2/12/2026): 3 βήματα, έλεγχος με install-check.ps1, /CODE=."""
+        iss = build_release.ISS.read_text(encoding="utf-8-sig")
+        for title in ("Βήμα 1: Εντοπισμός Manager", "Βήμα 2: Κωδικός εγκατάστασης",
+                      "Βήμα 3: Στοιχεία υπολογιστή"):
+            self.assertIn(f"'{title}'", iss)
+        # Σειρά σελίδων: η καθεμία μπαίνει μετά την προηγούμενη.
+        self.assertIn("ManagerPage := CreateInputQueryPage(wpWelcome, 'Βήμα 1:", iss)
+        self.assertIn("CodePage := CreateCustomPage(ManagerPage.ID, 'Βήμα 2:", iss)
+        self.assertIn("InfoPage := CreateInputQueryPage(CodePage.ID, 'Βήμα 3:", iss)
+        self.assertIn('Source: "install-check.ps1"; Flags: dontcopy', iss)
+        self.assertIn("ExtractTemporaryFile('install-check.ps1')", iss)
+        self.assertIn("{param:CODE|}", iss)
+        self.assertIn("' --install-code \"' + InstallCode", iss)
+        self.assertNotIn("--enroll", iss)
+        self.assertNotIn("MsgBox('Συμπληρώστε", iss)    # μηνύματα μέσα στη σελίδα, όχι διάλογοι
+        script = (ROOT / "installer" / "install-check.ps1").read_bytes()
+        self.assertTrue(script.startswith(b"\xef\xbb\xbf"))
+
+    def test_install_check_matches_protocol(self):
+        """Το PowerShell χρησιμοποιεί τις ίδιες σταθερές με το shared/install_code.py."""
+        from shared import discovery, enrollment, install_code as ic
+        from shared.transport_security import DEFAULT_SERVER_NAME
+        script = (ROOT / "installer" / "install-check.ps1").read_text(encoding="utf-8-sig")
+        for value in (ic.ALPHABET, ic.LABEL_MANAGER.decode(), ic.LABEL_CHECK.decode(),
+                      DEFAULT_SERVER_NAME, discovery.QUERY_MAGIC.decode(),
+                      discovery.MAGIC.decode()):
+            self.assertIn(f'"{value}"', script)
+        self.assertIn(f"$Protocol = {enrollment.PROTOCOL}", script)
+        self.assertIn(f"[int]$Port = {enrollment.ENROLL_PORT}", script)
+        self.assertIn(f"[int]$DiscoveryPort = {discovery.DISCOVERY_PORT}", script)
+        self.assertIn(f"$NonceBytes = {ic.NONCE_BYTES}", script)
+        self.assertIn(f'.PadRight({discovery.QUERY_BYTES})', script)
 
 
 class BundleTests(unittest.TestCase):

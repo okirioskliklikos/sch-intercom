@@ -2,15 +2,15 @@
 
 Μόνο loopback. Ένας προσωρινός Manager (δοκιμαστικός τόνος) και Clients με tray (offscreen):
 
-- Board1 εγκρίνεται κανονικά με κωδικό.
+- Board1 εγγράφεται με τον κωδικό εγκατάστασης.
 - Ένα αντίγραφο του φακέλου του Board1 χωρίς ανίχνευση κλώνου (ίδιος υπολογιστής) συνδέεται
-  από 127.0.0.2 μέσω TCP proxy: διπλή ταυτότητα. Ο Director στέλνει «Νέα ταυτότητα» μόνο στη
-  σύνδεση της 127.0.0.2, και εγκρίνει το νέο αίτημα χωρίς κωδικό.
+  από 127.0.0.2 μέσω TCP proxy: διπλή ταυτότητα. Ο Manager στέλνει «Νέα ταυτότητα» μόνο στη
+  σύνδεση της 127.0.0.2 και η νέα ταυτότητα εγκρίνεται αυτόματα (Δ, 2/12/2026).
 - Ένα αντίγραφο «από άλλο υπολογιστή» (machine-binding αλλαγμένο) καταλαβαίνει ότι είναι
-  κλώνος, ανοίγει το παράθυρο για όνομα («Αποστολή» = ``--request-change``) και στέλνει αίτημα
-  με σύσταση: έγκριση χωρίς κωδικό, με αίθουσα/όνομα που αλλάζει ο Director.
-- Ανάκληση του Board1 μαζί με όσους εγκρίθηκαν με σύστασή του· κλώνος ανακληθείσας
-  ταυτότητας χρειάζεται πάλι κωδικό.
+  κλώνος, ανοίγει το παράθυρο για όνομα («Αποστολή» = ``--request-change``) και εγκρίνεται
+  αυτόματα με σύσταση· ο Manager αλλάζει μετά αίθουσα/όνομα.
+- Ανάκληση μόνο του Board1 (οι άλλοι μένουν)· κλώνος ανακληθείσας ταυτότητας χρειάζεται τον
+  κωδικό εγκατάστασης στην κάρτα «Εγγραφή» (κρυφό ``--test-code-file``).
 
 Ό,τι δείχνουν οι Clients διαβάζεται από το κρυφό ``--status-dump``.
 
@@ -38,6 +38,8 @@ from shared.room_names import room_title  # noqa: E402
 from tools.client_tray_live_test import ToneMachine  # noqa: E402
 from tools.failure_live_test import SECOND_IP, FreezableProxy  # noqa: E402
 from tools.manager_role_live_test import ROOM, TestDevice  # noqa: E402
+from tools.install_code_support import (APPROVED, TEST_CODE, install,  # noqa: E402
+                                        wait_approved)
 from tools.mtls_live_test import JOINED, Process, child_env  # noqa: E402
 from shared.ui.offscreen import windows_fonts_dir  # noqa: E402
 
@@ -45,7 +47,7 @@ TOTAL = 16
 NAME = "Board1"
 TWIN_NAME = "Board2"             # όνομα της νέας ταυτότητας του διπλού
 CLONE_NAME = "PC-07"             # όνομα από το παράθυρο του κλώνου («Αποστολή»)
-LAB_ROOM, LAB_NAME = "C2627-Εργ", "PC05"   # ο Director τα αλλάζει στην έγκριση
+LAB_ROOM, LAB_NAME = "C2627-Εργ", "PC05"   # ο Manager τα αλλάζει μετά την έγκριση
 PORTS = (51855, 51856, 51859, 51857, 51867)
 PROXY_PORT = 51860
 
@@ -64,7 +66,8 @@ class Client:
         args = self.device.args(self.test.m.cert)
         if self.port is not None:
             args[args.index("--port") + 1] = str(self.port)
-        return [*args, "--status-dump", str(self.dump_file)]
+        return [*args, "--status-dump", str(self.dump_file),
+                "--test-code-file", str(self.device.dir / "typed-code.txt")]
 
     def start(self, *extra: str) -> Process:
         self.stop()
@@ -164,9 +167,6 @@ class LiveTest:
             binding.write_text(json.dumps(data), encoding="utf-8")
         return device
 
-    def short(self, line: str | None) -> str | None:
-        return line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else None
-
     def registry_entry(self, client_id: str) -> dict | None:
         data = json.loads(self.m.registry.read_text(encoding="utf-8"))
         return next((e for e in data["registry"]["clients"] if e["client_id"] == client_id),
@@ -180,15 +180,14 @@ class LiveTest:
 
     def s02(self):
         mark = self.m.director.mark()
-        code = self.board.device.enroll(self.m.cert)
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {NAME}", since=mark,
-                                        timeout=15)
-        approved = bool(code) and self.m.command(f"approve {self.short(line)} {code}",
-                                                 "Εγκρίθηκε:")
+        rc, _process = install(Process, self.board.device.args(self.m.cert),
+                               self.board.device.dir, room=ROOM, name=NAME)
+        approved = rc == 0 and wait_approved(self.m.director, ROOM, NAME, since=mark)
         self.board.start()
         data = self.board.wait_dump(lambda d: d["state"] == st.CONNECTED)
         self.origin = self.board.client_id()
-        return approved and data is not None, "Board1 εγκρίθηκε με κωδικό και συνδέθηκε"
+        return bool(approved) and data is not None, \
+            "Board1 εγκρίθηκε με τον κωδικό εγκατάστασης και συνδέθηκε"
 
     def s03(self):
         self.proxy = FreezableProxy(PROXY_PORT, PORTS[0], listen="127.0.0.1", source=SECOND_IP)
@@ -231,30 +230,22 @@ class LiveTest:
                     f"ο Board1 κράτησε την ταυτότητά του {board_same}")
 
     def s07(self):
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {TWIN_NAME}",
-                                        "νέα ταυτότητα του", since=self.mark_new, timeout=30)
-        self.twin_short = self.short(line)
-        listed = self.m.command("pending", "(χωρίς κωδικό)")
-        return line is not None and listed, "το αίτημα φέρει τη σύσταση: «χωρίς κωδικό»"
+        line = self.m.director.wait_for(APPROVED, "(νέα ταυτότητα)", f"{ROOM} · {TWIN_NAME} (",
+                                        since=self.mark_new, timeout=30)
+        listed = self.m.command("approvals", f"| {TWIN_NAME} | νέα ταυτότητα του")
+        return line is not None and listed, \
+            "αυτόματη έγκριση με σύσταση, καταγραφή «νέα ταυτότητα του …» για τον διαχειριστή"
 
     def s08(self):
-        data = self.twin.wait_dump(lambda d: d["state"] == st.PENDING
-                                   and d["window"]["info"] ==
-                                   "Νέα ταυτότητα από τον Manager: αναμονή έγκρισης")
-        ok = data is not None and data["window"]["code"] is None
-        return ok, "Client: μπλε μπάρα «Νέα ταυτότητα από τον Manager», χωρίς κωδικό"
-
-    def s09(self):
         mark = self.m.director.mark()
-        approved = self.m.command(f"approve {self.twin_short}", "Εγκρίθηκε χωρίς κωδικό")
         data = self.twin.wait_dump(lambda d: d["state"] == st.CONNECTED
                                    and d["window"]["title"] == room_title(ROOM, TWIN_NAME),
                                    timeout=60)
-        joined = self.m.director.wait_for(self.twin_id, JOINED, since=mark, timeout=30)
-        return approved and data is not None and joined is not None, \
-            f"έγκριση χωρίς κωδικό, ο Client συνδέθηκε ως {room_title(ROOM, TWIN_NAME)}"
+        joined = self.m.director.wait_for(self.twin_id, JOINED, timeout=30)
+        ok = data is not None and joined is not None and data["window"]["enroll"] is None
+        return ok, f"ο Client συνδέθηκε ως {room_title(ROOM, TWIN_NAME)} χωρίς κωδικό ({mark})"
 
-    def s10(self):
+    def s09(self):
         time.sleep(12)    # δύο κύκλοι επανασύνδεσης: καμία νέα «κλοπή» σύνδεσης
         mark = self.m.director.mark()
         self.m.director.send("status")
@@ -267,7 +258,7 @@ class LiveTest:
         return ok, (f"χωρίς διπλή ταυτότητα {not duplicate}, και οι δύο Online {both}, "
                     f"μητρώο: origin = Board1 {entry.get('origin') == self.origin}")
 
-    def s11(self):
+    def s10(self):
         self.lab = Client(self, self.copy("Lab", other_machine=True))
         mark = self.m.director.mark()
         process = self.lab.start()
@@ -278,63 +269,61 @@ class LiveTest:
         window = (data or {}).get("window") or {}
         naming = window.get("naming") or {}
         time.sleep(2)
-        no_request = not self.m.director.seen("Νέο αίτημα", since=mark)
+        nothing = not self.m.director.seen(APPROVED, since=mark)
         ok = (detected and data is not None and window.get("visible")
               and window.get("tab") == "Πληροφορίες"
               and (naming.get("room"), naming.get("name")) == (ROOM, hostname)
               and "Αποστέλλεται αυτόματα σε" in naming.get("countdown", "")
-              and window.get("code") is None and no_request)
+              and window.get("enroll") is None and nothing)
         return ok, (f"ανίχνευση {detected}, παράθυρο ανοιχτό στις Πληροφορίες "
                     f"{window.get('visible')}, πεδία {naming.get('room')} · {naming.get('name')}, "
-                    f"«{naming.get('countdown')}», κανένα αίτημα ακόμη {no_request}")
+                    f"«{naming.get('countdown')}», καμία έγκριση ακόμη {nothing}")
 
-    def s12(self):
+    def s11(self):
         mark = self.m.director.mark()
         sent = self.lab.request_change(ROOM, CLONE_NAME)
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {CLONE_NAME}", "κλώνος του",
+        line = self.m.director.wait_for(APPROVED, "(κλώνος)", f"{ROOM} · {CLONE_NAME} (",
                                         since=mark, timeout=30)
-        self.lab_short = self.short(line)
+        data = self.lab.wait_dump(lambda d: d["state"] == st.CONNECTED
+                                  and d["window"]["title"] == room_title(ROOM, CLONE_NAME),
+                                  timeout=60)
         self.lab_id = self.lab.client_id()
-        expected = f"ως {room_title(ROOM, CLONE_NAME)}: αναμονή έγκρισης από τον Manager"
-        data = self.lab.wait_dump(lambda d: d["state"] == st.PENDING
-                                  and expected in (d["window"]["info"] or ""))
+        entry = self.registry_entry(self.lab_id or "") or {}
         ok = (sent and line is not None and data is not None
-              and data["window"]["code"] is None and data["window"]["naming"] is None
-              and self.lab_id not in (None, self.origin))
-        return ok, (f"«Αποστολή» {sent}, αίτημα με σύσταση {ROOM} · {CLONE_NAME} στον Manager "
-                    f"{line is not None}, Client: «{data and data['window']['info']}»")
+              and self.lab_id not in (None, self.origin) and entry.get("origin") == self.origin)
+        return ok, (f"«Αποστολή» {sent}, αυτόματη έγκριση κλώνου {line is not None}, "
+                    f"συνδέθηκε, origin στο μητρώο {entry.get('origin') == self.origin}")
+
+    def s12(self):
+        room = self.m.command(f"set-room {self.lab_id} {LAB_ROOM}", LAB_ROOM)
+        name = self.m.command(f"set-name {self.lab_id} {LAB_NAME}", LAB_NAME)
+        data = self.lab.wait_dump(lambda d: d["window"]["title"] == room_title(LAB_ROOM, LAB_NAME),
+                                  timeout=30)
+        return room and name and data is not None, \
+            f"ο Manager έδωσε {LAB_ROOM} · {LAB_NAME}, ο Client το δείχνει"
 
     def s13(self):
         mark = self.m.director.mark()
-        approved = self.m.command(f"approve {self.lab_short} {LAB_ROOM} {LAB_NAME}",
-                                  "Εγκρίθηκε χωρίς κωδικό")
-        data = self.lab.wait_dump(lambda d: d["state"] == st.CONNECTED
-                                  and d["window"]["title"] == room_title(LAB_ROOM, LAB_NAME),
-                                  timeout=60)
-        joined = self.m.director.wait_for(self.lab_id, JOINED, since=mark, timeout=30)
-        entry = self.registry_entry(self.lab_id) or {}
-        ok = (approved and data is not None and joined is not None
-              and entry.get("origin") == self.origin)
-        return ok, (f"όνομα από τον Manager ({LAB_ROOM} · {LAB_NAME}), συνδέθηκε, "
-                    f"origin στο μητρώο {entry.get('origin') == self.origin}")
-
-    def s14(self):
-        mark = self.m.director.mark()
-        self.m.director.send(f"revoke {self.origin} with-clones")
+        self.m.director.send(f"revoke {self.origin}")
         revoked = self.m.director.wait_for(f"Ανακλήθηκε ο Client {self.origin}", since=mark,
                                            timeout=10) is not None
-        time.sleep(1)
-        clones = sum(self.m.director.seen("Ανακλήθηκε και ο κλώνος", cid, since=mark)
+        board = self.board.wait_dump(lambda d: d["state"] == st.REVOKED, timeout=40)
+        time.sleep(2)
+        others = all(self.registry_entry(cid) is not None and
+                     (self.registry_entry(cid) or {}).get("status") == "approved"
                      for cid in (self.twin_id, self.lab_id))
-        return revoked and clones == 2, f"ανάκληση Board1 και των {clones} που σύστησε"
+        return revoked and board is not None and others, \
+            f"ανάκληση μόνο του Board1, η νέα ταυτότητα και ο κλώνος μένουν {others}"
+
+    def s14(self):
+        states = [client.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=30)
+                  for client in (self.twin, self.lab)]
+        enroll = (self.board.dump()["window"]["enroll"] or {})
+        ok = all(state is not None for state in states) and \
+            enroll.get("title") == st.REENROLL_TITLE
+        return ok, (f"οι άλλοι δύο συνδεδεμένοι, ο Board1 δείχνει «{enroll.get('title')}»")
 
     def s15(self):
-        states = [client.wait_dump(lambda d: d["state"] == st.REVOKED, timeout=40)
-                  for client in (self.board, self.twin, self.lab)]
-        ok = all(state is not None for state in states)
-        return ok, "Board1, νέα ταυτότητα και κλώνος: «ανακλήθηκε» στο παράθυρο"
-
-    def s16(self):
         for client in (self.twin, self.lab):
             client.stop()
         self.late = Client(self, self.copy("Late", other_machine=True))
@@ -342,34 +331,46 @@ class LiveTest:
         process = self.late.start("--clone-name-seconds", "4")
         naming = self.late.wait_dump(lambda d: d["state"] == st.NAMING, timeout=20)
         auto = process.wait_for("αυτόματα (λήξη αναμονής)", timeout=30)
-        code_line = process.wait_for("Κωδικός:", timeout=30)
-        refused = self.m.director.wait_for("η σύσταση δεν", since=mark, timeout=10)
-        data = self.late.wait_dump(lambda d: d["state"] == st.PENDING and d["window"]["code"])
-        ok = (naming is not None and auto is not None and code_line is not None
-              and refused is not None and data is not None)
+        refused = self.m.director.wait_for("Η σύσταση δεν έγινε δεκτή", since=mark, timeout=10)
+        # Ο φάκελος είναι αντίγραφο εγκεκριμένου: ο Client το δείχνει ως ανακλημένο
+        # («Επανεγγραφή») ή ως χωρίς εγγραφή («Εγγραφή»)· και στα δύο ζητά τον κωδικό.
+        data = self.late.wait_dump(lambda d: d["state"] in (st.UNAPPROVED, st.REVOKED)
+                                   and (d["window"]["enroll"] or {}).get("title")
+                                   in (st.ENROLL_TITLE, st.REENROLL_TITLE))
+        ok = (naming is not None and auto is not None and refused is not None
+              and data is not None)
         return ok, (f"αναμονή ονόματος {naming is not None}, αυτόματη αποστολή στη λήξη "
-                    f"{auto is not None}, χωρίς σύσταση, με κωδικό "
-                    f"{data and data['window']['code']}")
+                    f"{auto is not None}, σύσταση απορρίφθηκε {refused is not None}, κάρτα "
+                    f"«{data and data['window']['enroll']['title']}»")
+
+    def s16(self):
+        mark = self.m.director.mark()
+        (self.late.device.dir / "typed-code.txt").write_text(TEST_CODE, encoding="utf-8")
+        data = self.late.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=60)
+        line = self.m.director.wait_for(APPROVED, "(κωδικός εγκατάστασης)", since=mark,
+                                        timeout=10)
+        ok = data is not None and line is not None
+        return ok, f"με τον κωδικό: αυτόματη έγκριση και σύνδεση ως «{data and data['window']['title']}»"
 
     def run(self) -> int:
         steps = [
             ("Manager με δοκιμαστικό τόνο", self.s01),
-            ("Board1: έγκριση με κωδικό και σύνδεση", self.s02),
+            ("Board1: εγγραφή με τον κωδικό εγκατάστασης και σύνδεση", self.s02),
             (f"Αντίγραφο χωρίς ανίχνευση από {SECOND_IP}: προειδοποίηση διπλής ταυτότητας",
              self.s03),
             ("Manager: status δείχνει τη διπλή ταυτότητα", self.s04),
             (f"«Νέα ταυτότητα στο {SECOND_IP}» μόνο σε εκείνη τη σύνδεση", self.s05),
             ("Ο υπολογιστής της IP πήρε νέα ταυτότητα, ο Board1 όχι", self.s06),
-            ("Manager: νέο αίτημα με σύσταση, «χωρίς κωδικό»", self.s07),
-            ("Client: μπάρα «Νέα ταυτότητα από τον Manager», χωρίς κωδικό", self.s08),
-            ("Έγκριση χωρίς κωδικό: σύνδεση με το νέο όνομα", self.s09),
-            ("Τέλος διπλής ταυτότητας, origin στο μητρώο", self.s10),
-            ("Κλώνος από άλλον υπολογιστή: παράθυρο για όνομα, κανένα αίτημα ακόμη", self.s11),
-            ("«Αποστολή»: αίτημα με σύσταση, χωρίς κωδικό", self.s12),
-            ("Έγκριση κλώνου με όνομα από τον Manager", self.s13),
-            ("Ανάκληση Board1 μαζί με όσους σύστησε", self.s14),
-            ("Οι τρεις υπολογιστές βλέπουν την ανάκληση", self.s15),
-            ("Κλώνος ανακληθείσας ταυτότητας: αυτόματη αποστολή, χρειάζεται κωδικό", self.s16),
+            ("Manager: αυτόματη έγκριση με σύσταση και καταγραφή", self.s07),
+            ("Client: σύνδεση με το νέο όνομα χωρίς κωδικό", self.s08),
+            ("Τέλος διπλής ταυτότητας, origin στο μητρώο", self.s09),
+            ("Κλώνος από άλλον υπολογιστή: παράθυρο για όνομα, καμία έγκριση ακόμη", self.s10),
+            ("«Αποστολή»: αυτόματη έγκριση κλώνου με σύσταση", self.s11),
+            ("Ο Manager αλλάζει αίθουσα/όνομα του κλώνου", self.s12),
+            ("Ανάκληση μόνο του Board1", self.s13),
+            ("Νέα ταυτότητα και κλώνος συνεχίζουν, Board1 με «Επανεγγραφή»", self.s14),
+            ("Κλώνος ανακληθείσας ταυτότητας: η σύσταση απορρίπτεται, κάρτα κωδικού", self.s15),
+            ("Με τον κωδικό εγκατάστασης: αυτόματη έγκριση και σύνδεση", self.s16),
         ]
         try:
             for title, function in steps:

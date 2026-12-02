@@ -1,0 +1,187 @@
+<!doctype html><html lang="el"><head><meta charset="utf-8"><title>Αιτήσεις (mockup)</title>
+<style>
+:root {
+  --primary:#1d5a99; --primary-light:#dde7f4; --primary-dark:#164a80;
+  --window-bg:#f3f5f9; --sidebar-bg:#e6ebf3; --card-bg:#ffffff; --card-border:#dde3ec;
+  --text:#1f2937; --text-muted:#5b6575; --control-border:#8a96a6;
+  --online:#2e9e4f; --connected:#2e8b57; --live:#c62828; --live-light:#f6d5d5; --app-icon:#0e7490;
+  --font: "Inter", "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin:0; }
+body { background: var(--window-bg); color: var(--text); font: 400 16px/1.35 var(--font); }
+.app { display:grid; grid-template-columns: 246px 1fr; width: var(--w,1366px); height: 900px; position: relative; overflow: hidden; }
+.sidebar { background: var(--sidebar-bg); padding: 16px 12px; display:flex; flex-direction:column; gap:4px; }
+.brand { display:flex; align-items:center; gap:10px; padding: 2px 4px 14px; font-size: 18px; font-weight: 500; }
+.brand-icon { width:28px; height:28px; border-radius:7px; background:var(--app-icon); display:grid; place-items:center; }
+.nav { display:flex; align-items:center; gap:8px; padding: 7px 12px; border-radius:6px; border:1px solid transparent; color: var(--text-muted); font-size:17px; }
+.nav svg { width:18px; height:18px; }
+.nav.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.main { padding: 14px 22px 20px 22px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+.head { display:flex; justify-content:space-between; align-items:center; }
+.head h1 { margin:0; font-size:22px; font-weight:500; }
+.status { color:var(--connected); font-size:16px; }
+.status::before { content:"● "; }
+.tabs { display:flex; gap:8px; }
+.tab { padding: 7px 20px; border-radius:6px; border:1px solid var(--card-border); background:var(--card-bg); color:var(--text-muted); font-size:16px; }
+.tab.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.card { background:var(--card-bg); border:1px solid var(--card-border); border-radius:8px; padding: 14px 18px 18px; }
+.card h2 { margin:0 0 12px; font-size:18px; font-weight:600; display:flex; align-items:center; gap:10px; }
+.card h2 .right { margin-left:auto; font-size:14.5px; font-weight:400; color:var(--text-muted); }
+.kv { display:grid; grid-template-columns: max-content minmax(0,1fr); gap: 11px 22px; margin:0; align-items: baseline; }
+.kv dt { color:var(--text-muted); }
+.kv dd { margin:0; min-width:0; }
+.mono { font-family: var(--mono); font-size: 15px; letter-spacing: .01em; line-height:1.5; }
+.ok { color: var(--connected); }
+.err { color: var(--live); }
+.muted { color: var(--text-muted); }
+.small { font-size: 14.5px; }
+.ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.pill { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 14px; border-radius:999px; border:1px solid var(--control-border); background:#fff; font: inherit; font-size:14.5px; color: var(--text); white-space:nowrap; }
+.pill svg { width:18px; height:18px; }
+.act svg { width:18px; height:18px; }
+.act { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 18px; border-radius:6px; border:1px solid var(--control-border); background:#fff; font: inherit; color: var(--text); white-space:nowrap; }
+.act.primary { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:500; }
+.act.remove { color: var(--live); }
+.act.danger { background: var(--live); border-color: var(--live); color:#fff; font-weight:500; }
+.act[disabled] { background:#fff; border-color:var(--card-border); color:#a3acb9; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.mono.fp { font-size:14px; letter-spacing:0; }
+.fp-row { display:flex; gap:16px; align-items:center; }
+.cards { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+.view { display:none; }
+.view.on { display:flex; flex-direction:column; gap:14px; }
+.view.dialog { display:none; }
+/* Διάλογοι */
+.dim { position:absolute; inset:0; background: rgba(31,41,55,.32); display:none; }
+.dim.on { display:block; }
+.dlg { position:absolute; left:50%; top:50%; transform: translate(-50%,-50%); width: 600px; background: var(--window-bg); border-radius: 8px; border:1px solid var(--card-border); box-shadow: 0 8px 28px rgba(31,41,55,.25); overflow:hidden; display:none; }
+.dlg.on { display:block; }
+.dlg-title { padding: 12px 18px; background:#fff; border-bottom:1px solid var(--card-border); font-weight:600; font-size:16px; display:flex; align-items:center; gap:10px; }
+.dlg-title .x { margin-left:auto; color: var(--text-muted); font-weight:400; }
+.dlg-body { padding: 18px; display:flex; flex-direction:column; gap:14px; }
+.dlg-foot { padding: 0 18px 18px; display:flex; justify-content:flex-end; gap:10px; }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field label { color: var(--text-muted); font-size:14.5px; }
+.input { height:38px; border:1px solid var(--control-border); border-radius:6px; background:#fff; padding: 0 12px; display:flex; align-items:center; gap:8px; min-width:0; }
+.input.focus { border: 2px solid var(--primary); padding: 0 11px; }
+.input .dots { letter-spacing: .25em; font-size: 15px; }
+.input .eye { margin-left:auto; color: var(--text-muted); display:flex; }
+.input .eye svg { width:18px; height:18px; }
+.check { display:flex; gap:10px; align-items:flex-start; }
+.box { width:18px; height:18px; border-radius:3px; border:1.5px solid var(--control-border); background:#fff; flex:none; margin-top:1px; display:grid; place-items:center; }
+.box.on { background: var(--primary); border-color: var(--primary); }
+.box svg { width:13px; height:13px; }
+.warnline { color: var(--live); font-size:14.5px; }
+.sep { height:1px; background: var(--card-border); margin: 2px 0; }
+.steps { display:flex; flex-direction:column; gap:10px; }
+.step { display:flex; gap:10px; align-items:center; }
+.step .ic { width:20px; display:grid; place-items:center; }
+
+.status.off { color: var(--text-muted); }
+.status.off::before { content:"○ "; }
+.status.bad { color: var(--live); font-weight:600; }
+.status.bad::before { content:"● "; }
+.bar { display:flex; align-items:center; gap:14px; border-radius:8px; padding:11px 14px 11px 16px; border:1px solid; }
+.bar.info { background: var(--primary-light); border-color: var(--primary); color: var(--primary-dark); }
+.bar.alarm { background: var(--live-light); border-color: var(--live); color: #8e1c1c; }
+.bar .txt { flex:1; min-width:0; }
+.bar .act { height:34px; }
+.role-big { font-weight:600; }
+.lock { display:inline-flex; align-items:center; gap:6px; color: var(--text-muted); font-size:14.5px; }
+.lock svg { width:15px; height:15px; }
+.grid2 { display:grid; grid-template-columns: 380px 1fr; gap:14px; align-items:start; }
+.reg-head { display:flex; align-items:baseline; gap:10px; margin: 0 0 10px; }
+.reg-head h2 { margin:0; font-size:18px; font-weight:600; }
+.room-cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap:12px; }
+.room-row, .pc { display:flex; align-items:center; gap:8px; }
+.room-row { font-weight:600; margin-bottom:8px; }
+.room-row .count { margin-left:auto; font-weight:400; color:var(--text-muted); font-size:14.5px; white-space:nowrap; flex:none; padding-left:12px; }
+.room-row > span:nth-child(2) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pc { padding:5px 0; }
+.pc .state { margin-left:auto; color: var(--text-muted); font-size:14.5px; }
+.pc .menu { color:#c3cad4; width:24px; text-align:center; }
+.dot { width:9px; height:9px; border-radius:50%; background:#c3cad4; flex:none; }
+.dot.on { background: var(--online); }
+.empty { color: var(--text-muted); padding: 22px 0 8px; text-align:center; }
+.card.empty { padding: 22px 18px; }
+.list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:7px; }
+.list li { display:flex; gap:10px; align-items:baseline; }
+.list .tag { width:118px; flex:none; color: var(--text-muted); font-size:14.5px; }
+</style>
+
+<style>
+.bar .ic { width:20px; height:20px; flex:none; }
+.ann { display:flex; flex-direction:column; align-items:center; padding:14px 22px 24px; }
+.ann-top { width:100%; display:flex; align-items:center; gap:14px; }
+.ann-top h2 { margin:0; font-size:18px; font-weight:600; }
+.ann-top .prev { margin-left:auto; color:var(--text-muted); font-size:15px; }
+.mic-ring { width:188px; height:188px; border-radius:50%; background:var(--primary-light); display:grid; place-items:center; margin:18px 0 10px; }
+.mic { width:148px; height:148px; border-radius:50%; background:var(--primary); display:grid; place-items:center; }
+.mic svg { width:46px; height:46px; }
+.hint { color:var(--text-muted); margin-bottom:12px; }
+.rooms h2 { margin:0 0 10px; font-size:18px; font-weight:600; }
+.rooms h2 .on { color:var(--online); font-weight:500; }
+.rgrid { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px 26px; }
+.r { display:flex; align-items:center; gap:10px; }
+.r .cb { width:18px; height:18px; border-radius:3px; background:var(--primary); display:grid; place-items:center; flex:none; }
+.r .cb svg { width:13px; height:13px; }
+.r .dot { margin-left:auto; }
+.req { padding:12px 16px 14px; }
+.req b { font-weight:600; }
+.req .meta { color:var(--text-muted); font-size:14.5px; margin:4px 0 10px; }
+.req .row { flex-wrap:nowrap; }
+.code { flex:1; height:36px; border:1px solid var(--control-border); border-radius:6px; display:grid; place-items:center; color:#a3acb9; letter-spacing:.4em; }
+.ok-btn { background:var(--connected); border-color:var(--connected); color:#fff; height:36px; }
+.no-btn { color:var(--live); border-color:var(--control-border); height:36px; }
+.grid2 { grid-template-columns: 380px 1fr; }
+.room-cards { grid-template-columns: repeat(2, 1fr); }
+.pc .menu, .room-row .menu { color:var(--text-muted); width:18px; text-align:center; flex:none; font-weight:700; }
+.room-row .count { margin-left:auto; }
+.pc .state.dup { color:var(--live); display:inline-flex; align-items:center; gap:5px; font-weight:500; }
+.pc .state.dup svg { width:16px; height:16px; }
+.pc.dup-row { position:relative; }
+.tip { position:absolute; right:0; top:30px; z-index:3; background:#fff; border:1px solid var(--card-border); border-radius:6px; box-shadow:0 4px 14px rgba(31,41,55,.18); padding:8px 11px; font-size:14px; white-space:nowrap; color:var(--text); }
+.bar .sub { font-size:14.5px; margin-top:2px; }
+.bar .sub .mono { font-size:14px; white-space:nowrap; }
+.mute { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 22px; border-radius:999px; border:1px solid var(--control-border); background:#fff; }
+.mute svg { width:18px; height:18px; }
+.note { position:absolute; left:262px; bottom:10px; font-size:13px; color:var(--text-muted); }
+</style>
+<style>
+.reqs { display:flex; flex-direction:column; gap:10px; }
+.chg-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.tag { font-size:13px; font-weight:600; color:var(--primary); background:var(--primary-light); border:1px solid var(--primary); border-radius:999px; padding:1px 9px; }
+.arrow { color:var(--text-muted); }
+.chg-new { display:flex; gap:8px; margin-top:4px; }
+.chg-row { justify-content:flex-end; }
+.chg-row .act { min-width:120px; justify-content:center; }
+.tag.ok { background:#e7f4ec; color:#1e7b45; border-color:#1e7b45; }
+.req.auto .chg-title b { margin-left:2px; }
+.req.auto .why { color:var(--text-muted); font-size:14px; margin-top:6px; }
+.req.auto .why b { color:var(--text); font-weight:500; }
+.req.auto .chg-row { justify-content:space-between; align-items:center; margin-top:8px; }
+.req.auto .chg-row .act { min-width:0; } .small-btn { padding:5px 16px; }
+.nm { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.clone { color:var(--text-muted); font-size:13px; white-space:nowrap; }
+.check { display:flex; gap:10px; align-items:flex-start; }
+.check .box { width:18px; height:18px; border:1.5px solid var(--control-border); border-radius:4px; flex:none; margin-top:2px; display:grid; place-items:center; font-size:13px; }
+.check .box.on { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:700; }
+.dlg-body { display:flex; flex-direction:column; gap:12px; }
+</style></head><body><div class="app"><nav class="sidebar">
+    <div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span>School Intercom</div>
+    <span class="nav" id="nav-main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Κεντρική</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Αίθουσες</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/></svg>Ανακοινώσεις</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Σενάρια</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Καταγραφές</span>
+    <span class="nav" id="nav-sec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>Ασφάλεια</span>
+    <span class="nav" id="nav-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ρυθμίσεις</span>
+  </nav><main class="main"><section class="view" id="main" data-nav="sec"><div class="head"><h1>Ασφάλεια</h1><span class="status">Συνδεδεμένος (Κύριος)</span></div><div class="tabs"><span class="tab on">Υπολογιστές</span><span class="tab">Πιστοποιητικά</span></div><div class="grid2"><div><div class="reg-head"><h2>Αιτήσεις</h2><span class="muted small" style="margin-left:auto">4 αιτήσεις</span></div><div class="reqs"><div class="card req chg"><div class="chg-title"><span class="tag">Αλλαγή</span><span class="muted">C2627-Γ1 · Board1</span></div><div class="chg-new"><span class="arrow">→</span><b>C2627-Γ2 · Board1</b></div><div class="meta">ID 8c572527 · πριν 12 λεπτά · λήγει αύριο 23:29 · εκτός σύνδεσης</div><div class="row chg-row"><button class="act ok-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Έγκριση</button><button class="act no-btn">Απόρριψη</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>Εργαστήριο · PC06</b></div><div class="why">Κλώνος του Εργαστήριο · Πρότυπο · όνομα Windows <b>DESKTOP-Q81LM</b></div><div class="row chg-row"><span class="meta" style="margin:0">μόλις τώρα · 192.168.1.47</span><button class="act small-btn">Εντάξει</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>C2627-Γ1 · Board2</b></div><div class="why">Νέα ταυτότητα του C2627-Γ1 · Board1 · όνομα Windows <b>BOARD-G1</b></div><div class="row chg-row"><span class="meta" style="margin:0">πριν 4 λεπτά · 192.168.1.21</span><button class="act small-btn">Εντάξει</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>C2627-Δ1 · PC</b></div><div class="why">Με κωδικό εγκατάστασης · όνομα Windows <b>DESKTOP-4H2KX</b></div><div class="row chg-row"><span class="meta" style="margin:0">πριν 20 λεπτά · 192.168.1.63</span><button class="act small-btn">Εντάξει</button></div></div></div></div><div><div class="reg-head"><h2>Εγγεγραμμένοι υπολογιστές</h2><span class="muted small" style="margin-left:auto">70 υπολογιστές · 69 online</span></div><div class="room-cards"><div class="card"><div class="room-row"><span class="dot on"></span><span>Εργαστήριο</span><span class="count">3 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Πρότυπο</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span class="nm">PC05<span class="clone">κλώνος · DESKTOP-7F3K2</span></span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span class="nm">PC06<span class="clone">κλώνος · DESKTOP-Q81LM</span></span><span class="state">Online</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Α1</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 9 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Α2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 1 ώρα</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Γ1</span><span class="count">3 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>PC</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>Projector-PC</span><span class="state">πριν 39 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Γ2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 9 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Δ1</span><span class="count">1 υπολογιστής</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Δ2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>Board1</span><span class="state">πριν 1 ώρα</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>PC</span><span class="state">Online</span><span class="menu">⋮</span></div></div></div></div></div></section><section class="view" id="revoke" data-nav="sec"><div class="head"><h1>Ασφάλεια</h1><span class="status">Συνδεδεμένος (Κύριος)</span></div><div class="tabs"><span class="tab on">Υπολογιστές</span><span class="tab">Πιστοποιητικά</span></div><div class="grid2"><div><div class="reg-head"><h2>Αιτήσεις</h2><span class="muted small" style="margin-left:auto">4 αιτήσεις</span></div><div class="reqs"><div class="card req chg"><div class="chg-title"><span class="tag">Αλλαγή</span><span class="muted">C2627-Γ1 · Board1</span></div><div class="chg-new"><span class="arrow">→</span><b>C2627-Γ2 · Board1</b></div><div class="meta">ID 8c572527 · πριν 12 λεπτά · λήγει αύριο 23:29 · εκτός σύνδεσης</div><div class="row chg-row"><button class="act ok-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Έγκριση</button><button class="act no-btn">Απόρριψη</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>Εργαστήριο · PC06</b></div><div class="why">Κλώνος του Εργαστήριο · Πρότυπο · όνομα Windows <b>DESKTOP-Q81LM</b></div><div class="row chg-row"><span class="meta" style="margin:0">μόλις τώρα · 192.168.1.47</span><button class="act small-btn">Εντάξει</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>C2627-Γ1 · Board2</b></div><div class="why">Νέα ταυτότητα του C2627-Γ1 · Board1 · όνομα Windows <b>BOARD-G1</b></div><div class="row chg-row"><span class="meta" style="margin:0">πριν 4 λεπτά · 192.168.1.21</span><button class="act small-btn">Εντάξει</button></div></div><div class="card req auto"><div class="chg-title"><span class="tag ok">Εγκρίθηκε αυτόματα</span><b>C2627-Δ1 · PC</b></div><div class="why">Με κωδικό εγκατάστασης · όνομα Windows <b>DESKTOP-4H2KX</b></div><div class="row chg-row"><span class="meta" style="margin:0">πριν 20 λεπτά · 192.168.1.63</span><button class="act small-btn">Εντάξει</button></div></div></div></div><div><div class="reg-head"><h2>Εγγεγραμμένοι υπολογιστές</h2><span class="muted small" style="margin-left:auto">70 υπολογιστές · 69 online</span></div><div class="room-cards"><div class="card"><div class="room-row"><span class="dot on"></span><span>Εργαστήριο</span><span class="count">3 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Πρότυπο</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span class="nm">PC05<span class="clone">κλώνος · DESKTOP-7F3K2</span></span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span class="nm">PC06<span class="clone">κλώνος · DESKTOP-Q81LM</span></span><span class="state">Online</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Α1</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 9 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Α2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 1 ώρα</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Γ1</span><span class="count">3 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>PC</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>Projector-PC</span><span class="state">πριν 39 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Γ2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>PC</span><span class="state">πριν 9 λεπτά</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Δ1</span><span class="count">1 υπολογιστής</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>Board1</span><span class="state">Online</span><span class="menu">⋮</span></div></div><div class="card"><div class="room-row"><span class="dot on"></span><span>C2627-Δ2</span><span class="count">2 υπολογιστές</span><span class="menu">⋮</span></div><div class="pc"><span class="dot"></span><span>Board1</span><span class="state">πριν 1 ώρα</span><span class="menu">⋮</span></div><div class="pc"><span class="dot on"></span><span>PC</span><span class="state">Online</span><span class="menu">⋮</span></div></div></div></div></div><div class="dim on"></div><div class="dlg on" style="width:680px"><div class="dlg-title">Ανάκληση Εργαστήριο · PC05<span class="x">✕</span></div>
+<div class="dlg-body"><div>Ο υπολογιστής <b>Εργαστήριο · PC05</b> (DESKTOP-7F3K2) θα αποσυνδεθεί και δεν θα δέχεται πλέον ανακοινώσεις. Ανακαλείται μόνο αυτός ο υπολογιστής.</div>
+<div>Για να ξαναμπεί, γράψτε τον κωδικό εγκατάστασης στο παράθυρο του Client εκείνου του υπολογιστή. Θα πάρει νέα ταυτότητα και θα εγκριθεί αυτόματα.</div>
+<div class="check"><span class="box on">✓</span><div>Νέος κωδικός εγκατάστασης<div class="muted small">Οι άλλοι εγγεγραμμένοι υπολογιστές δεν επηρεάζονται.</div></div></div></div>
+<div class="dlg-foot"><button class="act">Άκυρο</button><button class="act danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5h14M10 6.5V4.5h4v2M7 6.5v11.5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6.5M10.5 10v6.5M13.5 10v6.5"/></svg>Ανάκληση</button></div></div></section></main></div>
+<script>const v = location.hash.slice(1) || 'main'; document.getElementById(v).classList.add('on');
+document.getElementById('nav-' + (document.getElementById(v).dataset.nav || 'sec')).classList.add('on');</script></body></html>

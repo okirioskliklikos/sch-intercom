@@ -1,8 +1,10 @@
-"""5C1: πραγματική δοκιμή tray/παραθύρου του Client, 15 βήματα PASS/FAIL, μόνο loopback.
+"""5C1: πραγματική δοκιμή tray/παραθύρου του Client, 16 βήματα PASS/FAIL, μόνο loopback.
 
 Ένας προσωρινός Manager και ένας Client με tray. Ο Client γράφει με το κρυφό
 ``--status-dump`` τι δείχνουν πραγματικά το εικονίδιο tray (κουκκίδα, tooltip, μενού) και
-το παράθυρο (κάρτα κωδικού, Ιστορικό, Πληροφορίες)· η δοκιμή το διαβάζει.
+το παράθυρο (κάρτα κωδικού, Ιστορικό, Πληροφορίες)· η δοκιμή το διαβάζει. Ο κωδικός
+εγκατάστασης «πληκτρολογείται» στην κάρτα «Εγγραφή»/«Επανεγγραφή» με το κρυφό
+``--test-code-file`` (Δ, 2/12/2026).
 
 Το Qt τρέχει offscreen (και στα Windows), ώστε να μην ανοίγουν παράθυρα στη μέση της
 δοκιμής· με ``--visible`` εμφανίζονται κανονικά (Windows: πραγματικό εικονίδιο tray).
@@ -31,9 +33,11 @@ from shared.ui.offscreen import windows_fonts_dir  # noqa: E402
 from shared.version import APP_VERSION  # noqa: E402
 from shared.room_names import room_title, short_room  # noqa: E402
 from tools.manager_role_live_test import ROOM, TestDevice, TestMachine  # noqa: E402
+from tools.install_code_support import (APPROVED, TEST_CODE, manager_args,  # noqa: E402
+                                        with_own_ca)
 from tools.mtls_live_test import JOINED, Process, child_env  # noqa: E402
 
-TOTAL = 15
+TOTAL = 16
 NAME = "Board1"
 TITLE = room_title(ROOM, NAME)     # «Γ1 · Board1» στη σχολική χρονιά 2026-27
 
@@ -48,7 +52,7 @@ class ToneMachine(TestMachine):
             "--enrollment-port", str(self.enrollment),
             "--director-id-file", str(self.dir / "director.id"),
             "--watch-port", str(self.watch), "--extra-beacon-port", str(self.extra),
-            "--start-check-seconds", "3", "--test-tone", "440"],
+            "--start-check-seconds", "3", "--test-tone", "440", *manager_args()],
             label=f"Manager {self.dir.name}")
         if self.director.wait_for("[Manager] Εξυπηρέτηση:", timeout=30) is None:
             raise RuntimeError(f"Δεν εκκίνησε ο {self.dir.name}")
@@ -63,7 +67,6 @@ class LiveTest:
         self.device = TestDevice(root, NAME).use(self.m)
         self.dump_file = root / "status-dump.json"
         self.client: Process | None = None
-        self.code: str | None = None
         self.results: list[tuple[str, bool, str]] = []
 
     # -------------------------------------------------------------- βοηθητικά
@@ -91,8 +94,13 @@ class LiveTest:
     def start_client(self, *, tray: bool = True, show_window: bool = False) -> Process:
         self.stop_client()
         self.dump_file.unlink(missing_ok=True)
-        args = ["-m", "client.main", *self.device.args(self.m.cert), "--room", ROOM,
-                "--status-dump", str(self.dump_file)]
+        # Όπως μετά την εγκατάσταση: το πιστοποιητικό του Manager στον φάκελο του Client,
+        # γραμμένο μόνο μετά από σωστό κωδικό.
+        args = ["-m", "client.main", *with_own_ca(self.device.args(self.m.cert),
+                                                  self.device.dir),
+                "--room", ROOM, "--computer-name", NAME,
+                "--status-dump", str(self.dump_file),
+                "--test-code-file", str(self.code_file)]
         if show_window:
             args.append("--show-window")
         self.client = Process(args, label=f"Client {NAME}", env=self.env(tray=tray))
@@ -128,8 +136,16 @@ class LiveTest:
         return None
 
     @property
-    def pending_file(self) -> Path:
-        return self.device.dir / st.PENDING_FILE
+    def code_file(self) -> Path:
+        return self.device.dir / "typed-code.txt"
+
+    @property
+    def manager_ca(self) -> Path:
+        return self.device.dir / "manager-ca.pem"
+
+    def type_code(self, code: str) -> None:
+        """Σαν να γράφτηκε ο κωδικός στα κουτιά της κάρτας και πατήθηκε το κουμπί."""
+        self.code_file.write_text(code, encoding="utf-8")
 
     # -------------------------------------------------------------- βήματα
     def s01(self):
@@ -138,48 +154,49 @@ class LiveTest:
         return ok, "Manager σε 127.0.0.1:51655 με δοκιμαστικό τόνο"
 
     def s02(self):
-        self.code = self.device.enroll(self.m.cert)
-        saved = json.loads(self.pending_file.read_text(encoding="utf-8")) \
-            if self.pending_file.is_file() else {}
-        ok = bool(self.code) and saved.get("code") == self.code and \
-            saved.get("client_id") == self.device.client_id
-        return ok, f"κωδικός {self.code}, {st.PENDING_FILE}: {bool(saved)}"
+        self.start_client()
+        data = self.wait_dump(lambda d: d["state"] == st.UNAPPROVED and d["window"]["visible"])
+        if data is None:
+            return False, "δεν εμφανίστηκε «Χωρίς εγγραφή» με ανοιχτό παράθυρο"
+        self.device.client_id = json.loads((self.device.dir / "client.json").read_text(
+            encoding="utf-8"))["client_id"]
+        enroll = data["window"]["enroll"] or {}
+        ok = (enroll.get("title") == st.ENROLL_TITLE and data["tone"] == "bad"
+              and not enroll.get("enabled") and not self.manager_ca.exists())
+        return ok, (f"παράθυρο ανοιχτό μόνο του, κάρτα «{enroll.get('title')}», "
+                    f"κουκκίδα {data['tone']}, χωρίς πιστοποιητικό Manager "
+                    f"{not self.manager_ca.exists()}")
 
     def s03(self):
-        self.start_client()
-        data = self.wait_dump(lambda d: d["state"] == st.PENDING and d["window"]["visible"])
-        if data is None:
-            return False, "δεν εμφανίστηκε αναμονή έγκρισης με ανοιχτό παράθυρο"
-        window = data["window"]
-        ok = (window["code"] == st.format_code(self.code) and data["tone"] == "wait"
-              and window["title"] == TITLE and window["status"] == "● Αναμονή έγκρισης"
-              and window["code_expires"].startswith("Λήγει"))
-        return ok, (f"παράθυρο ανοιχτό μόνο του, κωδικός «{window['code']}», "
-                    f"κουκκίδα {data['tone']}, {window['code_expires']}")
-
-    def s04(self):
         data = self.dump()
-        menu = data["menu"]
-        expected = f"{TITLE} — Αναμονή έγκρισης, κωδικός {st.format_code(self.code)}"
-        texts = [item["text"] for item in menu]
-        ok = (data["tooltip"] == expected and texts == [TITLE, "Αναμονή έγκρισης", "Ιστορικό…", "Πληροφορίες…"]
-              and [item["enabled"] for item in menu] == [False, False, True, True]
+        texts = [item["text"] for item in data["menu"]]
+        ok = (data["tooltip"].endswith(" — Χωρίς εγγραφή")
+              and texts[1:] == ["Χωρίς εγγραφή", "Ιστορικό…", "Πληροφορίες…"]
               and not any("Έξοδ" in text for text in texts))
         return ok, f"tooltip «{data['tooltip']}», μενού {texts}"
 
+    def s04(self):
+        mark = self.m.director.mark()
+        self.type_code("AAAA-BBBB-CCCC")
+        data = self.wait_dump(lambda d: (d["window"]["enroll"] or {}).get("status")
+                              == st.REENROLL_WRONG)
+        time.sleep(1)
+        nothing = (not self.manager_ca.exists()
+                   and not self.m.director.seen(APPROVED, since=mark))
+        ok = data is not None and data["state"] == st.UNAPPROVED and nothing
+        return ok, (f"«{st.REENROLL_WRONG}» στην κάρτα, κανένα πιστοποιητικό/έγκριση {nothing}")
+
     def s05(self):
-        director = self.m.director
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {NAME}", timeout=10)
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        mark = director.mark()
-        director.send(f"approve {short} {self.code}")
-        approved = director.wait_for("Εγκρίθηκε:", since=mark, timeout=10) is not None
+        mark = self.m.director.mark()
+        self.type_code(TEST_CODE)
         data = self.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=40)
+        approved = self.m.director.wait_for(APPROVED, f"{ROOM} · {NAME} (", since=mark,
+                                            timeout=5) is not None
         ok = (approved and data is not None and data["tone"] == "ok"
-              and data["window"]["code"] is None and not self.pending_file.exists())
-        return ok, (f"έγκριση {approved}, κατάσταση {data and data['state']}, "
-                    f"κουκκίδα {data and data['tone']}, αρχείο αιτήματος σβήστηκε "
-                    f"{not self.pending_file.exists()}")
+              and data["window"]["enroll"] is None and data["window"]["ok"] == st.ENROLLED
+              and self.manager_ca.exists())
+        return ok, (f"αυτόματη έγκριση {approved}, κατάσταση {data and data['state']}, "
+                    f"πράσινη μπάρα «{data and data['window']['ok']}»")
 
     def s06(self):
         data = self.dump()
@@ -289,11 +306,28 @@ class LiveTest:
 
     def s14(self):
         data = self.dump()
-        ok = data["tooltip"] == f"{TITLE} — Ανακλήθηκε" and \
-            data["menu"][1]["text"] == "Ανακλήθηκε"
-        return ok, f"tooltip «{data['tooltip']}»"
+        enroll = data["window"]["enroll"] or {}
+        ok = (data["tooltip"] == f"{TITLE} — Ανακλήθηκε"
+              and data["menu"][1]["text"] == "Ανακλήθηκε"
+              and enroll.get("title") == st.REENROLL_TITLE)
+        return ok, f"tooltip «{data['tooltip']}», κάρτα «{enroll.get('title')}»"
 
     def s15(self):
+        old_id = self.device.client_id
+        mark = self.m.director.mark()
+        self.type_code(TEST_CODE)
+        data = self.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=40)
+        new_id = json.loads((self.device.dir / "client.json").read_text(
+            encoding="utf-8"))["client_id"]
+        approved = self.m.director.wait_for(APPROVED, f"{ROOM} · {NAME} (", since=mark,
+                                            timeout=5) is not None
+        ok = (data is not None and approved and new_id != old_id
+              and data["window"]["ok"] == st.REENROLLED and data["window"]["title"] == TITLE)
+        self.device.client_id = new_id
+        return ok, (f"νέα ταυτότητα {new_id != old_id}, ίδια αίθουσα/όνομα "
+                    f"«{data and data['window']['title']}», μπάρα «{data and data['window']['ok']}»")
+
+    def s16(self):
         client = self.start_client(tray=False)
         attempt = client.wait_for("Σύνδεση στον Manager", timeout=20)
         time.sleep(1)
@@ -304,11 +338,11 @@ class LiveTest:
     def run(self) -> int:
         steps = [
             ("Manager με δοκιμαστικό τόνο", self.s01),
-            ("Αίτηση εγγραφής: κωδικός και αρχείο αιτήματος", self.s02),
-            ("Αναμονή έγκρισης: παράθυρο ανοίγει μόνο του με τον κωδικό, κίτρινη κουκκίδα",
-             self.s03),
-            ("Tooltip με κωδικό, μενού δύο γκρι γραμμές + Ιστορικό…/Πληροφορίες…, χωρίς Έξοδο", self.s04),
-            ("Έγκριση στον Manager: πράσινη κουκκίδα, κωδικός φεύγει", self.s05),
+            ("Χωρίς εγγραφή: το παράθυρο ανοίγει μόνο του με την κάρτα «Εγγραφή», κόκκινη "
+             "κουκκίδα", self.s02),
+            ("Tooltip/μενού «Χωρίς εγγραφή» + Ιστορικό…/Πληροφορίες…, χωρίς Έξοδο", self.s03),
+            ("Λάθος κωδικός: «Ο κωδικός δεν έγινε δεκτός», τίποτα δεν αλλάζει", self.s04),
+            ("Σωστός κωδικός: αυτόματη έγκριση, πράσινη κουκκίδα και μπάρα", self.s05),
             ("Tooltip/μενού «Συνδεδεμένος»", self.s06),
             ("Πληροφορίες: αίθουσα, PC, Manager, αποτύπωμα, έκδοση, ID", self.s07),
             ("Βάση σύγκρισης: ανακοίνωση με τον Client χωρίς tray", self.s08),
@@ -317,8 +351,10 @@ class LiveTest:
             ("Τέλος ανακοίνωσης: διάρκεια και γραμμή στο history.jsonl", self.s11),
             ("Επανεκκίνηση Client: tray, κρυφό παράθυρο, ιστορικό μένει", self.s12),
             ("Ανάκληση: κόκκινη κουκκίδα και κόκκινη μπάρα", self.s13),
-            ("Tooltip/μενού «Ανακλήθηκε»", self.s14),
-            ("Χωρίς tray: κονσόλα όπως πριν", self.s15),
+            ("Tooltip/μενού «Ανακλήθηκε» και κάρτα «Επανεγγραφή»", self.s14),
+            ("Επανεγγραφή με τον κωδικό: νέα ταυτότητα, ίδια αίθουσα/όνομα, πράσινη μπάρα",
+             self.s15),
+            ("Χωρίς tray: κονσόλα όπως πριν", self.s16),
         ]
         try:
             for title, function in steps:

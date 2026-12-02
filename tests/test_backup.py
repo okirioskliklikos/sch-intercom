@@ -17,6 +17,7 @@ from director.backup import (BackupError, BackupLocked, ERROR_SECRET, FORMAT,
                              inspect, manager_lock, restore, rollback)
 from director.tls_identity import create_director_identity
 from shared.client_registry import SignedClientRegistry, canonical, digest
+from shared.install_code import InstallCodeStore
 from shared.manager_key import is_protected, password_path, plaintext_pem
 
 PASSWORD = "ΑσφαλήςΚωδικός2026!"
@@ -41,7 +42,8 @@ class BackupTests(unittest.TestCase):
         (self.old / "director.id").write_text("test-director", encoding="utf-8")
         (self.old / "director-gui.json").write_text('{"width":440}', encoding="utf-8")
         (self.old / "clients-last-seen.json").write_text('{"version":1}', encoding="utf-8")
-        (self.old / "enrollment-pending.json").write_text('{"requests":[]}', encoding="utf-8")
+        InstallCodeStore(self.old / "install-code.json", iterations=10_000).regenerate(
+            "K7QF-M2XP-9ARD")
         self.media = self.old / "media"
         self.media.mkdir()
         (self.media / "test.mp3").write_bytes(b"fake sample bytes - not real student data")
@@ -70,8 +72,13 @@ class BackupTests(unittest.TestCase):
         self.assertTrue(is_protected(new_key.read_bytes()))
         self.assertTrue(password_path(new_key).is_file())
         for name in ("clients-registry.json", "director.id", "director-gui.json",
-                     "clients-last-seen.json", "enrollment-pending.json"):
+                     "clients-last-seen.json"):
             self.assertEqual((self.new / name).read_bytes(), (self.old / name).read_bytes())
+        # Δ: ίδιος κωδικός εγκατάστασης (και ίδιο K), ξαναγραμμένος γι' αυτόν τον υπολογιστή.
+        old_codes = InstallCodeStore(self.old / "install-code.json")
+        new_codes = InstallCodeStore(self.new / "install-code.json")
+        self.assertEqual(new_codes.code(), "K7QF-M2XP-9ARD")
+        self.assertEqual(new_codes.params(), old_codes.params())
         reread = SignedClientRegistry(self.new / "clients-registry.json",
                                       self.new / "tls" / "director-tls.crt",
                                       self.new / "tls" / "director-tls.key")
@@ -208,7 +215,7 @@ class BackupTests(unittest.TestCase):
 
     def test_optional_sections_can_be_missing(self):
         for name in ("director.id", "director-gui.json", "clients-last-seen.json",
-                     "enrollment-pending.json"):
+                     "install-code.json"):
             (self.old / name).unlink()
         self.make()
         self.transfer()
@@ -299,7 +306,8 @@ class BackupTests(unittest.TestCase):
         (self.old / "director.id").write_text("changed-director", encoding="utf-8")
         (self.old / "director-gui.json").write_text('{"width":999}', encoding="utf-8")
         (self.old / "clients-last-seen.json").write_text('{"version":2}', encoding="utf-8")
-        (self.old / "enrollment-pending.json").write_text('{"requests":[1]}', encoding="utf-8")
+        InstallCodeStore(self.old / "install-code.json", iterations=10_000).regenerate(
+            "ZZZZ-YYYY-XXXX")
         second = self.root / "second.sicb"
         create(second, PASSWORD, registry_file=self.registry, tls_cert=self.cert,
                tls_key=self.key, media_dir=self.media, kdf_n=N)

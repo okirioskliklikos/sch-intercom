@@ -54,7 +54,7 @@ from shared import package as pkg  # noqa: E402
 from shared.version import APP_VERSION, parse_version  # noqa: E402
 
 CHANNEL_PORT = 50569
-FIELD_PROTOCOL = 1
+FIELD_PROTOCOL = 2   # 2: κωδικός εγκατάστασης (Δ 2/12/2026), χωρίς 6ψήφιο κωδικό
 BASE = "0.6.0"
 GOOD = "0.6.1"
 CRASHING = "0.6.2"
@@ -187,6 +187,7 @@ class FieldDirector:
 
     # -- Manager ------------------------------------------------------------------
     def start_manager(self) -> None:
+        from tools.install_code_support import manager_args
         from tools.mtls_live_test import Process, child_env
         self.packages.mkdir(parents=True, exist_ok=True)
         self.cert.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +196,8 @@ class FieldDirector:
                        capture_output=True, timeout=60)
         args = ["-m", "director.main", "--registry-file", str(self.registry),
                 "--tls-cert", str(self.cert), "--tls-key", str(self.key),
-                "--director-id-file", str(self.work / "director.id"), "--test-tone", "silent"]
+                "--director-id-file", str(self.work / "director.id"), "--test-tone", "silent",
+                *manager_args()]
         if self.trusted_key:
             args += ["--update-trusted-key", self.trusted_key]
         self.manager = Process(args, label="Manager", show=self.show)
@@ -230,8 +232,10 @@ class FieldDirector:
 
     # -- εντολές του καναλιού -------------------------------------------------------
     def op_hello(self, req: dict) -> dict:
+        from tools.install_code_support import TEST_CODE
+        # Ο κωδικός δοκιμής (γνωστός, ποτέ σε πραγματική εγκατάσταση) για το /CODE= του setup.
         return {"ok": True, "protocol": FIELD_PROTOCOL, "app": APP_VERSION,
-                "cert": self.cert.read_text(encoding="utf-8")}
+                "cert": self.cert.read_text(encoding="utf-8"), "install_code": TEST_CODE}
 
     def op_mark(self, req: dict) -> dict:
         return {"ok": True, "mark": self.manager.mark()}
@@ -241,16 +245,15 @@ class FieldDirector:
                          timeout=float(req.get("timeout", 20)))
         return {"ok": line is not None, "line": line}
 
-    def op_approve_enrollment(self, req: dict) -> dict:
-        room, name, code = str(req["room"]), str(req["name"]), str(req["code"])
-        line = self.wait("Νέο αίτημα", f"| {room} | {name}", since=int(req.get("since", 0)),
+    def op_wait_approved(self, req: dict) -> dict:
+        """Δ: ο setup.exe με /CODE= εγγράφει τον υπολογιστή και ο Manager τον εγκρίνει αμέσως."""
+        from tools.install_code_support import APPROVED
+        room, name = str(req["room"]), str(req["name"])
+        line = self.wait(APPROVED, f"{room} · {name} (", since=int(req.get("since", 0)),
                          timeout=float(req.get("timeout", 60)))
         if line is None:
-            return {"ok": False, "error": f"δεν ήρθε αίτημα εγγραφής {room} · {name}"}
-        short = line.split("Νέο αίτημα", 1)[1].split("|")[0].strip()
-        done = self.command(f"approve {short} {code}", "Εγκρίθηκε:")
-        return {"ok": done is not None, "line": done,
-                "client_id": done.rsplit("|", 1)[-1].strip() if done else ""}
+            return {"ok": False, "error": f"δεν εγκρίθηκε αυτόματα {room} · {name}"}
+        return {"ok": True, "line": line}
 
     def op_approve_change(self, req: dict) -> dict:
         text = f"{req['old_room']} · {req['old_name']} → {req['room']} · {req['name']}"
@@ -726,13 +729,12 @@ class SimMachine:
                         dirs_exist_ok=True)
         new = not (self.layout.data / "client.json").exists()
         host = options.get("MANAGERHOST")
-        cert = self.bundle / "setup" / "manager-ca.pem"
-        ctl.finish_install(self.layout, BASE, manager_cert=cert if cert.exists() else None,
+        ctl.finish_install(self.layout, BASE, manager_cert=None,
                            director_host=(host or "") if (new or host) else None,
                            run_name=DEFAULT_RUN_NAME)
         room, name = options.get("ROOM", ""), options.get("PC", "")
         if new and "NOENROLL" not in options:
-            ctl.enroll(self.layout, room, name, pause=False)
+            ctl.enroll(self.layout, options.get("CODE", ""), room, name)
         elif not new and room and name:
             ctl.request_change(self.layout, room, name)
         if "NOSTART" not in options:
@@ -848,9 +850,10 @@ class Tee:
 
 STEPS = [
     ("Έλεγχος υπολογιστή, σύνδεση με τον Manager δοκιμής, αποστολή πακέτων", "s01"),
-    (f"Αθόρυβη εγκατάσταση {BASE} με /ROOM= /PC= /MANAGERHOST= (κανονική θέση, χωρίς admin)",
+    (f"Αθόρυβη εγκατάσταση {BASE} με /CODE= /ROOM= /PC= /MANAGERHOST= (κανονική θέση, "
+     "χωρίς admin)",
      "s02"),
-    ("Εγγραφή με κωδικό και έγκριση: ο Client συνδέεται", "s03"),
+    ("Κωδικός εγκατάστασης: αυτόματη έγκριση, ο Client συνδέεται", "s03"),
     ("Εντοπισμός του Manager χωρίς IP (UDP, χωρίς θύρα στον Client), μετά πάλι με IP", "s04"),
     ("Επανεγκατάσταση με νέα /ROOM= /PC=: αίτημα αλλαγής χωρίς κωδικό, ίδιο UUID", "s05"),
     ("Επανεγκατάσταση με τα ίδια ονόματα: κανένα αίτημα, ίδιο UUID", "s06"),
@@ -1037,9 +1040,8 @@ class FieldTest:
             os.replace(data, backup)
             self.state["backup"] = str(backup)
             notes.append(f"το {data.name} μετακινήθηκε στο {backup.name}")
+        self.state["install_code"] = hello["install_code"]
         self.save()
-        cert = self.m.bundle / "setup" / "manager-ca.pem"
-        cert.write_text(hello["cert"], encoding="utf-8")
         started = time.monotonic()
         sizes = 0
         for version in UPDATES:
@@ -1055,36 +1057,35 @@ class FieldTest:
 
     def s02(self):
         self.state["mark_install"] = self.mark()
-        code, seconds = self.m.install([f"/ROOM={ROOM1}", f"/PC={PC1}", f"/MANAGERHOST={self.host}"])
+        code, seconds = self.m.install([f"/CODE={self.state['install_code']}", f"/ROOM={ROOM1}",
+                                        f"/PC={PC1}", f"/MANAGERHOST={self.host}"])
         self.timing(f"setup.exe {BASE} (νέος υπολογιστής)", seconds)
         if code is None:
             return False, f"ο εγκαταστάτης δεν τελείωσε σε {SETUP_TIMEOUT} s (κόλλησε σε παράθυρο;)"
         self.state["client_id"] = self.read_cid()
-        try:
-            pending = json.loads((self.layout.data / "enrollment-pending.json")
-                                 .read_text(encoding="utf-8"))
-            self.state["code"] = str(pending["code"])
-        except (OSError, ValueError, KeyError):
-            self.state["code"] = ""
         self.save()
         files, files_text = self.files_ok(BASE)
         run, run_text = self.run_points_to(BASE)
-        ok = code == 0 and bool(self.cid) and bool(self.state["code"]) and files and run is not False
-        return ok, (f"κωδικός εξόδου {code}, {seconds:.0f} s, κωδικός εγγραφής "
-                    f"{'υπάρχει' if self.state['code'] else 'ΛΕΙΠΕΙ'}, {files_text}, {run_text}")
+        # Δ: ο κωδικός εγκατάστασης δεν μένει στον υπολογιστή.
+        stored = any(self.state["install_code"].replace("-", "") in path.read_text(
+            encoding="utf-8", errors="replace").replace("-", "")
+            for path in self.layout.data.glob("*.json"))
+        ok = code == 0 and bool(self.cid) and files and run is not False and not stored
+        return ok, (f"κωδικός εξόδου {code}, {seconds:.0f} s, {files_text}, {run_text}, "
+                    f"κωδικός εγκατάστασης {'ΑΠΟΘΗΚΕΥΤΗΚΕ' if stored else 'δεν αποθηκεύτηκε'}")
 
     def s03(self):
-        reply = self.ch.call("approve_enrollment", room=ROOM1, name=PC1, code=self.state["code"],
+        reply = self.ch.call("wait_approved", room=ROOM1, name=PC1,
                              since=self.state["mark_install"], timeout=60)
         if not reply.get("ok"):
-            return False, reply.get("error") or "η έγκριση απέτυχε"
+            return False, reply.get("error") or "δεν εγκρίθηκε"
         approved_at = time.monotonic()
         mark = self.state["mark_install"]
         line = self.joined(mark, timeout=120, room=ROOM1)
         connect = time.monotonic() - approved_at
         version = wait(lambda: self.supervisor_status().get("version"), 20)
-        ok = line is not None and reply.get("client_id") == self.cid and version == BASE
-        return ok, (f"εγκρίθηκε {ROOM1} · {PC1}, σύνδεση σε {connect:.0f} s, "
+        ok = line is not None and version == BASE
+        return ok, (f"εγκρίθηκε αυτόματα {ROOM1} · {PC1}, σύνδεση σε {connect:.0f} s, "
                     f"Client v{version}, UUID {self.cid[:8]}…")
 
     def s04(self):
@@ -1312,10 +1313,10 @@ class FieldTest:
         code, seconds = self.m.install([])
         self.timing(f"setup.exe {BASE} (επανεγκατάσταση μετά από απεγκατάσταση)", seconds)
         same = self.read_cid() == self.cid
-        no_code = not (self.layout.data / "enrollment-pending.json").exists() or \
-            self.state.get("code") == json.loads((self.layout.data / "enrollment-pending.json")
-                                                 .read_text(encoding="utf-8")).get("code")
         line = self.joined(mark, timeout=120)
+        # Επανεγκατάσταση: ίδια ταυτότητα, καμία νέα εγγραφή στον Manager.
+        no_code = not self.ch.call("wait_approved", room=ROOM1, name=PC1, since=mark,
+                                   timeout=1).get("ok")
         self.sup_log = Log(self.layout.logs / "supervisor.log")
         self.client_log = Log(self.layout.logs / "client.log")
         installed = self.sup_log.wait(f"Η έκδοση {FINAL} εγκαταστάθηκε",
@@ -1327,7 +1328,7 @@ class FieldTest:
             needed = -1
         version = wait(lambda: self.supervisor_status().get("version") == FINAL, 30)
         return self.verdict({
-            "κωδικός εξόδου 0": code == 0, "ίδιο UUID": same, "χωρίς νέο κωδικό": no_code,
+            "κωδικός εξόδου 0": code == 0, "ίδιο UUID": same, "χωρίς νέα εγγραφή": no_code,
             "συνδέθηκε": line is not None, f"«{FINAL} εγκαταστάθηκε» στο log": installed is not None,
             f"Client v{FINAL}": bool(version), "1 αρχείο λήψης": needed == 1},
             (f"κωδικός εξόδου {code}, {seconds:.0f} s, ίδιο UUID {same}, συνδέθηκε χωρίς "

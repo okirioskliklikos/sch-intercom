@@ -229,7 +229,9 @@ class Check:
         self.setup = Path(self.out) / f"sch-intercom-client-{self.version}-setup.exe"
         if process.returncode != 0 or not self.setup.exists():
             self.setup = None
-            return False, f"ISCC κωδικός {process.returncode}: {process.stdout.strip()[-400:]}"
+            # Τα σφάλματα του ISCC (γραμμή/στήλη στο .iss) είναι στο stderr.
+            error = (process.stderr or "").strip() or process.stdout.strip()[-400:]
+            return False, f"ISCC κωδικός {process.returncode}: {error[-600:]}"
         return True, f"{self.setup.resolve()} ({self.setup.stat().st_size / 1e6:.0f} MB)"
 
     def s08_sign(self):

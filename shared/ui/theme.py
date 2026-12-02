@@ -41,6 +41,10 @@ APP_ICON = "#0e7490"
 PENDING = "#e0a100"           # κίτρινη κουκκίδα / περίγραμμα κάρτας κωδικού
 PENDING_TEXT = "#9a6b00"
 PENDING_LIGHT = "#fff8e1"
+OK_LIGHT = "#e8f5ec"           # Δ: πράσινη μπάρα «Ο υπολογιστής εγκρίθηκε ξανά…»
+OK_BORDER = "#9bd3ad"
+OK_TEXT = "#16723a"
+ERROR_LIGHT = "#fff6f5"        # Δ: κουτί κωδικού που δεν έγινε δεκτός
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
 
@@ -68,6 +72,10 @@ TOKENS: dict[str, str] = {
     "pending_text": PENDING_TEXT,
     "pending_light": PENDING_LIGHT,
     "spectrum": SPECTRUM,
+    "ok_light": OK_LIGHT,
+    "ok_border": OK_BORDER,
+    "ok_text": OK_TEXT,
+    "error_light": ERROR_LIGHT,
 }
 
 # Λευκό σε έγχρωμο φόντο (τικ, εικονίδιο μικροφώνου) δεν είναι token.
@@ -203,6 +211,7 @@ SOUNDS_NAME_COLUMN = 200    # στήλη ονόματος ήχου
 SOUNDS_DURATION_COLUMN = 44 # στήλη διάρκειας «0:03»
 SOUNDS_PROGRESS = 220       # μπάρα «Ακρόαση» 220×4
 DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
+REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
 KV_GAP = 18                 # απόσταση ετικέτας–τιμής
 # Client — tray και παράθυρο (ui-style.md §10, 5C1)
@@ -483,7 +492,20 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {PRIMARY};
     font-size: {m.font_pt(FONT_SMALL)}pt;
     font-weight: 600;
-    padding: 0px {px(8)}px;
+    /* 1px πάνω-κάτω: ύψος ≥ 2 × ακτίνα, αλλιώς το Qt ζωγραφίζει τετράγωνες γωνίες */
+    padding: {px(1)}px {px(8)}px;
+}}
+#requestTag[tone="ok"] {{
+    background: {OK_LIGHT};
+    border-color: {OK_TEXT};
+    color: {OK_TEXT};
+}}
+#requestReason, #cloneNote {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#installCode {{
+    letter-spacing: 1px;
 }}
 #roomTitle {{
     font-size: {m.font_pt(FONT_ROOM)}pt;
@@ -804,17 +826,33 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     border: none;
     color: {PENDING_TEXT};
 }}
-#codeCard {{
-    background: {PENDING_LIGHT};
-    border: 1px solid {PENDING};
+#okBar {{
+    border: 1px solid {OK_BORDER};
     border-radius: {px(CARD_RADIUS)}px;
+    background: {OK_LIGHT};
 }}
-#codeCard QLabel {{
-    background: transparent;
+#okBar #barText {{
+    color: {OK_TEXT};
 }}
-#enrollCode {{
-    font-size: {m.font_pt(CLIENT_CODE / 13)}pt;
+#codeBox {{
+    min-height: {px(40)}px;
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: {px(6)}px;
+    background: {CARD_BG};
+    font-size: {m.font_pt(20 / 13)}pt;
     font-weight: 600;
+    letter-spacing: 4px;
+}}
+#codeBox:focus {{
+    border: 2px solid {PRIMARY};
+}}
+#codeBox[bad="true"] {{
+    border-color: {LIVE};
+    background: {ERROR_LIGHT};
+}}
+#codeDash {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(20 / 13)}pt;
 }}
 #historyDay {{
     color: {TEXT_MUTED};

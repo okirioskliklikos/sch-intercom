@@ -2,9 +2,9 @@
 
 Ένας προσωρινός Manager (δοκιμαστικός τόνος) και ένας Client με tray (offscreen). Τα
 αιτήματα γίνονται με ``client.main --request-change``, που περνά από τον ίδιο δρόμο με το
-κουμπί «Αλλαγή…» του παραθύρου (ανάλογα με την κατάσταση: αίτημα στον Director χωρίς
-κωδικό, διόρθωση αιτήματος εγγραφής με τον ίδιο κωδικό, ή νέα αίτηση εγγραφής μετά από
-ανάκληση). Ό,τι δείχνει ο Client διαβάζεται από το κρυφό ``--status-dump``.
+κουμπί «Αλλαγή…» του παραθύρου. Η εγγραφή γίνεται με τον κωδικό εγκατάστασης και μετά από
+ανάκληση ο κωδικός γράφεται στην κάρτα «Επανεγγραφή» (κρυφό ``--test-code-file``, Δ).
+Ό,τι δείχνει ο Client διαβάζεται από το κρυφό ``--status-dump``.
 
     python tools/change_request_live_test.py [--visible] [--keep]
 """
@@ -28,16 +28,17 @@ from client.changes import INBOX_FILE  # noqa: E402
 from shared import change_request as cr  # noqa: E402
 from shared.room_names import room_title, short_room  # noqa: E402
 from tools.client_tray_live_test import ToneMachine  # noqa: E402
-from tools.manager_role_live_test import ROOM, TestDevice  # noqa: E402
+from tools.manager_role_live_test import TestDevice  # noqa: E402
+from tools.install_code_support import (APPROVED, TEST_CODE, install,  # noqa: E402
+                                        wait_approved)
 from tools.mtls_live_test import JOINED, ROOT, Process, child_env  # noqa: E402
 from shared.ui.offscreen import windows_fonts_dir  # noqa: E402
 
 TOTAL = 16
 NAME = "Board1"
-ROOM2, NAME2 = "C2627-Γ2", "Board9"      # διόρθωση πριν από την πρώτη έγκριση
+ROOM2, NAME2 = "C2627-Γ2", "Board9"      # εγγραφή με κωδικό εγκατάστασης
 ROOM3 = "C2627-Γ3"                       # αίτημα που απορρίπτεται
 ROOM4 = "C2627-Γ4"                       # αίτημα εκτός σύνδεσης, έγκριση με κλειστό Client
-ROOM5, NAME5 = "C2627-Γ5", "Board5"      # νέα αίτηση εγγραφής μετά από ανάκληση
 
 
 class LiveTest:
@@ -48,7 +49,6 @@ class LiveTest:
         self.device = TestDevice(root, NAME).use(self.m)
         self.dump_file = root / "status-dump.json"
         self.client: Process | None = None
-        self.code: str | None = None
         self.results: list[tuple[str, bool, str]] = []
 
     # -------------------------------------------------------------- βοηθητικά
@@ -76,7 +76,8 @@ class LiveTest:
         self.stop_client()
         self.dump_file.unlink(missing_ok=True)
         self.client = Process(["-m", "client.main", *self.device.args(self.m.cert),
-                               "--status-dump", str(self.dump_file)],
+                               "--status-dump", str(self.dump_file),
+                               "--test-code-file", str(self.device.dir / "typed-code.txt")],
                               label=f"Client {NAME}", env=self.env())
         self.client.wait_for("Client ID:", timeout=30)
         return self.client
@@ -126,14 +127,6 @@ class LiveTest:
     def local_change(self) -> dict | None:
         return cr.load_local(self.device.dir / cr.CLIENT_FILE, self.client_id())
 
-    def approve_enrollment(self, room: str, name: str, code: str, mark: int) -> bool:
-        director = self.m.director
-        line = director.wait_for("Νέο αίτημα", f"| {room} | {name}", since=mark, timeout=15)
-        if line is None:
-            return False
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        return self.m.command(f"approve {short} {code}", "Εγκρίθηκε:")
-
     # -------------------------------------------------------------- βήματα
     def s01(self):
         ok = self.m.create_identity()
@@ -141,47 +134,39 @@ class LiveTest:
         return ok, "Manager σε 127.0.0.1:51755 με δοκιμαστικό τόνο (πρωτόκολλο v8)"
 
     def s02(self):
-        self.mark = self.m.director.mark()
-        self.code = self.device.enroll(self.m.cert)
-        saved = st.load_pending(self.device.dir / st.PENDING_FILE, self.client_id())
-        ok = bool(self.code) and saved is not None and bool(saved["request_id"])
-        return ok, f"κωδικός {self.code}, request_id στο {st.PENDING_FILE}: {bool(saved)}"
+        mark = self.m.director.mark()
+        rc, _process = install(Process, self.device.args(self.m.cert), self.device.dir,
+                               room=ROOM2, name=NAME2)
+        approved = wait_approved(self.m.director, ROOM2, NAME2, since=mark) is not None
+        return rc == 0 and approved, f"--install-code: κωδικός εξόδου {rc}, έγκριση {approved}"
 
     def s03(self):
         self.start_client()
-        data = self.wait_dump(lambda d: d["state"] == st.PENDING)
-        ok = data is not None and data["window"]["code"] == st.format_code(self.code)
-        return ok, "Client σε αναμονή έγκρισης με τον κωδικό"
+        data = self.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=40)
+        ok = data is not None and data["window"]["title"] == room_title(ROOM2, NAME2)
+        return ok, f"συνδεδεμένος ως «{data and data['window']['title']}»"
 
     def s04(self):
-        mark = self.m.director.mark()
-        code, output = self.request_change(ROOM2, NAME2)
-        amended = self.m.director.wait_for("Διόρθωση αιτήματος", f"| {ROOM2} | {NAME2}",
-                                           since=mark, timeout=20) is not None
-        data = self.wait_dump(lambda d: d["window"]["title"] == room_title(ROOM2, NAME2))
-        same = st.load_pending(self.device.dir / st.PENDING_FILE, self.client_id())
-        ok = (code == 0 and amended and data is not None
-              and data["window"]["code"] == st.format_code(self.code)
-              and same is not None and same["code"] == self.code and same["seq"] == 1)
-        return ok, (f"Manager: διόρθωση {amended}, Client: {data and data['window']['title']}, "
-                    f"ίδιος κωδικός {data and data['window']['code']}")
+        listed = self.m.command("approvals", f"| {ROOM2} | {NAME2} | κωδικός εγκατάστασης")
+        cleared = self.m.command("approvals ok", "Εντάξει σε 1 καταγραφές.")
+        empty = self.m.command("approvals", "Δεν υπάρχουν αυτόματες εγκρίσεις.")
+        return listed and cleared and empty, (f"καταγραφή {listed}, «Εντάξει» {cleared}, "
+                                              f"άδεια λίστα {empty}")
 
     def s05(self):
-        # Η γραμμή «Νέο αίτημα» του Director έχει τις αρχικές τιμές· εγκρίνεται με τις νέες.
-        approved = self.approve_enrollment(ROOM, NAME, self.code, self.mark)
-        data = self.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=40)
-        ok = (approved and data is not None
-              and data["window"]["window_title"] == "School Intercom — " + room_title(ROOM2, NAME2)
+        data = self.dump()
+        ok = (data["window"]["window_title"] == "School Intercom — " + room_title(ROOM2, NAME2)
               and data["window"]["brand_sub"] == "Client")
-        return ok, (f"έγκριση με τον ίδιο κωδικό: {approved}, τίτλος παραθύρου "
-                    f"«{data and data['window']['window_title']}»")
+        return ok, f"τίτλος παραθύρου «{data['window']['window_title']}»"
 
     def s06(self):
         data = self.dump()
         rows = data["window"]["info_rows"]
         labels = [row["label"] for row in rows]
         actions = {row["label"]: row["action"] for row in rows}
-        ok = (labels[:5] == ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα", "Manager"]
+        # Α3: μετά την «Κλίμακα» μπαίνει και η γραμμή «Animation».
+        ok = (labels[:4] == ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα"]
+              and "Manager" in labels
               and actions["Υπολογιστής"] == st.ACTION_CHANGE
               and actions["Κλίμακα"] == st.ACTION_SCALE
               and "Αποτύπωμα Manager" in labels
@@ -262,36 +247,39 @@ class LiveTest:
     def s15(self):
         old_id = self.client_id()
         self.m.director.send(f"revoke {old_id}")
-        revoked = self.wait_dump(lambda d: d["state"] == st.REVOKED, timeout=40) is not None
+        data = self.wait_dump(lambda d: d["state"] == st.REVOKED, timeout=40)
         mark = self.m.director.mark()
-        code, _output = self.request_change(ROOM5, NAME5)
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM5} | {NAME5}", since=mark,
-                                        timeout=40)
-        data = self.wait_dump(lambda d: d["state"] == st.PENDING and d["window"]["code"],
-                              timeout=40)
-        self.new_code = data and data["window"]["code"].replace(" ", "")
-        archived = list(self.device.dir.glob("previous-identity-*"))
-        ok = (revoked and code == 0 and line is not None and data is not None
-              and self.client_id() != old_id and archived)
-        self.mark5 = mark
-        return ok, (f"ανάκληση → «Αλλαγή…»: νέα ταυτότητα ({self.client_id()[:8]}), "
-                    f"νέος κωδικός {self.new_code}, παλιά αρχεία σε {len(archived)} φάκελο")
+        code, _output = self.request_change(ROOM3, NAME2)
+        time.sleep(3)
+        quiet = not self.m.director.seen("[Αλλαγές] Αίτημα", since=mark) and \
+            not self.m.director.seen(APPROVED, since=mark)
+        enroll = (self.dump()["window"]["enroll"] or {})
+        ok = (data is not None and code == 0 and quiet and self.client_id() == old_id
+              and enroll.get("title") == st.REENROLL_TITLE)
+        return ok, (f"ανακλημένος: «Αλλαγή…» δεν στέλνει τίποτα ({quiet}), κάρτα "
+                    f"«{enroll.get('title')}»")
 
     def s16(self):
-        approved = self.approve_enrollment(ROOM5, NAME5, self.new_code or "", self.mark5)
+        old_id = self.client_id()
+        mark = self.m.director.mark()
+        (self.device.dir / "typed-code.txt").write_text(TEST_CODE, encoding="utf-8")
         data = self.wait_dump(lambda d: d["state"] == st.CONNECTED, timeout=40)
-        ok = (approved and data is not None
-              and data["window"]["title"] == room_title(ROOM5, NAME5)
-              and self.rows(data)["ID υπολογιστή"] == self.client_id())
-        return ok, "η νέα ταυτότητα συνδέθηκε χωρίς επανεκκίνηση του Client"
+        approved = wait_approved(self.m.director, ROOM4, NAME2, since=mark, timeout=5)
+        archived = list(self.device.dir.glob("previous-identity-*"))
+        ok = (approved is not None and data is not None and self.client_id() != old_id
+              and data["window"]["title"] == room_title(ROOM4, NAME2)
+              and self.rows(data)["ID υπολογιστή"] == self.client_id() and archived)
+        return ok, (f"νέα ταυτότητα {self.client_id()[:8]}, ίδια αίθουσα/όνομα, χωρίς "
+                    f"επανεκκίνηση του Client, παλιά αρχεία σε {len(archived)} φάκελο")
 
     def run(self) -> int:
         steps = [
             ("Manager με δοκιμαστικό τόνο", self.s01),
-            ("Αίτηση εγγραφής: κωδικός και request_id στο αρχείο αιτήματος", self.s02),
-            ("Client σε αναμονή έγκρισης", self.s03),
-            ("Πριν από την έγκριση: διόρθωση αιτήματος, ίδιος κωδικός", self.s04),
-            ("Έγκριση με τον ίδιο κωδικό: νέες τιμές, τίτλος παραθύρου", self.s05),
+            ("Εγγραφή με τον κωδικό εγκατάστασης: αυτόματη έγκριση", self.s02),
+            ("Client συνδέεται με τα στοιχεία της εγγραφής", self.s03),
+            ("Manager: approvals δείχνει την αυτόματη έγκριση, approvals ok την κλείνει",
+             self.s04),
+            ("Τίτλος παραθύρου με αίθουσα/όνομα", self.s05),
             ("Πληροφορίες: Υπολογιστής/Κλίμακα με «Αλλαγή…», Manager αντί για Director",
              self.s06),
             ("Εγκεκριμένος: αίτημα αλλαγής χωρίς κωδικό, μπλε μπάρα", self.s07),
@@ -302,8 +290,8 @@ class LiveTest:
             ("Έγκριση με τον Client κλειστό", self.s12),
             ("Επανασύνδεση: νέα αίθουσα, χωρίς μπάρες", self.s13),
             ("Ίδιες τιμές: κανένα αίτημα", self.s14),
-            ("Μετά από ανάκληση: νέα ταυτότητα και νέος κωδικός", self.s15),
-            ("Έγκριση νέας ταυτότητας: σύνδεση χωρίς επανεκκίνηση", self.s16),
+            ("Μετά από ανάκληση: «Αλλαγή…» δεν στέλνει τίποτα, κάρτα «Επανεγγραφή»", self.s15),
+            ("Επανεγγραφή με τον κωδικό: νέα ταυτότητα, σύνδεση χωρίς επανεκκίνηση", self.s16),
         ]
         try:
             for title, function in steps:

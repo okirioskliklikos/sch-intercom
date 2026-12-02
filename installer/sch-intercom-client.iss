@@ -1,11 +1,17 @@
 ﻿; School Intercom — Classroom Client: εγκαταστάτης ανά χρήστη (Φάση 5A, docs/phase5.md §4).
 ; Φτιάχνεται από το tools\build_release.py (ISCC /DAppVersion=... /DSourceDir=...).
 ;
+; Οδηγός σε 3 βήματα (Δ «Κωδικός εγκατάστασης», mockup 2/12/2026):
+;   1 «Εντοπισμός Manager»: προαιρετική IP· το «Επόμενο» ελέγχει ότι βρέθηκε Manager.
+;   2 «Κωδικός εγκατάστασης»: 3 κουτιά των 4· το «Επόμενο» ελέγχει τον κωδικό.
+;   3 «Στοιχεία υπολογιστή»: αίθουσα και όνομα.
+; Οι έλεγχοι γίνονται πριν από την αντιγραφή αρχείων με το install-check.ps1 (PowerShell)·
+; μετά την αντιγραφή ο Client εγγράφεται με τον κωδικό και εγκρίνεται αμέσως.
+;
 ; Παράμετροι (και για αθόρυβη εγκατάσταση /VERYSILENT /SUPPRESSMSGBOXES):
-;   /ROOM=<αίθουσα> /PC=<όνομα> [/MANAGERHOST=<IP>] [/MANAGERCERT=<αρχείο.pem>]
+;   /CODE=<XXXX-XXXX-XXXX> /ROOM=<αίθουσα> /PC=<όνομα> [/MANAGERHOST=<IP>]
 ;   /DEFENDER (εξαίρεση Defender, ζητά διαχειριστή) /NOENROLL /NOSTART
-;   /DIR=, /DATADIR=, /RUNNAME= μόνο για τις αυτόματες δοκιμές.
-; Χωρίς /MANAGERCERT χρησιμοποιείται το manager-ca.pem δίπλα στο setup.exe.
+;   /DIR=, /DATADIR=, /RUNNAME=, /MANAGERCERT= μόνο για τις αυτόματες δοκιμές.
 ; Το build-release κολλά στο τέλος του setup.exe το υπογεγραμμένο πακέτο ενημέρωσης (.sicu)·
 ; ο εγκαταστάτης το αγνοεί, ο Manager το διαβάζει στην «Εισαγωγή…».
 ; Απεγκατάσταση: ρωτά για «Πλήρη αφαίρεση» (προεπιλογή Όχι)· αθόρυβα μόνο με /PURGE.
@@ -49,6 +55,7 @@ Name: "el"; MessagesFile: "compiler:Default.isl"
 Name: "defender"; Description: "Εξαίρεση του φακέλου στο Windows Defender (ζητά κωδικό διαχειριστή, μία φορά)"; Flags: unchecked
 
 [Files]
+Source: "install-check.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
@@ -58,9 +65,34 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+const
+  EM_SETCUEBANNER = $1501;
+  EM_SETMARGINS = $00D3;
+  EC_LEFTMARGIN = 1;
+  { Αποτελέσματα του install-check.ps1 }
+  CHECK_OK = 0;
+  CHECK_NOT_FOUND = 1;
+  CHECK_WRONG = 2;
+  CHECK_BUSY = 3;
+  CHECK_MANY = 4;
+  { Χρώματα (BGR): error #c42b1c, ok #107c10, κείμενο text_muted, error_light #fff6f5 }
+  COLOR_ERROR = $1C2BC4;
+  COLOR_OK = $107C10;
+  COLOR_MUTED = $6B6B6B;
+  COLOR_ERROR_LIGHT = $F5F6FF;
+
 var
+  ManagerPage: TInputQueryWizardPage;
+  CodePage: TWizardPage;
   InfoPage: TInputQueryWizardPage;
+  CodeBoxes: array[0..2] of TNewEdit;
+  StatusIcon: array[0..2] of TNewStaticText;
+  StatusTitle: array[0..2] of TNewStaticText;
+  StatusText: array[0..2] of TNewStaticText;
   NewIdentity: Boolean;
+  FoundHost: String;
+  CheckReason: String;
+  Filling: Boolean;
 
 function HasSwitch(const Name: String): Boolean;
 var
@@ -90,43 +122,38 @@ begin
   Result := ExpandConstant('{param:RUNNAME|SchoolIntercomClient}');
 end;
 
-function ManagerCert: String;
-begin
-  Result := ExpandConstant('{param:MANAGERCERT|}');
-  if Result = '' then
-    Result := ExpandConstant('{src}\manager-ca.pem');
-end;
-
 function SendMessageText(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: String): Longint;
   external 'SendMessageW@user32.dll stdcall';
-
-const
-  EM_SETCUEBANNER = $1501;
+function SendMessageInt(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: Longint): Longint;
+  external 'SendMessageW@user32.dll stdcall';
 
 { Γκρι ένδειξη μέσα στο κενό πεδίο (μένει και με τον κέρσορα μέσα, σβήνει όταν γράψετε). }
-procedure SetHint(Edit: TPasswordEdit; const Text: String);
+procedure SetHint(Edit: TWinControl; const Text: String);
 begin
   SendMessageText(Edit.Handle, EM_SETCUEBANNER, 1, Text);
 end;
 
 { Υποχρεωτικό πεδίο: bold ετικέτα και ένα κόκκινο * δίπλα της. }
-procedure MarkRequired(Index: Integer);
+procedure MarkLabel(Page: TWizardPage; Lbl: TNewStaticText);
 var
-  Lbl: TNewStaticText;
   Star: TNewStaticText;
 begin
-  Lbl := InfoPage.PromptLabels[Index];
   Lbl.Font.Style := [fsBold];
   { Οι ετικέτες της σελίδας έχουν όλο το πλάτος· στενεύει στο κείμενο για να μπει το * δίπλα. }
   Lbl.WordWrap := False;
   Lbl.AutoSize := True;
-  Star := TNewStaticText.Create(InfoPage);
+  Star := TNewStaticText.Create(Page);
   Star.Parent := Lbl.Parent;
   Star.Caption := '*';
   Star.Font.Style := [fsBold];
   Star.Font.Color := clRed;
   Star.Top := Lbl.Top;
   Star.Left := Lbl.Left + Lbl.Width + ScaleX(3);
+end;
+
+procedure MarkRequired(Index: Integer);
+begin
+  MarkLabel(InfoPage, InfoPage.PromptLabels[Index]);
 end;
 
 function Python(Windowed: Boolean): String;
@@ -143,6 +170,18 @@ begin
   Result := '-m client.ctl --home "' + ExpandConstant('{app}') + '" --data-dir "' + DataDir + '"';
 end;
 
+function ManagerHost: String;
+begin
+  Result := Clean(ManagerPage.Values[0]);
+end;
+
+function InstallCode: String;
+begin
+  Result := Uppercase(Clean(CodeBoxes[0].Text + CodeBoxes[1].Text + CodeBoxes[2].Text));
+  if Length(Result) = 12 then
+    Result := Copy(Result, 1, 4) + '-' + Copy(Result, 5, 4) + '-' + Copy(Result, 9, 4);
+end;
+
 function Room: String;
 begin
   Result := Clean(InfoPage.Values[0]);
@@ -153,34 +192,329 @@ begin
   Result := Clean(InfoPage.Values[1]);
 end;
 
-function ManagerHost: String;
+{ ------------------------------------------------------------ μηνύματα κάτω αριστερά }
+procedure AddStatus(Index: Integer; Page: TWizardPage);
 begin
-  Result := Clean(InfoPage.Values[2]);
+  StatusIcon[Index] := TNewStaticText.Create(Page);
+  StatusIcon[Index].Parent := Page.Surface;
+  StatusIcon[Index].Font.Name := 'Segoe UI Symbol';
+  StatusIcon[Index].Font.Size := 14;
+  StatusIcon[Index].Left := 0;
+  StatusIcon[Index].Top := Page.SurfaceHeight - ScaleY(42);
+  StatusTitle[Index] := TNewStaticText.Create(Page);
+  StatusTitle[Index].Parent := Page.Surface;
+  StatusTitle[Index].Left := ScaleX(30);
+  StatusTitle[Index].Top := Page.SurfaceHeight - ScaleY(40);
+  StatusText[Index] := TNewStaticText.Create(Page);
+  StatusText[Index].Parent := Page.Surface;
+  StatusText[Index].Left := ScaleX(30);
+  StatusText[Index].Top := Page.SurfaceHeight - ScaleY(20);
+  StatusText[Index].Font.Color := COLOR_MUTED;
+end;
+
+{ Kind: '' καθαρό, 'busy' γκρι χωρίς εικονίδιο, 'error' κόκκινο ✖, 'ok' πράσινο ✔ }
+procedure ShowStatus(Index: Integer; const Kind, Title, Text: String);
+begin
+  StatusIcon[Index].Caption := '';
+  StatusTitle[Index].Caption := Title;
+  StatusText[Index].Caption := Text;
+  StatusTitle[Index].Font.Color := COLOR_MUTED;
+  StatusTitle[Index].Left := ScaleX(30);
+  if Kind = 'error' then
+  begin
+    StatusIcon[Index].Caption := #$2716;
+    StatusIcon[Index].Font.Color := COLOR_ERROR;
+    StatusTitle[Index].Font.Color := COLOR_ERROR;
+  end
+  else if Kind = 'ok' then
+  begin
+    StatusIcon[Index].Caption := #$2714;
+    StatusIcon[Index].Font.Color := COLOR_OK;
+    StatusTitle[Index].Font.Color := COLOR_OK;
+  end
+  else if Kind = 'busy' then
+  begin
+    StatusTitle[Index].Left := 0;
+    StatusTitle[Index].Top := StatusText[Index].Top;
+    StatusTitle[Index].Caption := '';
+    StatusText[Index].Left := 0;
+  end;
+  if Kind <> 'busy' then
+  begin
+    StatusTitle[Index].Top := StatusIcon[Index].Top + ScaleY(2);
+    StatusText[Index].Left := ScaleX(30);
+  end;
+  WizardForm.Update;
+end;
+
+{ ------------------------------------------------------------ κωδικός σε 3 κουτιά }
+procedure SetCodeError(Error: Boolean);
+var
+  I: Integer;
+begin
+  for I := 0 to 2 do
+    if Error then
+      CodeBoxes[I].Color := COLOR_ERROR_LIGHT
+    else
+      CodeBoxes[I].Color := clWindow;
+end;
+
+{ Βήμα 2: ο Manager που βρέθηκε στο Βήμα 1 (mockup setup-2). }
+procedure ShowFound;
+begin
+  if FoundHost <> '' then
+    ShowStatus(1, 'ok', 'Βρέθηκε Manager.',
+      FoundHost + '. Γράψτε τον κωδικό εγκατάστασής του.')
+  else
+    ShowStatus(1, '', '', '');
+end;
+
+procedure FocusBox(Index: Integer);
+begin
+  if WizardForm.CurPageID = CodePage.ID then
+    WizardForm.ActiveControl := CodeBoxes[Index];
+end;
+
+{ Επικόλληση (Ctrl+V) ή πληκτρολόγηση πέρα από τα 4: μοιράζεται σε όλα τα κουτιά. }
+procedure CodeChange(Sender: TObject);
+var
+  All, Letters: String;
+  I: Integer;
+begin
+  if Filling then
+    exit;
+  SetCodeError(False);
+  ShowFound;
+  All := Uppercase(CodeBoxes[0].Text + CodeBoxes[1].Text + CodeBoxes[2].Text);
+  Letters := '';
+  for I := 1 to Length(All) do
+    if ((All[I] >= 'A') and (All[I] <= 'Z')) or ((All[I] >= '0') and (All[I] <= '9')) then
+      Letters := Letters + All[I];
+  if (Length(CodeBoxes[0].Text) <= 4) and (Length(CodeBoxes[1].Text) <= 4) and
+     (Length(CodeBoxes[2].Text) <= 4) and (Letters = All) then
+  begin
+    { Συνηθισμένη πληκτρολόγηση: κεφαλαία και μετάβαση στο επόμενο κουτί στα 4. }
+    for I := 0 to 1 do
+      if (Sender = CodeBoxes[I]) and (Length(CodeBoxes[I].Text) = 4) then
+        FocusBox(I + 1);
+    exit;
+  end;
+  Filling := True;
+  try
+    for I := 0 to 2 do
+    begin
+      CodeBoxes[I].Text := Copy(Letters, I * 4 + 1, 4);
+      CodeBoxes[I].SelStart := Length(CodeBoxes[I].Text);
+    end;
+    if Length(Letters) >= 12 then
+      FocusBox(2)
+    else
+      FocusBox(Length(Letters) div 4);
+  finally
+    Filling := False;
+  end;
+end;
+
+procedure CodeKeyPress(Sender: TObject; var Key: Char);
+begin
+  if (Key >= 'a') and (Key <= 'z') then
+    Key := Chr(Ord(Key) - 32);
+end;
+
+procedure CreateCodePage;
+var
+  Title, Hint, Dash, Measure: TNewStaticText;
+  I, BoxWidth, Gap, Left, Margin: Integer;
+begin
+  CodePage := CreateCustomPage(ManagerPage.ID, 'Βήμα 2: Κωδικός εγκατάστασης',
+    'Με τον σωστό κωδικό ο υπολογιστής εγκρίνεται αυτόματα.');
+  Title := TNewStaticText.Create(CodePage);
+  Title.Parent := CodePage.Surface;
+  Title.Caption := 'Κωδικός εγκατάστασης';
+  Title.Top := ScaleY(16);
+  Title.AutoSize := True;
+  Title.Left := (CodePage.SurfaceWidth - Title.Width) div 2;
+  MarkLabel(CodePage, Title);
+  Title.Left := (CodePage.SurfaceWidth - Title.Width - ScaleX(10)) div 2;
+  BoxWidth := ScaleX(92);
+  Gap := ScaleX(28);
+  Left := (CodePage.SurfaceWidth - 3 * BoxWidth - 2 * Gap) div 2;
+  for I := 0 to 2 do
+  begin
+    CodeBoxes[I] := TNewEdit.Create(CodePage);
+    CodeBoxes[I].Parent := CodePage.Surface;
+    CodeBoxes[I].Font.Name := 'Consolas';
+    CodeBoxes[I].Font.Size := 18;
+    CodeBoxes[I].Width := BoxWidth;
+    CodeBoxes[I].Left := Left + I * (BoxWidth + Gap);
+    CodeBoxes[I].Top := Title.Top + Title.Height + ScaleY(14);
+    CodeBoxes[I].OnChange := @CodeChange;
+    CodeBoxes[I].OnKeyPress := @CodeKeyPress;
+    { Στο κέντρο του κουτιού: το Consolas έχει σταθερό πλάτος, οπότε 4 χαρακτήρες πιάνουν
+      πάντα το ίδιο· το αριστερό περιθώριο είναι το μισό του χώρου που περισσεύει. }
+    Measure := TNewStaticText.Create(CodePage);
+    Measure.Parent := CodePage.Surface;
+    Measure.AutoSize := True;
+    Measure.Font.Name := 'Consolas';
+    Measure.Font.Size := 18;
+    Measure.Caption := 'MMMM';
+    Margin := (CodeBoxes[I].ClientWidth - Measure.Width) div 2 - 1;
+    Measure.Free;
+    if Margin > 0 then
+      SendMessageInt(CodeBoxes[I].Handle, EM_SETMARGINS, EC_LEFTMARGIN, Margin);
+    if I > 0 then
+    begin
+      Dash := TNewStaticText.Create(CodePage);
+      Dash.Parent := CodePage.Surface;
+      Dash.Caption := #$2013;
+      Dash.Font.Size := 16;
+      Dash.Font.Color := COLOR_MUTED;
+      Dash.Left := CodeBoxes[I].Left - Gap div 2 - ScaleX(5);
+      Dash.Top := CodeBoxes[I].Top + ScaleY(6);
+    end;
+  end;
+  Title.Left := (CodePage.SurfaceWidth - Title.Width - ScaleX(10)) div 2;
+  Hint := TNewStaticText.Create(CodePage);
+  Hint.Parent := CodePage.Surface;
+  Hint.Caption := 'Από τον Manager: Ασφάλεια ' + #$2192 + ' Πιστοποιητικά';
+  Hint.Font.Color := COLOR_MUTED;
+  Hint.AutoSize := True;
+  Hint.Top := CodeBoxes[0].Top + CodeBoxes[0].Height + ScaleY(8);
+  Hint.Left := (CodePage.SurfaceWidth - Hint.Width) div 2;
+  AddStatus(1, CodePage);
+end;
+
+{ ------------------------------------------------------------ install-check.ps1 }
+function ReadValue(const FileName, Key: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := '';
+  if LoadStringsFromFile(FileName, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Pos(Key + '=', Lines[I]) = 1 then
+        Result := Copy(Lines[I], Length(Key) + 2, Length(Lines[I]));
+end;
+
+{ Τρέχει τον έλεγχο· επιστρέφει τον κωδικό εξόδου (CHECK_*) και γεμίζει FoundHost/CheckReason. }
+function RunCheck(const Action, Host, Code: String): Integer;
+var
+  Script, Output, Args: String;
+  ResultCode: Integer;
+begin
+  ExtractTemporaryFile('install-check.ps1');
+  Script := ExpandConstant('{tmp}\install-check.ps1');
+  Output := ExpandConstant('{tmp}\install-check.txt');
+  DeleteFile(Output);
+  Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Action ' +
+    Action + ' -Out "' + Output + '"';
+  if Host <> '' then
+    Args := Args + ' -ManagerHost "' + Host + '"';
+  if Code <> '' then
+    Args := Args + ' -Code "' + Code + '"';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Args, '', SW_HIDE,
+      ewWaitUntilTerminated, ResultCode) then
+    ResultCode := 5;
+  Result := ResultCode;
+  CheckReason := ReadValue(Output, 'reason');
+  if ReadValue(Output, 'host') <> '' then
+    FoundHost := ReadValue(Output, 'host');
+  Log('install-check ' + Action + ': ' + IntToStr(ResultCode) + ' ' + ReadValue(Output, 'status') +
+    ' host=' + FoundHost + ' ' + CheckReason);
+end;
+
+{ Βήμα 1: True όταν βρέθηκε Manager (FoundHost), αλλιώς τίτλος και κείμενο του μηνύματος. }
+function CheckManager(var Title, Text: String): Boolean;
+var
+  Code: Integer;
+begin
+  FoundHost := '';
+  Code := RunCheck('find', ManagerHost, '');
+  Result := Code = CHECK_OK;
+  if Result then
+    exit;
+  if (Code = CHECK_NOT_FOUND) and (ManagerHost <> '') then
+  begin
+    Title := 'Δεν απαντά Manager στο ' + ManagerHost + '.';
+    Text := 'Ελέγξτε τη διεύθυνση, ή αφήστε το κενό για αυτόματο εντοπισμό.';
+  end
+  else if Code = CHECK_NOT_FOUND then
+  begin
+    Title := 'Δεν βρέθηκε Manager.';
+    Text := 'Βεβαιωθείτε ότι ο Manager είναι ανοιχτός και Κύριος, ή γράψτε τη διεύθυνσή του.';
+  end
+  else if Code = CHECK_MANY then
+  begin
+    Title := 'Βρέθηκαν περισσότεροι από έναν Manager.';
+    Text := 'Γράψτε τη διεύθυνση του Κύριου Manager.';
+  end
+  else
+  begin
+    Title := 'Ο έλεγχος δεν ολοκληρώθηκε.';
+    Text := CheckReason;
+  end;
+end;
+
+{ Βήμα 2 }
+function CheckCode(var Title, Text: String): Boolean;
+var
+  Code: Integer;
+begin
+  Code := RunCheck('check', FoundHost, InstallCode);
+  Result := Code = CHECK_OK;
+  if Result then
+    exit;
+  if Code = CHECK_WRONG then
+  begin
+    Title := 'Ο κωδικός δεν έγινε δεκτός.';
+    Text := 'Manager ' + FoundHost + '. Ελέγξτε τον στο Ασφάλεια ' + #$2192 + ' Πιστοποιητικά.';
+  end
+  else if Code = CHECK_BUSY then
+  begin
+    Title := 'Πολλές λάθος προσπάθειες.';
+    Text := 'Δοκιμάστε ξανά σε ένα λεπτό.';
+  end
+  else if Code = CHECK_NOT_FOUND then
+  begin
+    Title := 'Δεν απαντά Manager στο ' + FoundHost + '.';
+    Text := 'Πατήστε «Πίσω» για άλλη διεύθυνση.';
+  end
+  else
+  begin
+    Title := 'Ο έλεγχος δεν ολοκληρώθηκε.';
+    Text := CheckReason;
+  end;
 end;
 
 procedure InitializeWizard;
 begin
   NewIdentity := not FileExists(DataDir + '\client.json');
-  InfoPage := CreateInputQueryPage(wpWelcome, 'Στοιχεία υπολογιστή',
+  ManagerPage := CreateInputQueryPage(wpWelcome, 'Βήμα 1: Εντοπισμός Manager',
+    'Πού βρίσκεται ο Manager του σχολείου;', '');
+  ManagerPage.Add('Διεύθυνση IP του Manager', False);
+  SetHint(ManagerPage.Edits[0], 'Προαιρετικό: κενό για αυτόματο εντοπισμό στο εσωτερικό δίκτυο');
+  ManagerPage.Values[0] := ExpandConstant('{param:MANAGERHOST|}');
+  AddStatus(0, ManagerPage);
+
+  CreateCodePage;
+  Filling := True;
+  CodeBoxes[0].Text := ExpandConstant('{param:CODE|}');
+  Filling := False;
+  CodeChange(CodeBoxes[0]);
+
+  InfoPage := CreateInputQueryPage(CodePage.ID, 'Βήμα 3: Στοιχεία υπολογιστή',
     'Πού βρίσκεται αυτός ο υπολογιστής;',
     'Ο Manager μπορεί να τα αλλάξει αργότερα.');
   InfoPage.Add('Αίθουσα', False);
   InfoPage.Add('Όνομα υπολογιστή', False);
-  InfoPage.Add('Διεύθυνση IP του Manager', False);
   MarkRequired(0);
   MarkRequired(1);
   SetHint(InfoPage.Edits[0], 'π.χ. C2627-Γ1');
   SetHint(InfoPage.Edits[1], 'π.χ. Board1');
-  SetHint(InfoPage.Edits[2], 'Προαιρετικό: κενό για αυτόματο εντοπισμό');
   InfoPage.Values[0] := ExpandConstant('{param:ROOM|}');
   InfoPage.Values[1] := ExpandConstant('{param:PC|}');
-  InfoPage.Values[2] := ExpandConstant('{param:MANAGERHOST|}');
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  { Επανεγκατάσταση: η ταυτότητα και τα στοιχεία μένουν· καμία ερώτηση. }
-  Result := (PageID = InfoPage.ID) and not NewIdentity;
+  AddStatus(2, InfoPage);
 end;
 
 function NeedsDetails: Boolean;
@@ -188,15 +522,76 @@ begin
   Result := NewIdentity and not HasSwitch('NOENROLL');
 end;
 
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  { Επανεγκατάσταση (ή /NOENROLL): η ταυτότητα και τα στοιχεία μένουν· καμία ερώτηση. }
+  Result := ((PageID = ManagerPage.ID) or (PageID = CodePage.ID) or (PageID = InfoPage.ID))
+    and not NeedsDetails;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = CodePage.ID then
+  begin
+    ShowFound;
+    WizardForm.ActiveControl := CodeBoxes[0];
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Title, Text: String;
 begin
   Result := True;
   { Στο αθόρυβο δεν ελέγχουμε εδώ: αλλιώς το Inno Setup ανοίγει τον οδηγό για να τα συμπληρώσει
     ο χρήστης. Ο έλεγχος γίνεται στο PrepareToInstall, που σταματά με σφάλμα (κωδικός 7). }
-  if (CurPageID = InfoPage.ID) and not WizardSilent and NeedsDetails and
-     ((Room = '') or (ComputerName = '')) then
+  if WizardSilent or not NeedsDetails then
+    exit;
+  if CurPageID = ManagerPage.ID then
   begin
-    MsgBox('Συμπληρώστε αίθουσα και όνομα υπολογιστή.', mbError, MB_OK);
+    ShowStatus(0, 'busy', '', 'Αναζήτηση Manager' + #$2026);
+    WizardForm.NextButton.Enabled := False;
+    try
+      Result := CheckManager(Title, Text);
+    finally
+      WizardForm.NextButton.Enabled := True;
+    end;
+    if Result then
+      ShowStatus(0, '', '', '')
+    else
+      ShowStatus(0, 'error', Title, Text);
+  end
+  else if CurPageID = CodePage.ID then
+  begin
+    if Length(InstallCode) <> 14 then
+    begin
+      SetCodeError(True);
+      ShowStatus(1, 'error', 'Συμπληρώστε τον κωδικό εγκατάστασης.',
+        '12 χαρακτήρες, όπως φαίνεται στον Manager: Ασφάλεια ' + #$2192 + ' Πιστοποιητικά.');
+      Result := False;
+      exit;
+    end;
+    ShowStatus(1, 'busy', '', 'Έλεγχος κωδικού' + #$2026);
+    WizardForm.NextButton.Enabled := False;
+    try
+      Result := CheckCode(Title, Text);
+    finally
+      WizardForm.NextButton.Enabled := True;
+    end;
+    SetCodeError(not Result);
+    if Result then
+    begin
+      ShowStatus(1, '', '', '');
+      ShowStatus(2, 'ok', 'Ο κωδικός έγινε δεκτός.',
+        'Manager: ' + FoundHost + '. Ο υπολογιστής θα εγκριθεί αυτόματα.');
+    end
+    else
+      ShowStatus(1, 'error', Title, Text);
+  end
+  else if (CurPageID = InfoPage.ID) and ((Room = '') or (ComputerName = '')) then
+  begin
+    ShowStatus(2, 'error', 'Συμπληρώστε αίθουσα και όνομα υπολογιστή.',
+      'Ο Manager μπορεί να τα αλλάξει αργότερα.');
     Result := False;
   end;
 end;
@@ -210,30 +605,30 @@ begin
     Exec(ExpandConstant('{cmd}'), '/C ""' + Cli + '" ' + Args + '"', '', Show, ewWaitUntilTerminated, Code);
 end;
 
-function CertSource: String;
-begin
-  if ExpandConstant('{param:MANAGERCERT|}') <> '' then
-    Result := 'param'
-  else
-    Result := 'src';
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
+  Title, Text: String;
 begin
   Result := '';
-  { Για τις αυτόματες δοκιμές (tools/build_client_live_test.py): από πού ήρθε το πιστοποιητικό. }
-  Log('ManagerCert=' + CertSource + ' ' + ManagerCert);
-  if not FileExists(ManagerCert) and not FileExists(DataDir + '\manager-ca.pem') then
-  begin
-    Result := 'Λείπει το πιστοποιητικό του Manager. Βάλτε το manager-ca.pem δίπλα στο αρχείο εγκατάστασης ή δώστε /MANAGERCERT=<αρχείο>.';
-    exit;
-  end;
   if NeedsDetails and ((Room = '') or (ComputerName = '')) then
   begin
     Result := 'Συμπληρώστε αίθουσα και όνομα υπολογιστή (/ROOM= και /PC=).';
     exit;
+  end;
+  if NeedsDetails and WizardSilent then
+  begin
+    { Αθόρυβη εγκατάσταση: οι ίδιοι έλεγχοι με τα βήματα 1 και 2, πριν από την αντιγραφή. }
+    if Length(InstallCode) <> 14 then
+    begin
+      Result := 'Δώστε τον κωδικό εγκατάστασης (/CODE=XXXX-XXXX-XXXX).';
+      exit;
+    end;
+    if not CheckManager(Title, Text) or not CheckCode(Title, Text) then
+    begin
+      Result := Title + ' ' + Text;
+      exit;
+    end;
   end;
   { Παλιά εγκατάσταση σε λειτουργία: διακοπή πριν από την αντιγραφή αρχείων. }
   RunCli('--stop', SW_HIDE, Code);
@@ -247,8 +642,9 @@ begin
   if CurStep <> ssPostInstall then
     exit;
   Args := HomeArgs + ' --install-finish {#AppVersion} --run-name "' + RunName('') + '"';
-  if FileExists(ManagerCert) then
-    Args := Args + ' --manager-cert "' + ManagerCert + '"';
+  { Μόνο για τις αυτόματες δοκιμές: έτοιμο πιστοποιητικό Manager (με /NOENROLL). }
+  if ExpandConstant('{param:MANAGERCERT|}') <> '' then
+    Args := Args + ' --manager-cert "' + ExpandConstant('{param:MANAGERCERT|}') + '"';
   if NewIdentity or (ExpandConstant('{param:MANAGERHOST|}') <> '') then
     Args := Args + ' --director-host "' + ManagerHost + '"';
   if not Exec(Python(False), Args, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
@@ -266,16 +662,19 @@ begin
       Log('Defender: εξαίρεση για ' + ExpandConstant('{app}'));
   end;
 
-  if NeedsDetails and WizardSilent then
-    { Αθόρυβη εγκατάσταση: χωρίς κονσόλα που περιμένει Enter (θα κολλούσε)· ο κωδικός φαίνεται
-      στο παράθυρο του Client (tray) και στο enrollment-pending.json. }
-    Exec(Python(False), HomeArgs + ' --enroll --room "' + Room + '" --computer-name "' + ComputerName + '"',
-      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code)
-  else if NeedsDetails then
-    Exec(Python(False), HomeArgs + ' --enroll --room "' + Room + '" --computer-name "' + ComputerName + '" --pause',
-      ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, Code)
+  if NeedsDetails then
+  begin
+    { Δ: εγγραφή με τον κωδικό που ελέγχθηκε· ο Manager εγκρίνει αμέσως. }
+    Exec(Python(False), HomeArgs + ' --install-code "' + InstallCode + '" --room "' + Room +
+      '" --computer-name "' + ComputerName + '"', ExpandConstant('{app}'), SW_HIDE,
+      ewWaitUntilTerminated, Code);
+    Log('Εγγραφή με κωδικό εγκατάστασης: ' + IntToStr(Code));
+    if Code <> 0 then
+      SuppressibleMsgBox('Η εγγραφή στον Manager δεν ολοκληρώθηκε (κωδικός ' + IntToStr(Code) +
+        '). Ο Client θα ζητήσει ξανά τον κωδικό στο παράθυρό του.', mbError, MB_OK, IDOK);
+  end
   else if not NewIdentity and (Room <> '') and (ComputerName <> '') then
-    { 5C2: επανεγκατάσταση με /ROOM= και /PC=· αίτημα αλλαγής στον Director (χωρίς κωδικό). }
+    { 5C2: επανεγκατάσταση με /ROOM= και /PC=· αίτημα αλλαγής στον Manager (χωρίς κωδικό). }
     Exec(Python(False), HomeArgs + ' --request-change --room "' + Room + '" --computer-name "' + ComputerName + '"',
       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
 

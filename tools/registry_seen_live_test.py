@@ -18,7 +18,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from shared.client_registry import digest  # noqa: E402
-from tools.manager_role_live_test import (TestDevice, TestMachine,  # noqa: E402
+from tools.install_code_support import wait_approved  # noqa: E402
+from tools.manager_role_live_test import (ROOM, TestDevice, TestMachine,  # noqa: E402
                                           check_port)
 from tools.mtls_live_test import JOINED  # noqa: E402
 
@@ -95,10 +96,8 @@ class LiveTest:
         self.a.create_identity()
         proc = self.a.start()
         marker = proc.mark()
-        code = self.one.use(self.a).enroll(self.a.cert)
-        line = proc.wait_for("Νέο αίτημα", "| Board1", since=marker, timeout=10)
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else ""
-        approved = bool(code) and self.a.command(f"approve {short} {code}", "Εγκρίθηκε:")
+        rc = self.one.use(self.a).enroll(self.a.cert)
+        approved = rc == 0 and wait_approved(proc, ROOM, "Board1", since=marker) is not None
         connected, detail = self.connect(self.a, audio=True)
         stored = self.seen_file()
         expected = {"rv": version(self.a), "hash": digest(registry(self.a))}

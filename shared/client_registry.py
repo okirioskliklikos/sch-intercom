@@ -220,6 +220,10 @@ def verify_document(document: dict, manager_cert_pem: bytes) -> dict:
                                        or str(uuid.UUID(origin)) != origin
                                        or origin == client_id):
                 raise RegistryError("Invalid origin")
+            # Δ: όνομα Windows του υπολογιστή τη στιγμή της εγγραφής, προαιρετικό.
+            hostname = entry.get("hostname")
+            if hostname is not None and (not isinstance(hostname, str) or len(hostname) > 64):
+                raise RegistryError("Invalid hostname")
             seen_ids.add(client_id)
             seen_keys.update(keys)
         return registry
@@ -376,13 +380,15 @@ class SignedClientRegistry:
         self._document = document
 
     def approve(self, client_id: str, room: str, cert_pem: bytes, *, name: str = "",
-                origin: str | None = None) -> None:
+                origin: str | None = None, hostname: str = "") -> None:
         """CLI-first approval. A revoked key cannot be approved a second time.
 
         ``origin`` (5C3): η εγκεκριμένη ταυτότητα με τη σύσταση της οποίας εγκρίθηκε.
         """
         if origin is not None and (str(uuid.UUID(origin)) != origin or origin == client_id):
             raise RegistryError("Invalid origin")
+        if not isinstance(hostname, str) or len(hostname) > 64:
+            raise RegistryError("Invalid hostname")
         from shared.identity import validate_identity
         validate_identity(client_id, room)
         try:
@@ -426,15 +432,19 @@ class SignedClientRegistry:
                                  "cert_pem": cert_pem.decode("ascii"), "status": "approved",
                                  "changed_in_version": self.version + 1})
                 existing.pop("origin", None)
+                existing.pop("hostname", None)
                 if origin is not None:
                     existing["origin"] = origin
+                if hostname:
+                    existing["hostname"] = hostname
                 self._commit(updated)
                 return
             updated["clients"].append({
                 "client_id": client_id, "name": name, "room": room,
                 "spki_sha256": fp, "cert_pem": cert_pem.decode("ascii"),
                 "status": "approved", "changed_in_version": self.version + 1,
-                **({"origin": origin} if origin is not None else {})})
+                **({"origin": origin} if origin is not None else {}),
+                **({"hostname": hostname} if hostname else {})})
             self._commit(updated)
 
     def update_client_info(self, client_id: str, *, room: str | None = None,

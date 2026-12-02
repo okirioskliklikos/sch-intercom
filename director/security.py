@@ -1,8 +1,8 @@
 """Λογική της σελίδας «Ασφάλεια» του Director, ανεξάρτητη από Qt.
 
 Η σελίδα PySide6 βρίσκεται στο `director/qt_security.py` και καλεί μόνο αυτό το
-αρχείο. Έτσι εγγραφές, έγκριση με κωδικό, αλλαγή αίθουσας/ονόματος, ανάκληση και
-«τελευταία σύνδεση» ελέγχονται χωρίς οθόνη (docs/ui-style.md §6, phase4-2.md §3).
+αρχείο. Έτσι αιτήσεις αλλαγής, καταγραφή αυτόματων εγκρίσεων, αλλαγή αίθουσας/ονόματος,
+ανάκληση και «τελευταία σύνδεση» ελέγχονται χωρίς οθόνη (docs/ui-style.md §6).
 
 Τελευταία σύνδεση (απόφαση χρήστη 22/11/2026): ο Manager θυμάται πότε ήταν
 τελευταία φορά συνδεδεμένος κάθε υπολογιστής, και μετά από επανεκκίνηση, στο
@@ -22,8 +22,7 @@ from pathlib import Path
 from shared.room_names import room_title
 
 from shared.client_registry import RegistryError, _atomic_write
-from shared.enrollment import (MAX_PENDING, REQUEST_TTL, EnrollmentError,
-                               IncorrectCodeError)
+from shared.enrollment import SPONSOR_CLONE, SPONSOR_RESET, VIA_CODE
 from shared.change_request import ChangeRequestError
 from director.notices import TEXT_DUPLICATE_STATE
 from shared.identity import ROOM_PATTERN
@@ -34,7 +33,6 @@ LAST_SEEN_VERSION = 1
 #: Χωρίς αλλαγή κατάστασης online/offline, αποθήκευση το πολύ μία φορά ανά λεπτό.
 LAST_SEEN_SAVE_SECONDS = 60.0
 LAST_SEEN_POLL_SECONDS = 1.0
-CODE_LENGTH = 6
 
 # Τα αποτελέσματα μπαίνουν πάνω δεξιά στην κάρτα του αιτήματος (ui-style.md §6):
 # σύντομα, με την εξήγηση σε tooltip.
@@ -44,36 +42,16 @@ HINT_CHANGE_APPROVED = "Ο υπολογιστής παίρνει τα νέα σ�
 TEXT_DENIED = "Απορρίφθηκε"
 TEXT_EXPIRED = "Δεν υπάρχει πια"
 HINT_EXPIRED = "Το αίτημα έληξε ή απαντήθηκε."
-TEXT_REJECTED = "Απορρίφθηκε · 3 λάθη"
-HINT_REJECTED = "Λάθος κωδικός 3 φορές. Ζητήστε νέα εγγραφή από τον υπολογιστή."
 TEXT_NEVER = "Δεν έχει συνδεθεί"
 TEXT_JUST_NOW = "μόλις τώρα"
-#: Από πόσα αιτήματα πριν από το όριο η ένδειξη γίνεται κόκκινη (45 για όριο 50).
-WARN_MARGIN = 5
+TEXT_OK = "Εντάξει"
+TEXT_OK_ALL = "Εντάξει σε όλες"
+TAG_AUTO = "Εγκρίθηκε αυτόματα"
 
 
-def full_text(limit: int) -> str:
-    return f"Συμπληρώθηκε το όριο ({limit})"
-
-
-def wrong_code_text(remaining: int) -> str:
-    left = "απομένει 1" if remaining == 1 else f"απομένουν {remaining}"
-    return f"Λάθος κωδικός · {left}"
-
-
-def requests_status(count: int, limit: int = MAX_PENDING) -> tuple[str, bool]:
-    """Κείμενο δεξιά στον τίτλο «Νέες εγγραφές» και αν είναι προειδοποίηση (κόκκινο).
-
-    Απόφαση χρήστη 22/11/2026: γκρι «N αιτήματα», από τα 45 «N/50 αιτήματα» σε
-    κόκκινο, στα 50 «Συμπληρώθηκε το όριο (50)». Χωρίς αιτήματα: κενό.
-    """
-    if count >= limit:
-        return full_text(limit), True
-    if count >= limit - WARN_MARGIN:
-        return f"{count}/{limit} αιτήματα", True
-    if count == 0:
-        return "", False
-    return _plural(count, "αίτημα", "αιτήματα"), False
+def requests_text(count: int) -> str:
+    """Κείμενο δεξιά στον τίτλο «Αιτήσεις»: «N αιτήσεις» (κενό χωρίς αιτήσεις)."""
+    return "" if count == 0 else _plural(count, "αίτηση", "αιτήσεις")
 
 
 def last_seen_path(registry_file: Path) -> Path:
@@ -198,23 +176,47 @@ def ago_text(seconds: float) -> str:
     return "πριν " + _plural(seconds // 86400, "ημέρα", "ημέρες")
 
 
-def expires_text(expires: float, now: float) -> str:
-    """«λήγει σήμερα 18:05», «λήγει αύριο 07:12» ή «λήγει 24/11 07:12»."""
-    when = time.localtime(expires)
+def day_time_text(at: float, now: float) -> str:
+    """«σήμερα 17:32», «αύριο 07:12», «χθες 09:05» ή «24/11 07:12»."""
+    when = time.localtime(at)
     today = time.localtime(now)
     clock = time.strftime("%H:%M", when)
     days = (time.mktime((when.tm_year, when.tm_mon, when.tm_mday, 12, 0, 0, 0, 0, -1))
             - time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 12, 0, 0, 0, 0, -1)))
     days = round(days / 86400)
     if days == 0:
-        return f"λήγει σήμερα {clock}"
+        return f"σήμερα {clock}"
     if days == 1:
-        return f"λήγει αύριο {clock}"
-    return f"λήγει {time.strftime('%d/%m', when)} {clock}"
+        return f"αύριο {clock}"
+    if days == -1:
+        return f"χθες {clock}"
+    return f"{time.strftime('%d/%m', when)} {clock}"
 
 
-def valid_code(code: str) -> bool:
-    return len(code) == CODE_LENGTH and code.isascii() and code.isdigit()
+def expires_text(expires: float, now: float) -> str:
+    """«λήγει σήμερα 18:05», «λήγει αύριο 07:12» ή «λήγει 24/11 07:12»."""
+    return "λήγει " + day_time_text(expires, now)
+
+
+#: Κάρτα «Κωδικός εγκατάστασης» (Δ 2/12/2026, mockup kodikos-egkatastasis #certs).
+CODE_TITLE = "Κωδικός εγκατάστασης"
+CODE_MASKED = "••••-••••-••••"
+TEXT_NEW_CODE = "Νέος κωδικός…"
+TEXT_CODE_PRIMARY_ONLY = "Αλλαγή μόνο στον Κύριο"
+
+
+def code_usage_text(info: dict, now: float) -> str:
+    """«14 φορές · τελευταία σήμερα 17:32 (Γ1 · Board1)» ή «—»."""
+    uses = int(info.get("uses") or 0)
+    if uses <= 0:
+        return "—"
+    text = _plural(uses, "φορά", "φορές")
+    last = info.get("last_use") or {}
+    if isinstance(last.get("at"), (int, float)):
+        text += " · τελευταία " + day_time_text(last["at"], now)
+        if last.get("room") or last.get("name"):
+            text += f" ({room_title(last.get('room') or '', last.get('name') or '')})"
+    return text
 
 
 def check_room(room: str) -> str:
@@ -233,22 +235,15 @@ def check_name(name: str) -> str:
 
 # ------------------------------------------------------------ δεδομένα σελίδας
 
-KIND_ENROLL = "enroll"
 #: 5C2: αίτημα αλλαγής αίθουσας/ονόματος από εγκεκριμένο υπολογιστή (χωρίς κωδικό).
 KIND_CHANGE = "change"
 TAG_CHANGE = "Αλλαγή"
 TEXT_OFFLINE = "εκτός σύνδεσης"
-#: 5C3: αίτημα εγγραφής με σύσταση εγκεκριμένης ταυτότητας (χωρίς κωδικό, phase5 §6.6–§6.7).
-KIND_CLONE = "clone"
-KIND_RESET = "reset"
-TAG_CLONE = "Κλώνος"
-TAG_RESET = "Νέα ταυτότητα"
-SPONSOR_TAGS = {KIND_CLONE: TAG_CLONE, KIND_RESET: TAG_RESET}
-#: Placeholder του ονόματος στην κάρτα κλώνου (το όνομα το γράφει ο χρήστης).
-CLONE_NAME_HINT = "π.χ. PC05"
-TEXT_NAME_NEEDED = "Γράψτε όνομα υπολογιστή"
+#: Δ: καταγραφή αυτόματης έγκρισης (κωδικός εγκατάστασης, κλώνος, νέα ταυτότητα).
+KIND_AUTO = "auto"
+TEXT_CLONE = "κλώνος"
 NEW_IDENTITY = "Νέα ταυτότητα"
-HINT_NEW_IDENTITY_SENT = "Ο υπολογιστής παίρνει νέα ταυτότητα και στέλνει νέο αίτημα εγγραφής."
+HINT_NEW_IDENTITY_SENT = "Ο υπολογιστής παίρνει νέα ταυτότητα και εγκρίνεται αυτόματα."
 
 
 def new_identity_action(ip: str) -> str:
@@ -258,24 +253,28 @@ def new_identity_action(ip: str) -> str:
 
 @dataclass(frozen=True)
 class RequestView:
+    """Κάρτα της στήλης «Αιτήσεις»: αίτημα αλλαγής ή καταγραφή αυτόματης έγκρισης."""
     request_id: str
     room: str
     name: str
     created: float
-    expires: float
-    kind: str = KIND_ENROLL
+    expires: float = 0.0
+    kind: str = KIND_CHANGE
     old_room: str = ""
     old_name: str = ""
     #: Μόνο για αλλαγή: αν ο υπολογιστής είναι αυτή τη στιγμή συνδεδεμένος.
     online: bool = True
-    #: 5C3: κλώνος/νέα ταυτότητα· αίθουσα και όνομα της ταυτότητας που τον σύστησε.
+    #: Μόνο για αυτόματη έγκριση: τρόπος (code/clone/reset), όνομα Windows, IP και
+    #: (για κλώνο / νέα ταυτότητα) η ταυτότητα από την οποία προήλθε.
+    via: str = ""
+    hostname: str = ""
+    ip: str = ""
     origin_room: str = ""
     origin_name: str = ""
 
     @property
-    def sponsored(self) -> bool:
-        """Εγκρίνεται χωρίς κωδικό (αλλαγή, κλώνος ή νέα ταυτότητα)."""
-        return self.kind != KIND_ENROLL
+    def auto(self) -> bool:
+        return self.kind == KIND_AUTO
 
     @property
     def origin_title(self) -> str:
@@ -295,13 +294,26 @@ class RequestView:
 
     @property
     def key(self) -> str:
-        """Μοναδικό ανάμεσα σε εγγραφές και αλλαγές (το ID της αλλαγής είναι το UUID)."""
         return f"{self.kind}:{self.request_id}"
 
+    def reason(self) -> str:
+        """Πώς εγκρίθηκε (rich text): «Με κωδικό εγκατάστασης · όνομα Windows <b>X</b>»."""
+        if self.via == SPONSOR_CLONE:
+            text = f"Κλώνος του {html.escape(self.origin_title)}"
+        elif self.via == SPONSOR_RESET:
+            text = f"Νέα ταυτότητα του {html.escape(self.origin_title)}"
+        else:
+            text = "Με κωδικό εγκατάστασης"
+        if self.hostname:
+            text += f" · όνομα Windows <b>{html.escape(self.hostname)}</b>"
+        return text
+
     def meta(self, now: float) -> str:
+        if self.auto:
+            return " · ".join(part for part in (ago_text(now - self.created), self.ip) if part)
         text = (f"ID {self.short_id} · {ago_text(now - self.created)} · "
                 f"{expires_text(self.expires, now)}")
-        if self.kind == KIND_CHANGE and not self.online:
+        if not self.online:
             text += f" · {TEXT_OFFLINE}"
         return text
 
@@ -315,6 +327,16 @@ class ComputerView:
     last_seen: float | None
     #: 4.3C2: IP των δύο υπολογιστών όταν η ταυτότητα χρησιμοποιείται διπλά, αλλιώς ().
     duplicate: tuple[str, ...] = ()
+    #: Δ: εγκρίθηκε ως κλώνος / νέα ταυτότητα άλλου· το όνομα Windows (μπορεί κενό).
+    clone: bool = False
+    hostname: str = ""
+
+    @property
+    def clone_text(self) -> str:
+        """Γκρι κείμενο δίπλα στο όνομα: «κλώνος · DESKTOP-7F3K2» (κενό αν δεν είναι κλώνος)."""
+        if not self.clone:
+            return ""
+        return f"{TEXT_CLONE} · {self.hostname}" if self.hostname else TEXT_CLONE
 
     def state(self, now: float) -> str:
         if self.duplicate:
@@ -385,17 +407,19 @@ def _sort_key(text: str) -> str:
 class SecurityModel:
     """Ό,τι χρειάζεται η καρτέλα «Υπολογιστές», πάνω στα πραγματικά αντικείμενα.
 
-    ``enrollment``: `shared.enrollment.EnrollmentServer`
+    ``enrollment``: `shared.enrollment.EnrollmentServer` (θύρα και κωδικός εγκατάστασης)
     ``trust``: `director.main.RegistryTrust` (μητρώο + mTLS context)
     ``broadcaster``: `director.broadcast.AudioBroadcaster` (ποιοι είναι online)
+    ``approvals``: `director.auto_approvals.AutoApprovals` (κάρτες «Εγκρίθηκε αυτόματα»)
     """
 
     def __init__(self, enrollment, trust, broadcaster, last_seen: LastSeenStore, *,
-                 clock: Callable[[], float] = time.time):
+                 approvals=None, clock: Callable[[], float] = time.time):
         self.enrollment = enrollment
         self.trust = trust
         self.broadcaster = broadcaster
         self.last_seen = last_seen
+        self.approvals = approvals
         self.clock = clock
         #: () -> (τρέχουσα έκδοση πακέτου ή None, {client_id: αναφερόμενη έκδοση}).
         #: Το ορίζει το GUI όταν υπάρχουν ενημερώσεις (director.updates_view).
@@ -403,38 +427,16 @@ class SecurityModel:
 
     # --- θύρα εγγραφής ------------------------------------------------------
     def port_notice(self) -> str | None:
-        """Κείμενο μόνο αν η θύρα εγγραφής δεν άνοιξε, αλλιώς None.
-
-        Οι εγγραφές είναι πάντα ανοιχτές (απόφαση χρήστη 22/11/2026).
-        """
+        """Κείμενο μόνο αν η θύρα εγγραφής δεν άνοιξε, αλλιώς None."""
         if not self.enrollment.is_open:
             error = self.enrollment.start_error or "κλειστή"
             return f"Η θύρα εγγραφής {self.enrollment.port} δεν άνοιξε: {error}"
         return None
 
-    def requests_status(self, count: int) -> tuple[str, bool]:
-        return requests_status(count, self.enrollment.max_pending)
-
-    # --- αιτήματα -----------------------------------------------------------
+    # --- αιτήσεις -----------------------------------------------------------
     def requests(self) -> list[RequestView]:
-        """Τα πιο πρόσφατα πρώτα. Ο κωδικός (SAS) δεν περιλαμβάνεται ποτέ.
-
-        5C2: μαζί και τα αιτήματα αλλαγής αίθουσας/ονόματος (``kind="change"``).
-        """
-        details = getattr(self.enrollment, "pending_details", None)
-        if details is not None:
-            items = []
-            for item in details():
-                sponsor = item["sponsor"] if item["sponsored"] else None
-                kind = sponsor["kind"] if sponsor else KIND_ENROLL
-                items.append(RequestView(
-                    item["request_id"], item["room"], item["name"],
-                    item["expires"] - REQUEST_TTL, item["expires"], kind,
-                    origin_room=sponsor["origin_room"] if sponsor else "",
-                    origin_name=sponsor["origin_name"] if sponsor else ""))
-        else:
-            items = [RequestView(rid, room, name, expires - REQUEST_TTL, expires)
-                     for rid, room, name, expires in self.enrollment.pending()]
+        """Αιτήματα αλλαγής και καταγραφές αυτόματων εγκρίσεων, τα πιο πρόσφατα πρώτα."""
+        items: list[RequestView] = []
         changes = getattr(self.trust, "changes", None)
         if changes is not None:
             online = {client_id for client_id, _room, active, _age
@@ -442,55 +444,21 @@ class SecurityModel:
             items += [RequestView(r.client_id, r.room, r.name, r.created, r.expires,
                                   KIND_CHANGE, r.old_room, r.old_name, r.client_id in online)
                       for r in changes.pending()]
+        if self.approvals is not None:
+            items += [RequestView(r["id"], r["room"], r["name"], r["at"], kind=KIND_AUTO,
+                                  via=r["via"] or VIA_CODE, hostname=r["hostname"], ip=r["ip"],
+                                  origin_room=r["origin_room"], origin_name=r["origin_name"])
+                      for r in self.approvals.records()]
         return sorted(items, key=lambda r: (-r.created, r.request_id))
 
-    def approve(self, request_id: str, code: str, *, room: str | None = None,
-                name: str | None = None) -> Decision:
-        """Έγκριση εγγραφής με κωδικό· 5C2: με αίθουσα/όνομα όπως διορθώθηκαν στην κάρτα."""
-        code = code.strip()
-        if not valid_code(code):
-            return Decision(f"Ο κωδικός έχει {CODE_LENGTH} ψηφία", False, False)
-        try:
-            if room is not None:
-                room = check_room(room)
-            if name is not None:
-                name = check_name(name)
-        except ValueError as exc:
-            return Decision(str(exc), False, False)
-        try:
-            self.enrollment.decide(request_id, code, approve=True, room=room, name=name)
-        except IncorrectCodeError as exc:
-            if exc.remaining <= 0:
-                return Decision(TEXT_REJECTED, False, True, HINT_REJECTED)
-            return Decision(wrong_code_text(exc.remaining), False, False)
-        except (EnrollmentError, RegistryError, ValueError) as exc:
-            return self._failure(exc)
-        return Decision(TEXT_APPROVED, True, True, HINT_APPROVED)
+    def dismiss(self, record_id: str) -> None:
+        """«Εντάξει» σε κάρτα «Εγκρίθηκε αυτόματα»."""
+        if self.approvals is not None:
+            self.approvals.dismiss(record_id)
 
-    def approve_sponsored(self, request_id: str, room: str, name: str) -> Decision:
-        """5C3: κλώνος / νέα ταυτότητα· χωρίς κωδικό, με αίθουσα/όνομα από την κάρτα."""
-        try:
-            room = check_room(room)
-            if not name.strip():
-                return Decision(TEXT_NAME_NEEDED, False, False)
-            name = check_name(name)
-        except ValueError as exc:
-            return Decision(str(exc), False, False)
-        try:
-            self.enrollment.decide(request_id, None, approve=True, room=room, name=name)
-        except IncorrectCodeError:
-            # Η παλιά ταυτότητα ανακλήθηκε στο μεταξύ: χρειάζεται πια κωδικός.
-            return Decision("Η σύσταση δεν ισχύει πια · χρειάζεται κωδικός", False, True)
-        except (EnrollmentError, RegistryError, ValueError) as exc:
-            return self._failure(exc)
-        return Decision(TEXT_APPROVED, True, True, HINT_APPROVED)
-
-    def deny(self, request_id: str) -> Decision:
-        try:
-            self.enrollment.decide(request_id, approve=False)
-        except (EnrollmentError, RegistryError, ValueError) as exc:
-            return self._failure(exc)
-        return Decision(TEXT_DENIED, False, True)
+    def dismiss_all(self) -> int:
+        """«Εντάξει σε όλες»: μόνο οι καταγραφές· τα αιτήματα αλλαγής μένουν."""
+        return self.approvals.dismiss_all() if self.approvals is not None else 0
 
     def approve_change(self, client_id: str) -> Decision:
         """5C2: ένα κλικ, χωρίς κωδικό· το μητρώο αλλάζει αμέσως."""
@@ -509,7 +477,7 @@ class SecurityModel:
 
     @staticmethod
     def _failure(exc: Exception) -> Decision:
-        if "No active enrollment request" in str(exc) or "Δεν υπάρχει ενεργό αίτημα" in str(exc):
+        if "Δεν υπάρχει ενεργό αίτημα" in str(exc):
             return Decision(TEXT_EXPIRED, False, True, HINT_EXPIRED)
         return Decision(f"Σφάλμα: {exc}", False, True)
 
@@ -533,7 +501,9 @@ class SecurityModel:
                     if t is not None]
             computer = ComputerView(client_id, name, entry["room"], client_id in online,
                                     max(seen) if seen else None,
-                                    duplicates.get(client_id, ()))
+                                    duplicates.get(client_id, ()),
+                                    clone=bool(entry.get("origin")),
+                                    hostname=entry.get("hostname") or "")
             groups.setdefault(entry["room"], RoomView(entry["room"])).computers.append(computer)
         for group in groups.values():
             group.computers.sort(key=lambda c: (_sort_key(c.name), c.client_id))
@@ -571,27 +541,19 @@ class SecurityModel:
         except RegistryError as exc:
             raise ValueError(f"Η μετονομασία απέτυχε: {exc}") from exc
 
-    def revoke(self, client_id: str, *, derived: tuple[str, ...] = ()) -> None:
-        """Άμεση αποσύνδεση· για επιστροφή χρειάζεται νέα εγγραφή με νέο κλειδί.
+    def revoke(self, client_id: str, *, new_code: bool = False) -> str | None:
+        """Άμεση αποσύνδεση μόνο αυτού του υπολογιστή (απόφαση χρήστη 2/12/2026).
 
-        ``derived`` (5C3): και οι κλώνοι που εγκρίθηκαν με σύστασή του (αν επιλεγούν).
+        Επιστρέφει: με ``new_code`` ο νέος κωδικός εγκατάστασης (ο παλιός παύει αμέσως).
+        Για να ξαναμπεί, ο υπολογιστής γράφει τον κωδικό στο παράθυρό του («Επανεγγραφή»).
         """
         try:
             self.trust.revoke(client_id, self.broadcaster)
-            for other in derived:
-                self.trust.revoke(other, self.broadcaster)
         except RegistryError as exc:
             raise ValueError(f"Η ανάκληση απέτυχε: {exc}") from exc
-
-    def derived(self, client_id: str) -> list[ComputerView]:
-        """5C3: εγκεκριμένοι υπολογιστές με σύσταση του ``client_id`` (για την ανάκληση)."""
-        lookup = getattr(self.trust, "derived", None)
-        if lookup is None:
-            return []
-        return sorted((ComputerView(entry["client_id"], entry.get("name") or
-                                    entry["client_id"][:8], entry["room"], False, None)
-                       for entry in lookup(client_id)),
-                      key=lambda c: (_sort_key(c.room), _sort_key(c.name)))
+        if new_code:
+            return self.enrollment.codes.regenerate()
+        return None
 
     def new_identity(self, client_id: str, ip: str, room: str, name: str) -> bool:
         """5C3: «Νέα ταυτότητα στο <IP>»· True αν στάλθηκε τώρα (αλλιώς στην επόμενη

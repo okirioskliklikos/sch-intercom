@@ -323,7 +323,9 @@ class QtTests(unittest.TestCase):
 
     # --- Πιστοποιητικά ----------------------------------------------------
     def test_certificates_tab_shows_identity_and_copies_fingerprint(self):
-        page = SecurityPage(mock.Mock(), identity=self.manager.model.identity)
+        model = mock.Mock()
+        model.enrollment.codes = None  # η κάρτα κωδικού: test_install_code_card
+        page = SecurityPage(model, identity=self.manager.model.identity)
         self.addCleanup(page.deleteLater)
         self.assertTrue(page.tab_certificates.isEnabled())
         page.show_tab(TAB_CERTIFICATES)
@@ -347,6 +349,45 @@ class QtTests(unittest.TestCase):
         self.assertEqual(panel.copy_button.text(), qm.COPIED)
         texts = " ".join(page.visible_texts())
         self.assertNotIn("PRIVATE KEY", texts)
+
+    def test_install_code_card(self):
+        # Δ (mockup kodikos-egkatastasis #certs/#new/#certs-backup).
+        from director.qt_install_code import NewCodeDialog
+        from director.security import CODE_MASKED, TEXT_CODE_PRIMARY_ONLY
+        from shared import install_code as ic
+        codes = ic.InstallCodeStore(self.root / "install-code.json", iterations=10_000)
+        codes.regenerate("K7QF-M2XP-9ARD")
+        codes.record_use("C2627-Γ1", "Board1")
+        model = mock.Mock()
+        model.enrollment.codes = codes
+        dialogs, answer = [], [False]
+        page = SecurityPage(model, identity=self.manager.model.identity,
+                            dialog_hook=lambda d: dialogs.append(d) or answer[0])
+        self.addCleanup(page.deleteLater)
+        page.show_tab(TAB_CERTIFICATES)
+        card = page.code_card
+        self.assertIs(card.parentWidget().parentWidget(),
+                      page.certificates.card.parentWidget())
+        self.assertEqual(card.code.text(), CODE_MASKED)
+        self.assertNotIn("K7QF", " ".join(page.visible_texts()))
+        card.reveal_button.click()
+        self.assertEqual(card.code.text(), "K7QF-M2XP-9ARD")
+        card.reveal_button.click()
+        self.assertEqual(card.code.text(), CODE_MASKED)
+        self.assertTrue(card.rows.values["uses"].text().startswith("1 φορά · τελευταία σήμερα"))
+        card.copy_code()
+        self.assertEqual(QApplication.clipboard().text(), "K7QF-M2XP-9ARD")
+        card.new_button.click()
+        self.assertIsInstance(dialogs[-1], NewCodeDialog)
+        self.assertEqual(codes.code(), "K7QF-M2XP-9ARD")  # «Άκυρο»
+        answer[0] = True
+        card.new_button.click()
+        self.assertNotEqual(codes.code(), "K7QF-M2XP-9ARD")
+        self.assertEqual(card.rows.values["uses"].text(), "—")
+        card.set_primary(False)
+        self.assertTrue(card.new_button.isHidden())
+        self.assertFalse(card.lock_note.isHidden())
+        self.assertEqual(card.lock_label.text(), TEXT_CODE_PRIMARY_ONLY)
 
     def test_certificates_tab_disabled_without_identity(self):
         page = SecurityPage(mock.Mock())
