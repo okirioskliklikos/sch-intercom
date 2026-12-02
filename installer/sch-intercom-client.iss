@@ -191,7 +191,10 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = InfoPage.ID) and NeedsDetails and ((Room = '') or (ComputerName = '')) then
+  { Στο αθόρυβο δεν ελέγχουμε εδώ: αλλιώς το Inno Setup ανοίγει τον οδηγό για να τα συμπληρώσει
+    ο χρήστης. Ο έλεγχος γίνεται στο PrepareToInstall, που σταματά με σφάλμα (κωδικός 7). }
+  if (CurPageID = InfoPage.ID) and not WizardSilent and NeedsDetails and
+     ((Room = '') or (ComputerName = '')) then
   begin
     MsgBox('Συμπληρώστε αίθουσα και όνομα υπολογιστή.', mbError, MB_OK);
     Result := False;
