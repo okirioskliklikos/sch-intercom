@@ -152,6 +152,12 @@ class LogRow(QFrame):
             action = QAction(_menu_icon("trash", theme.LIVE), DELETE)
             action.triggered.connect(lambda: page.ask_delete(row["id"]))
             self.more = _menu_button("Ενέργειες καταγραφής", [action])
+            # Το ⋮ δεν ψηλώνει τη γραμμή (ύψος όσο μία γραμμή κειμένου) και ο χώρος του
+            # κρατιέται και κρυφό: το ύψος δεν αλλάζει στο hover (σχόλιο χρήστη, Windows).
+            self.more.setFixedSize(_px(26), min(_px(26), when.sizeHint().height()))
+            policy = self.more.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            self.more.setSizePolicy(policy)
             self.more.setVisible(False)
         holder = QWidget()
         holder.setFixedWidth(_px(MORE_W))

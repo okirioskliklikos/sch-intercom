@@ -372,6 +372,14 @@ class DirectorQtTests(unittest.TestCase):
         rows = {r["id"]: r for r in page.dump()["rows"]}
         self.assertFalse(rows[plain["id"]]["open"])
         self.assertTrue(rows[with_text["id"]]["open"])
+        page.resize(900, 400)
+        page.show()
+        self.app.processEvents()
+        row = page.row_widgets[plain["id"]]
+        height = row.height()
+        row.more.setVisible(True)                       # hover: ίδιο ύψος γραμμής
+        self.app.processEvents()
+        self.assertEqual(row.height(), height)
         page.row_widgets[with_text["id"]].copy.click()
         self.assertEqual(page.dump()["copied"], with_text["id"])
         from PySide6.QtGui import QGuiApplication
@@ -442,7 +450,8 @@ class ClientQtTests(unittest.TestCase):
         self.end_audio(popup)
         self.assertTrue(popup.text_view.isVisibleTo(popup))
         self.assertEqual(popup.text_label.text(), "Στο τέλος")
-        self.assertIn("font-size", popup.text_label.styleSheet())
+        # Κείμενο ανάλογο του παραθύρου (mockup: 20px σε 760), όχι της γραμματοσειράς.
+        self.assertIn(f"font-size: {popup.px(pp.TEXT_PX)}px", popup.text_label.styleSheet())
 
     def test_history_row_clamps_and_expands(self):
         from client.qt_client import ClientTray
