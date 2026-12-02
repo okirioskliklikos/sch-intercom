@@ -161,10 +161,11 @@ class CtlTests(TempTest):
                            run_name="TestRun")
         self.assertTrue((self.data / "manager-ca.pem").exists())
 
-    def test_missing_or_invalid_cert(self):
-        with self.assertRaises(ValueError):
-            ctl.finish_install(self.layout, "1.0.0", manager_cert=None, director_host=None,
-                               run_name="x")
+    def test_without_cert_and_invalid_cert(self):
+        # Δ: χωρίς πιστοποιητικό η εγκατάσταση τελειώνει· έρχεται με τον κωδικό εγκατάστασης.
+        ctl.finish_install(self.layout, "1.0.0", manager_cert=None, director_host=None,
+                           run_name="x")
+        self.assertFalse((self.data / "manager-ca.pem").exists())
         bad = self.root / "bad.pem"
         bad.write_text("not a cert", encoding="ascii")
         with self.assertRaises(ValueError):
@@ -361,7 +362,7 @@ class BuildReleaseTests(unittest.TestCase):
                        "Add-MpPreference -ExclusionPath", "MB_DEFBUTTON2", "'--purge --yes'",
                        "{param:ROOM|}", "{param:PC|}", "{param:MANAGERHOST|}",
                        "{param:DATADIR|}", "{param:RUNNAME|SchoolIntercomClient}",
-                       r"{src}\manager-ca.pem", "HasSwitch('NOENROLL')", "HasSwitch('NOSTART')",
+                       "{param:CODE|}", "HasSwitch('NOENROLL')", "HasSwitch('NOSTART')",
                        "HasSwitch('DEFENDER')", "HasSwitch('PURGE')"):
             self.assertIn(needed, text)
 

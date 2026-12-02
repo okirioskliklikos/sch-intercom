@@ -198,7 +198,7 @@ def build_role(root: Path, scenario: str, registry_version, trust=None):
 
 
 def add_sponsored(model, broadcaster) -> None:
-    """5C3: αιτήματα με σύσταση (κλώνος, νέα ταυτότητα) και ένας εγκεκριμένος κλώνος."""
+    """Δ: κάρτες «Εγκρίθηκε αυτόματα» για κλώνο και «Νέα ταυτότητα» (mockup aitiseis)."""
     from shared.enrollment import SPONSOR_CLONE, SPONSOR_RESET
 
     def origin(room, name):
@@ -207,19 +207,16 @@ def add_sponsored(model, broadcaster) -> None:
         return client_id
 
     lab = origin("Εργαστήριο Πληροφορικής", "PC01")
-    clone_id, _code = model.demo_submit("Εργαστήριο Πληροφορικής", "PC01",
-                                        (SPONSOR_CLONE, lab, ""))
-    [request] = [r for r in model.requests() if r.sponsored]
-    if not model.approve_sponsored(request.request_id, "Εργαστήριο Πληροφορικής", "PC05").ok:
-        raise SystemExit("Η έγκριση του κλώνου απέτυχε")
+    clone_id = model.demo_submit("Εργαστήριο Πληροφορικής", "PC05",
+                                 (SPONSOR_CLONE, lab, ""), hostname="DESKTOP-Q81LM")
     broadcaster.names[clone_id] = "PC05"
     broadcaster.rooms[clone_id] = "Εργαστήριο Πληροφορικής"
     broadcaster.status[clone_id] = ("Εργαστήριο Πληροφορικής", True, 0.1)
-    model.demo_submit("C2627-Γ1", "PC", (SPONSOR_CLONE, origin("C2627-Γ1", "PC"), ""))
     board = origin("C2627-Γ2", "Board1")
     model.trust.new_identity(board, "192.168.1.47", "C2627-Γ2", "Board1", broadcaster)
     token = model.trust._identity_tokens[board][0]
-    model.demo_submit("C2627-Γ2", "Board1", (SPONSOR_RESET, board, token))
+    model.demo_submit("C2627-Γ2", "Board2", (SPONSOR_RESET, board, token),
+                      hostname="BOARD-G2")
 
 
 def fake_stream(_gate, *, stop, ready_callback, level_callback, **_kwargs):
@@ -228,45 +225,57 @@ def fake_stream(_gate, *, stop, ready_callback, level_callback, **_kwargs):
         level_callback(0.0)
 
 
+#: Κωδικός εγκατάστασης του demo (ίδιος με τα mockups).
+DEMO_CODE = "K7QF-M2XP-9ARD"
+
+
 def build(root: Path, log=print):
+    from director.auto_approvals import AutoApprovals, path_for
     from director.main import RegistryTrust
     from director.security import LastSeenStore, SecurityModel, last_seen_path
     from director.tls_identity import create_director_identity
     from shared import enrollment as enrollment_module
+    from shared import install_code as ic
     from shared.client_registry import SignedClientRegistry
     from shared.device_identity import create_device_identity
-    from shared.enrollment import EnrollmentServer, enroll_client, make_request, make_sponsor
+    from shared.enrollment import (EnrollmentServer, enroll_sponsored, enroll_with_code,
+                                   make_request, make_sponsor)
 
     cert, key = root / "director.crt", root / "director.key"
     create_director_identity(cert, key)
     registry_file = root / "clients-registry.json"
     registry = SignedClientRegistry(registry_file, cert, key)
     trust = RegistryTrust(registry, cert, key)
-    # Μόνο σε αυτή τη διεργασία: ~30 αιτήματα από 127.0.0.1 μέσα σε ένα λεπτό.
+    # Μόνο σε αυτή τη διεργασία: ~30 εγγραφές από 127.0.0.1 μέσα σε ένα λεπτό.
     enrollment_module.MAX_ATTEMPTS_PER_MINUTE = 1000
-    enrollment = EnrollmentServer(cert, key, trust, host="127.0.0.1", port=0,
-                                  pending_file=root / "enrollment-pending.json",
-                                  log=lambda _m: None)
+    # Λιγότερες επαναλήψεις PBKDF2 μόνο για να ξεκινά γρήγορα το demo.
+    codes = ic.InstallCodeStore(ic.store_path(registry_file), iterations=10_000)
+    codes.regenerate(DEMO_CODE)
+    approvals = AutoApprovals(path_for(registry_file), log=lambda _m: None)
+    enrollment = EnrollmentServer(cert, key, trust, codes, host="127.0.0.1", port=0,
+                                  log=lambda _m: None, on_approved=approvals.add)
     if not enrollment.open():
         raise SystemExit("Η προσωρινή θύρα εγγραφής δεν άνοιξε")
     broadcaster = DemoBroadcaster()
     last_seen = LastSeenStore(last_seen_path(registry_file), log=lambda _m: None)
-    model = SecurityModel(enrollment, trust, broadcaster, last_seen)
+    model = SecurityModel(enrollment, trust, broadcaster, last_seen, approvals=approvals)
 
-    def submit(room, name, sponsor=None):
+    def submit(room, name, sponsor=None, hostname=None):
         client_id = str(uuid.uuid4())
         device_cert, device_key, password = create_device_identity(
             root / "devices" / client_id, client_id)
         request = make_request(client_id, room, name, device_cert.read_bytes(),
-                               device_key.read_bytes(), password)
-        if sponsor is not None:
+                               device_key.read_bytes(), password,
+                               hostname=hostname or f"DESKTOP-{client_id[:5].upper()}")
+        model.demo_keys[client_id] = (device_key.read_bytes(), password)
+        if sponsor is None:
+            enroll_with_code("127.0.0.1", enrollment.port, DEMO_CODE, request)
+        else:
             kind, origin, token = sponsor
             old_key, old_password = model.demo_keys[origin]
             request = make_sponsor(request, kind, origin, token, old_key, old_password)
-        model.demo_keys[client_id] = (device_key.read_bytes(), password)
-        queued = enroll_client("127.0.0.1", enrollment.port, cert,
-                               "school-intercom-director", request)
-        return client_id, queued["code"]
+            enroll_sponsored("127.0.0.1", enrollment.port, cert, request)
+        return client_id
 
     model.demo_keys = {}
     model.demo_submit = submit
@@ -274,11 +283,7 @@ def build(root: Path, log=print):
     index = 0
     for room, names in ROOMS.items():
         for name in names:
-            client_id, code = submit(room, name)
-            [request_id] = [r.request_id for r in model.requests()
-                            if (r.room, r.name) == (room, name)]
-            if not model.approve(request_id, code).ok:
-                raise SystemExit(f"Η έγκριση {room} · {name} απέτυχε")
+            client_id = submit(room, name)
             broadcaster.names[client_id] = name
             broadcaster.rooms[client_id] = room
             state = STATES[index % len(STATES)]
@@ -288,10 +293,11 @@ def build(root: Path, log=print):
             elif state is not None:
                 broadcaster.status[client_id] = (room, False, float(state))
     last_seen.update(broadcaster.status_snapshot())
-    codes = [(room, name, submit(room, name)[1]) for room, name in REQUESTS]
-    log(f"{index} υπολογιστές σε {len(ROOMS)} αίθουσες, {len(codes)} αιτήματα.")
-    for room, name, code in codes:
-        log(f"  Κωδικός για έγκριση {room} · {name}: {code}")
+    approvals.dismiss_all()  # οι παλιές εγκρίσεις έχουν ήδη «Εντάξει»
+    for (room, name), hostname in zip(REQUESTS, ("DESKTOP-4H2KX", "LAPTOP-MOUS")):
+        submit(room, name, hostname=hostname)
+    log(f"{index} υπολογιστές σε {len(ROOMS)} αίθουσες, {len(REQUESTS)} αυτόματες εγκρίσεις. "
+        f"Κωδικός εγκατάστασης: {DEMO_CODE}")
     return broadcaster, model, enrollment
 
 

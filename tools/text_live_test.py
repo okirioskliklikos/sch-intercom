@@ -30,6 +30,7 @@ if __package__ in (None, ""):
 from director import announcement_log as al  # noqa: E402
 from tools.chime_live_test import START_SECONDS, ChimeDevice, now_us  # noqa: E402
 from tools.manager_role_live_test import ROOM  # noqa: E402
+from tools.install_code_support import wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED, Process  # noqa: E402
 from tools.sounds_live_test import ROOM2, SoundMachine  # noqa: E402
 from tools import sounds_live_test  # noqa: E402
@@ -75,13 +76,10 @@ class LiveTest:
             raise RuntimeError(f"Ο {device.name} δεν συνδέθηκε")
         return process
 
-    def approve(self, device: ChimeDevice, code: str, mark: int) -> bool:
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {device.name}", since=mark,
-                                        timeout=15)
-        if line is None:
-            return False
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        return self.m.command(f"approve {short} {code}", "Εγκρίθηκε:")
+    def approve(self, device: ChimeDevice, code: int, mark: int) -> bool:
+        """Δ: εγγραφή με κωδικό εγκατάστασης· ο Manager εγκρίνει αμέσως."""
+        return code == 0 and wait_approved(self.m.director, ROOM, device.name,
+                                           since=mark) is not None
 
     def announce(self, rooms: str = "", *, flag: str = "", text: str = "",
                  talk: float = 1.5) -> int:
@@ -127,7 +125,7 @@ class LiveTest:
         for device in (self.one, self.two):
             mark = self.m.director.mark()
             code = device.enroll(self.m.cert)
-            approved.append(self.approve(device, code or "", mark))
+            approved.append(self.approve(device, code, mark))
         moved = self.m.command(f"set-room {self.two.client_id} {ROOM2}", ROOM2)
         self.joined_mark = self.m.director.mark()
         self.start(self.one)

@@ -35,6 +35,7 @@ from client import status as st  # noqa: E402
 from shared.ui.offscreen import windows_fonts_dir  # noqa: E402
 from tools.chime_live_test import START_SECONDS, ChimeDevice, now_us  # noqa: E402
 from tools.manager_role_live_test import ROOM  # noqa: E402
+from tools.install_code_support import wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED, Process, child_env  # noqa: E402
 from tools.sounds_live_test import SoundMachine  # noqa: E402
 from tools import sounds_live_test  # noqa: E402
@@ -207,13 +208,10 @@ class LiveTest:
             raise RuntimeError(f"Ο {self.one.name} δεν συνδέθηκε")
         return process
 
-    def approve(self, code: str, mark: int) -> bool:
-        line = self.m.director.wait_for("Νέο αίτημα", f"| {ROOM} | {self.one.name}", since=mark,
-                                        timeout=15)
-        if line is None:
-            return False
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        return self.m.command(f"approve {short} {code}", "Εγκρίθηκε:")
+    def approve(self, code: int, mark: int) -> bool:
+        """Δ: εγγραφή με κωδικό εγκατάστασης· ο Manager εγκρίνει αμέσως."""
+        return code == 0 and wait_approved(self.m.director, ROOM, self.one.name,
+                                           since=mark) is not None
 
     def popup(self) -> dict:
         return (self.one.dump() or {}).get("popup") or {}
@@ -267,7 +265,7 @@ class LiveTest:
     def s02(self):
         mark = self.m.director.mark()
         code = self.one.enroll(self.m.cert)
-        approved = self.approve(code or "", mark)
+        approved = self.approve(code, mark)
         self.start_client()
         data = self.wait(lambda d: any(r["label"] == "Animation"
                                        for r in d["window"]["info_rows"]))

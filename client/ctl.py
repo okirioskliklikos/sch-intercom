@@ -141,7 +141,10 @@ CLI_TEMPLATE = (
 
 def finish_install(layout: Layout, version: str, *, manager_cert: Path | None,
                    director_host: str | None, run_name: str) -> None:
-    """Τελευταίο βήμα του εγκαταστάτη: current.json, install.json, .cmd, πιστοποιητικό."""
+    """Τελευταίο βήμα του εγκαταστάτη: current.json, install.json, .cmd.
+
+    Δ: το πιστοποιητικό του Manager έρχεται με τον κωδικό εγκατάστασης (``--install-code``)·
+    το ``manager_cert`` μένει μόνο για τις αυτόματες δοκιμές (``/MANAGERCERT=``)."""
     parse_version(version)
     data = layout.data
     data.mkdir(parents=True, exist_ok=True)
@@ -154,28 +157,24 @@ def finish_install(layout: Layout, version: str, *, manager_cert: Path | None,
         if "-----BEGIN CERTIFICATE-----" not in text:
             raise ValueError(f"Το {manager_cert} δεν είναι πιστοποιητικό PEM")
         shutil.copyfile(manager_cert, data / MANAGER_CERT)
-    elif not (data / MANAGER_CERT).exists():
-        raise ValueError("Λείπει το πιστοποιητικό του Manager (manager-ca.pem)")
     if director_host is not None:
         save_settings(data, director_host=director_host or None)
     for folder in (layout.logs, layout.home / "staging"):
         folder.mkdir(parents=True, exist_ok=True)
 
 
-def enroll(layout: Layout, room: str | None, name: str | None, *, pause: bool) -> int:
-    args = ["--enroll"]
+def enroll(layout: Layout, code: str, room: str | None, name: str | None) -> int:
+    """Δ: εγγραφή με τον κωδικό εγκατάστασης· ο υπολογιστής εγκρίνεται αμέσως.
+
+    Κωδικός εξόδου όπως του ``client.main --install-code``: 0 εγκρίθηκε, 3 λάθος κωδικός,
+    2 άλλο σφάλμα (π.χ. δεν βρέθηκε Manager)."""
+    args = ["--install-code", code]
     if room:
         args += ["--room", room]
     if name:
         args += ["--computer-name", name]
     command = layout.module_command("client.main", *args)
-    code = subprocess.call(command, env=layout.child_env(layout.current_version()))
-    if pause:
-        try:
-            input("\nΠατήστε Enter για να κλείσει το παράθυρο...")
-        except EOFError:
-            pass
-    return code
+    return subprocess.call(command, env=layout.child_env(layout.current_version()))
 
 
 def request_change(layout: Layout, room: str, name: str) -> int:
@@ -214,8 +213,9 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--set-device", type=_device_value, metavar="N|auto",
                          default=argparse.SUPPRESS, help="Συσκευή εξόδου ήχου (auto = προεπιλογή)")
     actions.add_argument("--show-settings", action="store_true", help="Τοπικές ρυθμίσεις")
-    actions.add_argument("--enroll", action="store_true",
-                         help="Νέα αίτηση εγγραφής (δείχνει τον κωδικό για τον Manager)")
+    actions.add_argument("--install-code", metavar="ΚΩΔΙΚΟΣ", default=None,
+                         help="Εγγραφή με τον κωδικό εγκατάστασης του Manager "
+                              "(Ασφάλεια → Πιστοποιητικά)· εγκρίνεται αμέσως")
     actions.add_argument("--request-change", action="store_true",
                          help="Αίτημα αλλαγής αίθουσας/ονόματος στον Manager (με --room και "
                               "--computer-name)")
@@ -224,10 +224,9 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--install-finish", metavar="ΕΚΔΟΣΗ", default=None,
                          help=argparse.SUPPRESS)
     parser.add_argument("--room", default=None,
-                        help="Με --enroll/--request-change: αίθουσα")
+                        help="Με --install-code/--request-change: αίθουσα")
     parser.add_argument("--computer-name", default=None,
-                        help="Με --enroll/--request-change: όνομα υπολογιστή")
-    parser.add_argument("--pause", action="store_true", help=argparse.SUPPRESS)
+                        help="Με --install-code/--request-change: όνομα υπολογιστή")
     parser.add_argument("--yes", action="store_true", help="Επιβεβαίωση για --purge")
     parser.add_argument("--no-restart", action="store_true",
                         help="Με --set-*: χωρίς επανεκκίνηση του Client")
@@ -275,8 +274,8 @@ def main(argv: list[str] | None = None) -> int:
             restart(layout)
             _say("Ο Client επανεκκινήθηκε με τη νέα ρύθμιση.")
         return 0
-    if args.enroll:
-        return enroll(layout, args.room, args.computer_name, pause=args.pause)
+    if args.install_code is not None:
+        return enroll(layout, args.install_code, args.room, args.computer_name)
     if args.request_change:
         if not args.room or not args.computer_name:
             parser.error("--request-change χρειάζεται --room και --computer-name")

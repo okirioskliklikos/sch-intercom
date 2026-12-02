@@ -173,14 +173,14 @@ class _Bar(QFrame):
 
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
-        self.setObjectName("alarmBar" if kind == "alarm" else "infoBar")
+        self.setObjectName({"alarm": "alarmBar", "ok": "okBar"}.get(kind, "infoBar"))
         layout = QHBoxLayout(self)
         layout.setContentsMargins(px(16), px(9), px(14), px(9))
         layout.setSpacing(px(14))
-        color = theme.LIVE if kind == "alarm" else theme.PRIMARY
+        color = {"alarm": theme.LIVE, "ok": theme.OK_TEXT}.get(kind, theme.PRIMARY)
         icon = QLabel()
-        icon.setPixmap(icons.pixmap("alert" if kind == "alarm" else "info", color, px(20),
-                                    stroke_width=2.0))
+        icon.setPixmap(icons.pixmap({"alarm": "alert", "ok": "check"}.get(kind, "info"), color,
+                                    px(20), stroke_width=2.4 if kind == "ok" else 2.0))
         icon.setStyleSheet("background: transparent;")
         self.text = QLabel()
         self.text.setObjectName("barText")
@@ -190,39 +190,153 @@ class _Bar(QFrame):
         self.hide()
 
 
-class _CodeCard(QFrame):
+class CodeBoxes(QWidget):
+    """Κωδικός εγκατάστασης σε 3 κουτάκια των 4 (παύλες έξω από τα κουτάκια).
+
+    Κεφαλαία αυτόματα, μόνο τα 32 σύμβολα του κωδικού, μετάβαση στο επόμενο κουτάκι και
+    επικόλληση ολόκληρου του κωδικού στο πρώτο (μοιράζεται στα τρία).
+    """
+
+    changed = Signal()
+    submitted = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setObjectName("codeCard")
+        from shared.install_code import ALPHABET, GROUP
+        self.alphabet, self.group = ALPHABET, GROUP
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(px(20), px(12), px(20), px(14))
-        layout.setSpacing(px(30))
-        left = QVBoxLayout()
-        left.setSpacing(0)
-        label = QLabel("Κωδικός εγγραφής")
-        label.setObjectName("muted")
-        self.code = QLabel()
-        self.code.setObjectName("enrollCode")
-        self.code.setStyleSheet(f'font-family: "{mono_family()}";')
-        self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        left.addWidget(label)
-        left.addWidget(self.code)
-        right = QVBoxLayout()
-        right.setSpacing(px(2))
-        right.addStretch(1)
-        self.title = QLabel("Αναμονή έγκρισης από τον Manager")
-        self.expires = QLabel()
-        self.expires.setObjectName("muted")
-        right.addWidget(self.title)
-        right.addWidget(self.expires)
-        right.addStretch(1)
-        layout.addLayout(left)
-        layout.addLayout(right, 1)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(px(8))
+        self.boxes: list[QLineEdit] = []
+        for index in range(3):
+            if index:
+                dash = QLabel("–")
+                dash.setObjectName("codeDash")
+                layout.addWidget(dash)
+            box = QLineEdit()
+            box.setObjectName("codeBox")
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            box.setPlaceholderText("····")
+            box.setFixedWidth(px(92))
+            box.setStyleSheet(f'font-family: "{mono_family()}";')
+            box.textEdited.connect(lambda text, i=index: self._edited(i, text))
+            box.returnPressed.connect(self.submitted.emit)
+            self.boxes.append(box)
+            layout.addWidget(box)
+
+    def _clean(self, text: str) -> str:
+        return "".join(ch for ch in text.upper() if ch in self.alphabet)
+
+    def _edited(self, index: int, text: str) -> None:
+        clean = self._clean(text)
+        if len(clean) > self.group:
+            # Επικόλληση: ό,τι περισσεύει πάει στα επόμενα κουτάκια.
+            self.set_code("".join(box.text() for box in self.boxes[:index]) + clean)
+        else:
+            self.boxes[index].setText(clean)
+            if len(clean) == self.group and index < 2:
+                self.boxes[index + 1].setFocus()
+                self.boxes[index + 1].selectAll()
+        self.changed.emit()
+
+    def set_code(self, code: str) -> None:
+        clean = self._clean(code)[:3 * self.group]
+        for index, box in enumerate(self.boxes):
+            box.setText(clean[index * self.group:(index + 1) * self.group])
+        target = min(len(clean) // self.group, 2)
+        self.boxes[target].setFocus()
+        self.changed.emit()
+
+    def code(self) -> str:
+        return "".join(box.text() for box in self.boxes)
+
+    def complete(self) -> bool:
+        return len(self.code()) == 3 * self.group
+
+    def set_bad(self, bad: bool) -> None:
+        for box in self.boxes:
+            _repolish(box, bad=bad)
+
+    def clear(self) -> None:
+        for box in self.boxes:
+            box.clear()
+
+
+class _EnrollCard(QFrame):
+    """Δ: «Επανεγγραφή» / «Εγγραφή» με τον κωδικό εγκατάστασης (ο κωδικός δεν αποθηκεύεται)."""
+
+    def __init__(self, on_code: Callable[[str], object] | None = None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.on_code = on_code
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(px(18), px(14), px(18), px(14))
+        layout.setSpacing(px(10))
+        head = QHBoxLayout()
+        head.setSpacing(px(8))
+        lock = QLabel()
+        lock.setPixmap(icons.pixmap("lock", theme.TEXT_MUTED, px(theme.ICON)))
+        self.title = QLabel()
+        self.title.setObjectName("cardTitle")
+        head.addWidget(lock)
+        head.addWidget(self.title, 1)
+        layout.addLayout(head)
+        self.text = QLabel()
+        self.text.setWordWrap(True)
+        self.text.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(self.text)
+        row = QHBoxLayout()
+        row.setSpacing(px(8))
+        self.boxes = CodeBoxes()
+        self.boxes.changed.connect(self._update_button)
+        self.boxes.submitted.connect(self._send)
+        self.button = QPushButton()
+        self.button.setObjectName("primaryAction")
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.button.clicked.connect(self._send)
+        row.addWidget(self.boxes)
+        row.addStretch(1)
+        row.addWidget(self.button)
+        layout.addLayout(row)
+        self.status = QLabel()
+        self.status.setObjectName("muted")
+        layout.addWidget(self.status)
+        self.busy = False
         self.hide()
 
-    def set_code(self, enrollment: dict) -> None:
-        self.code.setText(st.format_code(enrollment["code"]).replace(" ", " "))
-        self.expires.setText(st.expiry_text(enrollment["expires_at"]))
+    def set_card(self, card: dict | None) -> None:
+        if card is None:
+            if not self.isHidden():
+                self.boxes.clear()
+            self.hide()
+            return
+        self.title.setText(card["title"])
+        self.button.setText(card["button"])
+        if self.text.text() != card["text"]:
+            self.text.setText(card["text"])
+        self.busy = card["tone"] == "busy"
+        if card["status"]:
+            self.status.setObjectName("warnText" if card["tone"] == "bad" else "muted")
+            self.status.setText(card["status"])
+        else:
+            self.status.setObjectName("muted")
+            self.status.setText(st.REENROLL_NOTE)
+        _repolish(self.status)
+        self.boxes.set_bad(card["tone"] == "bad" and card["status"] == st.REENROLL_WRONG)
+        for box in self.boxes.boxes:
+            box.setEnabled(not self.busy)
+        self._update_button()
+        self.show()
+
+    def _update_button(self) -> None:
+        self.button.setEnabled(self.boxes.complete() and not self.busy)
+
+    def _send(self) -> None:
+        if not self.boxes.complete() or self.busy or self.on_code is None:
+            return
+        self.busy = True
+        self.button.setEnabled(False)
+        self.on_code(self.boxes.code())
 
 
 class _NamingCard(QFrame):
@@ -788,7 +902,8 @@ class ClientWindow(QWidget):
 
     def __init__(self, *, hide_on_close: bool = True,
                  on_action: Callable[[str], None] | None = None,
-                 on_name: Callable[[str, str], object] | None = None):
+                 on_name: Callable[[str, str], object] | None = None,
+                 on_code: Callable[[str], object] | None = None):
         super().__init__()
         self.setObjectName("page")
         self.setWindowTitle(APP_NAME)
@@ -814,11 +929,13 @@ class ClientWindow(QWidget):
         layout.addLayout(header)
         self.alarm = _Bar("alarm")
         self.info_bar = _Bar("info")
-        self.code_card = _CodeCard()
+        self.ok_bar = _Bar("ok")
+        self.enroll_card = _EnrollCard(on_code)
         self.naming_card = _NamingCard(on_name)
         layout.addWidget(self.alarm)
         layout.addWidget(self.info_bar)
-        layout.addWidget(self.code_card)
+        layout.addWidget(self.ok_bar)
+        layout.addWidget(self.enroll_card)
         layout.addWidget(self.naming_card)
         self.range = QLabel(HISTORY_RANGE)
         self.range.setObjectName("small")
@@ -903,18 +1020,12 @@ class ClientWindow(QWidget):
         self.status.setText(_dot(st.tone_name(snap)) + _escape(st.status_label(snap)))
         _repolish(self.status, tone=st.tone_name(snap))
         alarm, info = st.window_bars(snap)
-        for bar, text in ((self.alarm, alarm), (self.info_bar, info)):
+        for bar, text in ((self.alarm, alarm), (self.info_bar, info), (self.ok_bar, st.ok_bar(snap))):
             bar.setVisible(text is not None)
             if text is not None and bar.text.text() != text:
                 bar.text.setTextFormat(Qt.TextFormat.RichText)
                 bar.text.setText(text)
-        enrollment = snap.get("enrollment")
-        # 5C3: με σύσταση (κλώνος / νέα ταυτότητα) η έγκριση γίνεται χωρίς κωδικό.
-        show_code = snap["state"] == st.PENDING and bool(enrollment) and \
-            not enrollment.get("sponsor")
-        self.code_card.setVisible(show_code)
-        if show_code:
-            self.code_card.set_code(enrollment)
+        self.enroll_card.set_card(st.code_card(snap))
         self.naming_card.set_naming(snap.get("naming") if snap["state"] == st.NAMING else None)
         self.history.render(st.history_groups(events))
         self.info.render(st.info_rows(snap))
@@ -939,10 +1050,12 @@ class ClientWindow(QWidget):
             "status_tone": self.status.property("tone"),
             "alarm": _plain(self.alarm.text.text()) if not self.alarm.isHidden() else None,
             "info": _plain(self.info_bar.text.text()) if not self.info_bar.isHidden() else None,
-            "code": self.code_card.code.text().replace("\u2002", " ")
-            if not self.code_card.isHidden() else None,
-            "code_expires": self.code_card.expires.text()
-            if not self.code_card.isHidden() else None,
+            "ok": _plain(self.ok_bar.text.text()) if not self.ok_bar.isHidden() else None,
+            "enroll": {"title": self.enroll_card.title.text(),
+                       "button": self.enroll_card.button.text(),
+                       "enabled": self.enroll_card.button.isEnabled(),
+                       "status": self.enroll_card.status.text()}
+            if not self.enroll_card.isHidden() else None,
             "naming": {"room": self.naming_card.room.text(),
                        "name": self.naming_card.name.text(),
                        "countdown": _plain(self.naming_card.countdown.text())}
@@ -991,12 +1104,14 @@ class ClientTray(QObject):
                  on_change: Callable[[str, str], object] | None = None,
                  on_scale: Callable[[int], None] | None = None,
                  dialog_hook: Callable[[QDialog], int] | None = None,
-                 popup: dict | None = None):
+                 popup: dict | None = None,
+                 on_code: Callable[[str], object] | None = None):
         super().__init__()
         self.status = status
         self.history = history
         self.dump_file = dump_file
         self.on_change = on_change
+        self.on_code = on_code
         self.on_scale = on_scale
         #: Δοκιμές: αντί για exec() του διαλόγου (όπως dialog_hook στη «Συντήρηση»).
         self.dialog_hook = dialog_hook
@@ -1010,7 +1125,7 @@ class ClientTray(QObject):
         offscreen = app is not None and app.platformName() == "offscreen"
         self.tray_available = tray_available or offscreen
         self.window = ClientWindow(hide_on_close=self.tray_available, on_action=self.action,
-                                   on_name=self.send_name)
+                                   on_name=self.send_name, on_code=self.send_code)
         self.tray = QSystemTrayIcon()
         self.menu = QMenu()
         self.menu_title = QAction(self.menu)
@@ -1144,12 +1259,11 @@ class ClientTray(QObject):
         self.window.render(snap, self.history.all())
         if self.popup_controller is not None and not self.popup_parts.get("no_window"):
             self.popup_controller.update(snap.get("live_since"), snap.get("live_text"))
-        # Πρώτη εγκατάσταση: το παράθυρο ανοίγει μόνο του μία φορά ανά νέο κωδικό.
-        enrollment = snap.get("enrollment")
-        if snap["state"] == st.PENDING and enrollment and \
-                enrollment.get("code") != self._opened_for:
-            self._opened_for = enrollment.get("code")
-            self.open_window()
+        # Δ: ανάκληση / χωρίς εγγραφή· το παράθυρο ανοίγει μόνο του μία φορά στις
+        # Πληροφορίες, με την κάρτα του κωδικού εγκατάστασης.
+        if st.code_card(snap) is not None and self._opened_for != f"code-{snap['state']}":
+            self._opened_for = f"code-{snap['state']}"
+            self.open_window(TAB_INFO)
         # 5C3: κλώνος· το παράθυρο ανοίγει μόνο του στις Πληροφορίες για το όνομα.
         naming = snap.get("naming") if snap["state"] == st.NAMING else None
         if naming and f"naming-{naming.get('deadline')}" != self._opened_for:
@@ -1187,6 +1301,12 @@ class ClientTray(QObject):
         if self.on_change is None:
             return None
         return self.on_change(room, name)
+
+    def send_code(self, code: str) -> object:
+        """Δ: «Επανεγγραφή» με τον κωδικό εγκατάστασης (σε thread εργασίας του client.main)."""
+        if self.on_code is None:
+            return None
+        return self.on_code(code)
 
     def send_name(self, room: str, name: str) -> object:
         """5C3: «Αποστολή» της κάρτας ονόματος κλώνου (ίδιος δρόμος με το «Αλλαγή…»)."""
@@ -1226,7 +1346,7 @@ class ClientTray(QObject):
         old = self.window
         visible, tab, position = old.isVisible(), old.current_tab, old.pos()
         self.window = ClientWindow(hide_on_close=self.tray_available, on_action=self.action,
-                                   on_name=self.send_name)
+                                   on_name=self.send_name, on_code=self.send_code)
         self.window.show_tab(tab)
         self.window.render(self.status.snapshot(), self.history.all())
         if visible:
@@ -1275,11 +1395,12 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
              show_window: bool = False,
              on_change: Callable[[str, str], object] | None = None,
              on_scale: Callable[[int], None] | None = None,
-             popup: dict | None = None) -> int:
+             popup: dict | None = None,
+             on_code: Callable[[str], object] | None = None) -> int:
     """Qt στο κύριο thread, ``network`` σε thread εργασίας· επιστρέφει όταν τελειώσει."""
     app = setup_application(ui_scale=status.snapshot().get("scale"))
     tray = ClientTray(status, history, dump_file=dump_file, on_change=on_change,
-                      on_scale=on_scale, popup=popup)
+                      on_scale=on_scale, popup=popup, on_code=on_code)
     if show_window:
         tray.open_window()
     bridge = tray.bridge

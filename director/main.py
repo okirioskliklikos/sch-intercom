@@ -33,7 +33,7 @@ from director.registry_sync import (apply_from_file, examine, export_registry,
                                     status as registry_export_status, _display as show_registry_preview)
 from shared.discovery import BeaconWatcher
 from shared.update_protocol import UPDATE_PORT
-from shared.enrollment import EnrollmentError, EnrollmentServer, ENROLL_PORT, SPONSOR_RESET
+from shared.enrollment import EnrollmentServer, ENROLL_PORT, SPONSOR_RESET
 from shared.install_code import InstallCodeStore, store_path as install_code_path
 from director.auto_approvals import AutoApprovals, path_for as auto_approvals_path
 from shared.discovery import announce, director_id, DISCOVERY_PORT
@@ -409,7 +409,8 @@ class RegistryTrust:
     def sponsor_entry(self, kind: str, origin: str, token: str) -> dict | None:
         """Για τη θύρα εγγραφής (5C3): η εγκεκριμένη εγγραφή της παλιάς ταυτότητας.
 
-        Η «Νέα ταυτότητα» δεκτή μόνο με το token που έστειλε αυτός ο Manager.
+        Η «Νέα ταυτότητα» δεκτή μόνο με το token που έστειλε αυτός ο Manager (σβήνεται με
+        την έγκριση).
         """
         entry = self.registry.approved_entry(origin)
         if entry is None:
@@ -417,9 +418,9 @@ class RegistryTrust:
         if kind == SPONSOR_RESET:
             with self._tokens_lock:
                 expected = self._identity_tokens.get(origin)
-            if expected is None or expected[1] <= time.time() or \
-                    not secrets.compare_digest(expected[0], token or ""):
-                raise RegistryError("Άγνωστο token νέας ταυτότητας")
+                if expected is None or expected[1] <= time.time() or \
+                        not secrets.compare_digest(expected[0], token or ""):
+                    raise RegistryError("Άγνωστο token νέας ταυτότητας")
         return entry
 
     def derived(self, client_id: str) -> list[dict]:

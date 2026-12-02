@@ -1,4 +1,4 @@
-"""Αυτόματη πραγματική δοκιμή 4.2A1/4.2A2 (mTLS, έγκριση, ανάκληση, νέο κλειδί, εγγραφή SAS) σε δύο υπολογιστές.
+"""Αυτόματη πραγματική δοκιμή 4.2A1/4.2A2 (mTLS, έγκριση, ανάκληση, νέο κλειδί, κωδικός εγκατάστασης) σε δύο υπολογιστές.
 
 Ο Director (Linux) οδηγεί τη δοκιμή και ο Client (Windows) εκτελεί όσα του ζητούνται.
 Τρέχουν τα πραγματικά ``director.main`` και ``client.main`` ως διεργασίες, με
@@ -6,8 +6,8 @@
 
 ΜΟΝΟ ΓΙΑ ΔΟΚΙΜΕΣ: το κανάλι συντονισμού (TCP 50557, UDP beacon 50558) είναι χωρίς
 κρυπτογράφηση και μεταφέρει μόνο δημόσια πιστοποιητικά και εντολές δοκιμής. Δεν είναι
-μηχανισμός εγγραφής· η πραγματική εγγραφή με SAS (4.2A2, TCP 50559) ελέγχεται στα
-βήματα 11–17 με νέα, ξεχωριστή συσκευή δοκιμής (εγγραφή χωρίς αναμονή του Client).
+μηχανισμός εγγραφής· η πραγματική εγγραφή με κωδικό εγκατάστασης (TCP 50559) ελέγχεται
+στα βήματα 11–17 με νέες, ξεχωριστές συσκευές δοκιμής (αυτόματη έγκριση).
 
     Linux:    tools/mtls_live_test.sh
     Windows:  powershell -ExecutionPolicy Bypass -File tools\\mtls_live_test.ps1
@@ -30,6 +30,9 @@ import uuid
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.install_code_support import (TEST_CODE, client_id, install,  # noqa: E402
+                                        manager_args, wait_approved)
+
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PORT = 50557
 BEACON_PORT = 50558
@@ -39,6 +42,7 @@ OTHER_ROOM = "C2627-Γ2"
 JOINED = ") συνδέθηκε"
 NEW_NAME = "Board1"
 RENAMED = "Board 2"
+WRONG_CODE = "AAAA-BBBB-CCCC"
 NO_EXPIRY = datetime.datetime(9999, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc)
 
 
@@ -173,7 +177,10 @@ class DirectorRun:
         return reply
 
     def start_director(self, *extra: str) -> Process:
-        self.director = Process(["-m", "director.main", *self.tls(),
+        from shared.install_code import store_path
+        # Γνωστός κωδικός μόνο την πρώτη φορά· μετά μένει όποιος ισχύει (βήματα 13, 17).
+        code = [] if store_path(self.registry).exists() else manager_args()
+        self.director = Process(["-m", "director.main", *self.tls(), *code,
                                  "--director-id-file", str(self.director_id), *extra],
                                 label="Manager")
         if self.director.wait_for("Manager ακούει", timeout=15) is None:
@@ -215,35 +222,6 @@ class DirectorRun:
         self.channel = Channel(connection)
         self.channel.send(cmd="hello", director_cert=self.cert.read_text(encoding="ascii"))
         self.channel.receive()
-
-    def enroll(self, director: Process, profile: str = "board", name: str = NEW_NAME):
-        """Μία συσκευή ζητά εγγραφή· ο Client κλείνει μόνος του αμέσως μετά τον κωδικό.
-
-        Επιστρέφει την απάντηση του Client (κωδικός, rc, διάρκεια) και τη γραμμή
-        «Νέο αίτημα» του Manager (ή None)."""
-        mark = director.mark()
-        reply = self.ask_client("enroll", profile=profile, room=ROOM, name=name)
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {name}", since=mark,
-                                 timeout=5 if reply.get("sas") else 1)
-        # Όπως ο διαχειριστής: το ID βρίσκεται από τη λίστα του Manager (αίθουσα/όνομα).
-        reply["short"] = line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else None
-        return reply, line, mark
-
-    @staticmethod
-    def wrong(code: str, offset: int = 1) -> str:
-        return f"{(int(code) + offset) % 1000000:06d}"
-
-    def pending_ids(self, director: Process) -> list[str]:
-        mark = director.mark()
-        director.send("pending")
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and not (
-                director.seen("| λήγει", since=mark) or director.seen("Δεν υπάρχουν", since=mark)):
-            time.sleep(0.05)
-        time.sleep(0.3)  # υπόλοιπες γραμμές της λίστας
-        with director._cond:
-            rows = [line for line in director.lines[mark:] if "| λήγει" in line]
-        return [row.split("|")[0].split()[-1] for row in rows]
 
     def run(self) -> int:
         from cryptography import x509
@@ -349,58 +327,61 @@ class DirectorRun:
                         reason is not None and joined is not None)
             self.ask_client("stop_client")
 
-            # 11. Εγγραφή 4.2A2: 3 λάθος κωδικοί απορρίπτουν το συγκεκριμένο αίτημα.
+            # 11. Λάθος κωδικός εγκατάστασης: ο Client τερματίζει με 3, καμία εγγραφή.
             # Η θύρα εγγραφής είναι ανοιχτή από την εκκίνηση (χωρίς enroll on).
             opened = director.wait_for("[Εγγραφή] Ενεργή TLS θύρα", timeout=10)
-            reply, line, _ = self.enroll(director)
-            short = reply["short"]
-            outcomes = []
-            for attempt, expected in ((1, "Απομένουν 2 προσπάθειες"),
-                                      (2, "Απομένει 1 προσπάθεια"),
-                                      (3, "απορρίφθηκε")):
-                mark = director.mark()
-                director.send(f"approve {short} {self.wrong(reply['sas'], attempt)}")
-                seen = director.wait_for("Λάθος κωδικός", short, expected, since=mark,
-                                         timeout=10)
-                outcomes.append(seen is not None and
-                                (short in self.pending_ids(director)) == (attempt < 3))
+            mark = director.mark()
+            reply = self.ask_client("install", profile="board", room=ROOM, name=NEW_NAME,
+                                    code=WRONG_CODE)
+            # Ο Manager αποδεικνύει πρώτος ότι ξέρει τον κωδικό· με λάθος κωδικό ο Client
+            # κλείνει χωρίς να στείλει τίποτα, οπότε ο Manager βλέπει μόνο απόρριψη.
+            refused = director.wait_for("[Εγγραφή] Απόρριψη", since=mark, timeout=10)
             _, listing = self.cli("--list-clients")
-            self.result("11. Λάθος κωδικός: 3 προσπάθειες, μετά απόρριψη, καμία έγκριση",
-                        opened is not None and line is not None and all(outcomes)
-                        and reply["client_id"] not in listing, f"προσπάθειες {outcomes}")
+            self.result("11. Λάθος κωδικός εγκατάστασης: απόρριψη, καμία εγγραφή",
+                        opened is not None and reply["rc"] == 3 and reply["wrong"]
+                        and refused is not None and reply["client_id"] not in listing,
+                        f"rc {reply['rc']}")
 
-            # 12. Ο Client κλείνει αμέσως· ο Manager δεν δείχνει τον κωδικό
-            reply, line, mark = self.enroll(director)
-            board_id, short, code = reply["client_id"], reply["short"], reply["sas"]
-            listed = self.pending_ids(director)
-            self.result("12. Ο Client δείχνει κωδικό και κλείνει· ο Manager τον κρύβει",
-                        reply["rc"] == 0 and reply["seconds"] < 15 and code is not None
-                        and line is not None and short in listed
-                        and not director.seen(code, since=mark),
-                        f"κωδικός {code}, Client έκλεισε σε {reply['seconds']:.1f}s")
-
-            # 13. Ένα λάθος, επανεκκίνηση Manager (ο μετρητής μένει), έγκριση με κλειστό Client
+            # 12. Σωστός κωδικός: αυτόματη έγκριση, ο Client κλείνει αμέσως,
+            # ο Manager δεν γράφει ποτέ τον κωδικό στην έξοδο.
             mark = director.mark()
-            director.send(f"approve {short} {self.wrong(code)}")
-            first = director.wait_for("Λάθος κωδικός", "Απομένουν 2", since=mark, timeout=10)
-            self.stop_director()
-            director = self.start_director()
-            kept = short in self.pending_ids(director)
-            mark = director.mark()
-            director.send(f"approve {short} {self.wrong(code, 2)}")
-            second = director.wait_for("Λάθος κωδικός", "Απομένει 1 προσπάθεια", since=mark,
-                                       timeout=10)
-            mark = director.mark()
-            director.send(f"approve {short} {code}")
-            approved = director.wait_for(f"Εγκρίθηκε: {ROOM} | {NEW_NAME} | {board_id}",
-                                         since=mark, timeout=10)
+            reply = self.ask_client("install", profile="board", room=ROOM, name=NEW_NAME,
+                                    code=TEST_CODE)
+            board_id = reply["client_id"]
+            line = wait_approved(director, ROOM, NEW_NAME, since=mark)
             _, listing = self.cli("--list-clients")
             rows = [row for row in listing.splitlines() if board_id in row]
-            self.result("13. Αίτημα και μετρητής λαθών μένουν μετά από επανεκκίνηση· "
-                        "έγκριση με κλειστό Client",
-                        first is not None and kept and second is not None
-                        and approved is not None
-                        and len(rows) == 1 and rows[0].endswith("approved"))
+            self.result("12. Σωστός κωδικός: αυτόματη έγκριση, ο Client κλείνει αμέσως",
+                        reply["rc"] == 0 and reply["seconds"] < 15 and line is not None
+                        and "(κωδικός εγκατάστασης)" in line
+                        and len(rows) == 1 and rows[0].endswith("approved")
+                        and not director.seen(TEST_CODE),
+                        f"Client έκλεισε σε {reply['seconds']:.1f}s")
+
+            # 13. Νέος κωδικός από την κονσόλα, επανεκκίνηση Manager: ο παλιός
+            # απορρίπτεται, ο νέος εγκρίνει (και ο μετρητής χρήσεων μετρά).
+            mark = director.mark()
+            director.send("install-code")
+            usage = director.wait_for("Κωδικός εγκατάστασης:", "χρήσεις: 1", NEW_NAME,
+                                      since=mark, timeout=10)
+            mark = director.mark()
+            director.send("install-code new confirm")
+            shown = director.wait_for("Κωδικός εγκατάστασης:", since=mark, timeout=10)
+            new_code = shown.split("Κωδικός εγκατάστασης:")[1].split("|")[0].strip() \
+                if shown else ""
+            self.stop_director()
+            director = self.start_director()
+            old = self.ask_client("install", profile="late1", room=ROOM, name="Late1",
+                                  code=TEST_CODE)
+            mark = director.mark()
+            fresh = self.ask_client("install", profile="late1", room=ROOM, name="Late1",
+                                    code=new_code)
+            line = wait_approved(director, ROOM, "Late1", since=mark)
+            self.result("13. Νέος κωδικός: ο παλιός απορρίπτεται, ο νέος εγκρίνει "
+                        "(και μετά από επανεκκίνηση)",
+                        usage is not None and new_code not in ("", TEST_CODE)
+                        and old["rc"] == 3 and fresh["rc"] == 0 and line is not None,
+                        f"παλιός rc {old['rc']}, νέος rc {fresh['rc']}")
 
             # 14. Η νέα συσκευή συνδέεται μόνη της
             mark = director.mark()
@@ -428,27 +409,30 @@ class DirectorRun:
             self.result("16. set-name: νέο όνομα στον Manager και στον Client",
                         changed is not None and hints.get("name") == RENAMED,
                         f"hints {hints}")
-            self.ask_client("stop_client")
 
-            # 17. Όριο εκκρεμών αιτημάτων (50 στην κανονική χρήση, 1 εδώ για συντομία):
-            # πάνω από το όριο ο Client παίρνει μήνυμα· μόλις απαντηθεί ένα, χωρά νέο.
-            self.stop_director()
-            director = self.start_director("--max-pending-requests", "1")
-            opened = director.wait_for("[Εγγραφή] Ενεργή TLS θύρα", timeout=10)
-            first, first_line, _ = self.enroll(director, profile="late1", name="Late1")
-            full, full_line, _ = self.enroll(director, profile="late2", name="Late2")
+            # 17. Ανάκληση με νέο κωδικό: αποσυνδέεται μόνο αυτός ο υπολογιστής και
+            # ο κωδικός του βήματος 13 παύει να ισχύει.
             mark = director.mark()
-            director.send(f"deny {first['short']}")
-            denied = director.wait_for("Απορρίφθηκε", since=mark, timeout=10)
-            again, again_line, _ = self.enroll(director, profile="late2", name="Late2")
-            self.result("17. Όριο αιτημάτων: το επιπλέον απορρίπτεται με μήνυμα, "
-                        "μετά χωρά νέο",
-                        opened is not None and first_line is not None
-                        and full.get("sas") is None and full["rc"] != 0
-                        and full.get("full") and full_line is None
-                        and denied is not None and again_line is not None,
-                        f"Late1 {first_line is not None}, Late2 πλήρες {full.get('full')}, "
-                        f"μετά την απόρριψη {again_line is not None}")
+            director.send(f"revoke {board_id} new-code")
+            shown = director.wait_for("Νέος κωδικός εγκατάστασης:", since=mark, timeout=10)
+            revoked_code = shown.split(":", 1)[1].strip() if shown else ""
+            left = director.wait_for(board_id, "αποσυνδέθηκε", since=mark, timeout=10)
+            self.ask_client("stop_client")
+            old = self.ask_client("install", profile="late2", room=ROOM, name="Late2",
+                                  code=new_code)
+            mark = director.mark()
+            fresh = self.ask_client("install", profile="late2", room=ROOM, name="Late2",
+                                    code=revoked_code)
+            line = wait_approved(director, ROOM, "Late2", since=mark)
+            _, listing = self.cli("--list-clients")
+            rows = [row for row in listing.splitlines() if board_id in row]
+            self.result("17. Ανάκληση με νέο κωδικό: αποσύνδεση, ο προηγούμενος κωδικός "
+                        "παύει, ο νέος εγκρίνει",
+                        shown is not None and revoked_code not in ("", new_code)
+                        and left is not None and old["rc"] == 3 and fresh["rc"] == 0
+                        and line is not None and len(rows) == 1
+                        and rows[0].endswith("revoked"),
+                        f"προηγούμενος rc {old['rc']}, νέος rc {fresh['rc']}")
         except Exception as exc:  # η δοκιμή αναφέρει, δεν κρύβει
             self.result("Απρόσμενο σφάλμα δοκιμής", False, f"{type(exc).__name__}: {exc}")
         finally:
@@ -516,29 +500,16 @@ class ClientRun:
                 "cert_pem": (credentials / "client-cert.pem").read_text(encoding="ascii"),
                 "new_key_message": self.client.seen("Δημιουργήθηκε νέο κλειδί")}
 
-    def enroll(self, profile: str, room: str, name: str) -> dict:
-        """``client.main --enroll``: ο Client δείχνει τον κωδικό και τερματίζει μόνος του."""
+    def install(self, profile: str, room: str, name: str, code: str) -> dict:
+        """``client.main --install-code``: εγγραφή και αυτόματη έγκριση, μετά τερματισμός."""
         started = time.monotonic()
-        process = Process(["-m", "client.main", *self.paths(profile), "--enroll",
-                           "--room", room, "--computer-name", name, *self.host_args()],
-                          label="Εγγραφή")
-        try:
-            rc = process.proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            process.stop()
-            rc = None
-        seconds = time.monotonic() - started
-        # Σειρά εμφάνισης (απόφαση χρήστη): Αίθουσα | Υπολογιστής | Κωδικός | Λήξη
-        line = process.wait_for("Αίθουσα:", "| Υπολογιστής:", "| Κωδικός:", "| Λήξη:",
-                                timeout=1)
-        ok = line is not None and (line.index("Αίθουσα:") < line.index("Υπολογιστής:")
-                                   < line.index("Κωδικός:") < line.index("Λήξη:"))
-        sas = line.split("Κωδικός:")[1].split("|")[0].strip() if ok else None
-        identity = json.loads(Path(self.paths(profile)[3]).read_text(encoding="utf-8"))
-        full = process.seen("Πάρα πολλά αιτήματα εγγραφής")
-        return {"client_id": identity["client_id"], "sas": sas, "rc": rc, "seconds": seconds,
-                "full": full}
-
+        folder = self.work / f"ca-{profile}"
+        folder.mkdir(exist_ok=True)
+        rc, process = install(Process, [*self.paths(profile), *self.host_args()], folder,
+                              room=room, name=name, code=code, timeout=30)
+        return {"client_id": client_id(Path(self.paths(profile)[3])), "rc": rc,
+                "seconds": time.monotonic() - started,
+                "wrong": process.seen("Ο κωδικός δεν έγινε δεκτός")}
 
     def read_hints(self, profile: str, **expected) -> dict:
         """Τα hints γράφονται όταν φτάσουν οι ρυθμίσεις· περιμένουμε λίγο."""
@@ -571,9 +542,9 @@ class ClientRun:
                     elif cmd == "start_client":
                         channel.send(**self.start_client(message["room"], message["new_key"],
                                                          message.get("profile", "main")))
-                    elif cmd == "enroll":
-                        channel.send(**self.enroll(message["profile"], message["room"],
-                                                   message["name"]))
+                    elif cmd == "install":
+                        channel.send(**self.install(message["profile"], message["room"],
+                                                    message["name"], message["code"]))
                     elif cmd == "read_hints":
                         args = {k: v for k, v in message.items() if k != "cmd"}
                         channel.send(hints=self.read_hints(**args))

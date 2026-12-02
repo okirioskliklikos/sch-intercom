@@ -157,15 +157,15 @@ class LiveTest:
 
     def s03_enroll(self):
         model = self.gui.window.security
-        code = self.a.enroll(self.pc.cert)
-        request = self.gui.wait(lambda: next((r for r in model.requests()
-                                              if r.name == self.a.name), None), timeout=10)
-        if request is None or code is None:
-            return False, "δεν βρέθηκε το αίτημα"
-        decision = model.approve(request.request_id, code)
+        rc = self.a.enroll(self.pc.cert)
+        card = self.gui.wait(lambda: next((r for r in model.requests()
+                                           if r.auto and r.name == self.a.name), None),
+                             timeout=10)
         self.a.start(self.pc.cert)
         online = self.gui.wait(lambda: self.gui.online(self.a.client_id), timeout=40)
-        return decision.ok and online, f"έγκριση {decision.ok}, online {online}"
+        return (rc == 0 and card is not None and online,
+                f"κωδικός εγκατάστασης rc {rc}, «Εγκρίθηκε αυτόματα» {card is not None}, "
+                f"online {online}")
 
     def s04_appearance_tab(self):
         page = self.open_appearance()

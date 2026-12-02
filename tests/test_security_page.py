@@ -17,15 +17,16 @@ from unittest import mock
 from shared.ui.offscreen import use_offscreen
 use_offscreen()  # offscreen· στα Windows και γραμματοσειρές του συστήματος
 
+from director.auto_approvals import AutoApprovals, path_for
 from director.main import RegistryTrust
-from director.security import (LAST_SEEN_SAVE_SECONDS, TEXT_APPROVED, TEXT_DENIED,
-                               TEXT_EXPIRED, TEXT_JUST_NOW, TEXT_NEVER, TEXT_REJECTED,
-                               LastSeenStore, full_text, requests_status, wrong_code_text,
-                               SecurityModel, ago_text, expires_text, last_seen_path)
+from director.security import (CODE_MASKED, LAST_SEEN_SAVE_SECONDS, TAG_AUTO,
+                               TEXT_JUST_NOW, TEXT_NEVER, TEXT_OK_ALL,
+                               LastSeenStore, SecurityModel, ago_text, code_usage_text,
+                               day_time_text, expires_text, last_seen_path, requests_text)
+from shared import install_code as ic
 from shared.client_registry import SignedClientRegistry
 from shared.device_identity import create_device_identity
-from shared.enrollment import (MAX_PENDING, REQUEST_TTL, TEXT_FULL, EnrollmentServer,
-                               RequestsFullError, enroll_client, make_request)
+from shared.enrollment import EnrollmentServer, enroll_with_code, make_request
 from tests.tls_support import LocalTLSFixture
 
 try:
@@ -34,7 +35,7 @@ try:
     from PySide6.QtWidgets import QApplication
     from director.qt_gui import DirectorWindow, create_application, release_window
     from PySide6.QtWidgets import QLabel, QPushButton
-    from director.qt_security import RESULT_SECONDS
+    from director.qt_security import RevokeDialog
 except ImportError as exc:  # pragma: no cover - εξαρτάται από το περιβάλλον
     QT_ERROR = str(exc)
 else:
@@ -86,9 +87,10 @@ class TextTests(unittest.TestCase):
 
     def test_expiry_says_today_tomorrow_or_date(self):
         now = time.mktime((2026, 11, 22, 7, 12, 0, 0, 0, -1))
+        self.assertEqual(day_time_text(now - 86400, now), "χθες 07:12")
         self.assertEqual(expires_text(now + 3600, now), "λήγει σήμερα 08:12")
-        self.assertEqual(expires_text(now + REQUEST_TTL, now), "λήγει αύριο 07:12")
-        self.assertEqual(expires_text(now + 2 * REQUEST_TTL, now), "λήγει 24/11 07:12")
+        self.assertEqual(expires_text(now + 86400, now), "λήγει αύριο 07:12")
+        self.assertEqual(expires_text(now + 2 * 86400, now), "λήγει 24/11 07:12")
 
 
 class LastSeenTests(unittest.TestCase):
@@ -162,6 +164,9 @@ class LastSeenTests(unittest.TestCase):
                 self.assertIsNone(self.store().get("b"))
 
 
+CODE = "K7QF-M2XP-9ARD"
+
+
 class SecurityFixture(LocalTLSFixture):
     def setUp(self):
         super().setUp()
@@ -172,44 +177,36 @@ class SecurityFixture(LocalTLSFixture):
         self.registry = SignedClientRegistry(self.registry_file, self.cert, self.key)
         self.trust = RegistryTrust(self.registry, self.cert, self.key)
         self.clock = Clock(time.time())
-        self.enrollment = EnrollmentServer(self.cert, self.key, self.trust, host="127.0.0.1",
-                                           port=0, pending_file=self.root / "pending.json",
-                                           log=lambda _m: None, clock=self.clock)
+        self.codes = ic.InstallCodeStore(ic.store_path(self.registry_file), clock=self.clock,
+                                         iterations=10_000)
+        self.codes.regenerate(CODE)
+        self.approvals = AutoApprovals(path_for(self.registry_file), clock=self.clock,
+                                       log=lambda _m: None)
+        self.enrollment = EnrollmentServer(self.cert, self.key, self.trust, self.codes,
+                                           host="127.0.0.1", port=0, log=lambda _m: None,
+                                           on_approved=self.approvals.add)
         self.addCleanup(self.enrollment.stop)
-        self.assertTrue(self.enrollment.open())  # όπως στον Director: πάντα ανοιχτή
+        self.assertTrue(self.enrollment.open())  # όπως στον Manager: πάντα ανοιχτή
         self.broadcaster = FakeBroadcaster()
         self.last_seen = LastSeenStore(last_seen_path(self.registry_file), clock=self.clock,
                                        log=lambda _m: None)
         self.model = SecurityModel(self.enrollment, self.trust, self.broadcaster,
-                                   self.last_seen, clock=self.clock)
+                                   self.last_seen, approvals=self.approvals, clock=self.clock)
         self.devices = {}
 
-    def submit(self, room="C2627-Γ1", name="Board1", device="d1"):
-        """Πραγματική υποβολή από «συσκευή» (TLS, υπογραφή)· επιστρέφει (UUID, κωδικό)."""
+    def submit(self, room="C2627-Γ1", name="Board1", device="d1", hostname="DESKTOP-7F3K2"):
+        """Πραγματική εγγραφή «συσκευής» με τον κωδικό εγκατάστασης· επιστρέφει το UUID."""
         if device not in self.devices:
             client_id = str(uuid.uuid4())
             self.devices[device] = (client_id, *create_device_identity(
                 self.root / device, client_id))
         client_id, cert, key, password = self.devices[device]
         request = make_request(client_id, room, name, cert.read_bytes(), key.read_bytes(),
-                               password)
-        opened = self.enrollment.is_open
-        if not opened:
-            self.enrollment.start()
-        try:
-            queued = enroll_client("127.0.0.1", self.enrollment.port, self.cert,
-                                   "school-intercom-director", request)
-        finally:
-            if not opened:
-                self.enrollment.stop()
-        return client_id, queued["code"]
+                               password, hostname=hostname)
+        enroll_with_code("127.0.0.1", self.enrollment.port, self.codes.code(), request)
+        return client_id
 
-    def request_id(self, room="C2627-Γ1", name="Board1"):
-        [rid] = [r.request_id for r in self.model.requests() if (r.room, r.name) == (room, name)]
-        return rid
-
-    def wrong(self, code, offset=1):
-        return f"{(int(code) + offset) % 1000000:06d}"
+    approve = approved = submit
 
 
 class SecurityModelTests(SecurityFixture, unittest.TestCase):
@@ -219,9 +216,8 @@ class SecurityModelTests(SecurityFixture, unittest.TestCase):
         self.assertIsNone(self.model.port_notice())
         self.assertFalse(hasattr(self.model, "set_port_open"))
 
-    def test_busy_port_reports_notice_and_approval_still_works(self):
+    def test_busy_port_reports_notice(self):
         self.enrollment.stop()
-        client_id, code = self.submit()
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", 0))
             busy.listen(1)
@@ -229,107 +225,59 @@ class SecurityModelTests(SecurityFixture, unittest.TestCase):
             self.assertFalse(self.enrollment.open())
         notice = self.model.port_notice()
         self.assertIn(f"Η θύρα εγγραφής {self.enrollment.port} δεν άνοιξε", notice)
-        result = self.model.approve(self.request_id(), code)
-        self.assertTrue(result.ok)
-        self.assertIsNotNone(self.registry.approved_entry(client_id))
 
-    def test_limit_is_fifty_requests(self):
-        self.assertEqual(MAX_PENDING, 50)
-        self.assertEqual(full_text(50), "Συμπληρώθηκε το όριο (50)")
+    def test_requests_text(self):
+        self.assertEqual(requests_text(0), "")
+        self.assertEqual(requests_text(1), "1 αίτηση")
+        self.assertEqual(requests_text(3), "3 αιτήσεις")
 
-    def test_requests_status_indicator(self):
-        # Απόφαση χρήστη 22/11/2026: κόκκινο «N/50» από τα 45, γκρι πλήθος πριν.
-        self.assertEqual(requests_status(0), ("", False))
-        self.assertEqual(requests_status(1), ("1 αίτημα", False))
-        self.assertEqual(requests_status(44), ("44 αιτήματα", False))
-        self.assertEqual(requests_status(45), ("45/50 αιτήματα", True))
-        self.assertEqual(requests_status(49), ("49/50 αιτήματα", True))
-        self.assertEqual(requests_status(50), ("Συμπληρώθηκε το όριο (50)", True))
-        self.assertEqual(wrong_code_text(2), "Λάθος κωδικός · απομένουν 2")
-        self.assertEqual(wrong_code_text(1), "Λάθος κωδικός · απομένει 1")
-
-    def test_full_list_rejects_new_requests_until_one_is_answered(self):
-        with mock.patch.object(self.enrollment, "_max_pending", 2):
-            _first, code = self.submit(name="PC1", device="d1")
-            self.submit(name="PC2", device="d2")
-            self.assertTrue(self.enrollment.is_full)
-            self.assertIsNone(self.model.port_notice())
-            self.assertEqual(self.model.requests_status(2), (full_text(2), True))
-            with self.assertRaises(RequestsFullError) as caught:
-                self.submit(name="PC3", device="d3")
-            self.assertEqual(str(caught.exception), TEXT_FULL)
-            self.assertEqual(len(self.model.requests()), 2)
-            # Νέο αίτημα του ίδιου υπολογιστή αντικαθιστά το παλιό και δεν μετρά διπλά.
-            self.submit(name="PC2", device="d2")
-            self.assertEqual(len(self.model.requests()), 2)
-            # Μόλις απαντηθεί ένα, χωρά νέο.
-            self.assertTrue(self.model.approve(self.request_id(name="PC1"), code).ok)
-            self.assertFalse(self.enrollment.is_full)
-            self.submit(name="PC3", device="d3")
-            self.assertEqual(len(self.model.requests()), 2)
-
-    def test_expired_requests_free_the_list(self):
-        with mock.patch.object(self.enrollment, "_max_pending", 1):
-            self.submit(name="PC1", device="d1")
-            self.assertTrue(self.enrollment.is_full)
-            self.clock.now += REQUEST_TTL + 1
-            self.assertFalse(self.enrollment.is_full)
-            self.submit(name="PC2", device="d2")
-            self.assertEqual([r.name for r in self.model.requests()], ["PC2"])
-
-    def test_requests_newest_first_without_code(self):
-        self.submit(name="Board1", device="d1")
+    def test_auto_approval_cards_newest_first_with_reason(self):
+        # Δ (απόφαση χρήστη 2/12/2026): κάθε έγκριση χωρίς κλικ γίνεται κάρτα.
+        self.submit(name="Board1", device="d1", hostname="BOARD-G1")
         self.clock.now += 120
-        _cid, code = self.submit(name="PC", device="d2")
+        self.submit(room="C2627-Δ1", name="PC", device="d2", hostname="DESKTOP-4H2KX")
         requests = self.model.requests()
-        self.assertEqual([r.title for r in requests], ["C2627-Γ1 · PC", "C2627-Γ1 · Board1"])
-        meta = requests[1].meta(self.clock.now)
-        self.assertTrue(meta.startswith(f"ID {requests[1].short_id} · πριν 2 λεπτά · λήγει"))
-        self.assertNotIn(code, repr(requests))
+        self.assertEqual([r.title for r in requests], ["C2627-Δ1 · PC", "C2627-Γ1 · Board1"])
+        self.assertTrue(all(r.auto for r in requests))
+        self.assertEqual(requests[0].reason(),
+                         "Με κωδικό εγκατάστασης · όνομα Windows <b>DESKTOP-4H2KX</b>")
+        self.assertEqual(requests[1].meta(self.clock.now), "πριν 2 λεπτά · 127.0.0.1")
+        self.assertNotIn(CODE, repr(requests))
+        # Τα αρχεία καταγραφής επιβιώνουν επανεκκίνηση, μέχρι το «Εντάξει».
+        again = AutoApprovals(path_for(self.registry_file))
+        self.assertEqual(len(again.records()), 2)
 
-    def test_three_wrong_codes_then_rejected(self):
-        client_id, code = self.submit()
-        rid = self.request_id()
-        first = self.model.approve(rid, self.wrong(code, 1))
-        second = self.model.approve(rid, self.wrong(code, 2))
-        third = self.model.approve(rid, self.wrong(code, 3))
-        self.assertEqual((first.text, first.final), (wrong_code_text(2), False))
-        self.assertEqual(second.text, wrong_code_text(1))
-        self.assertEqual((third.text, third.final, third.ok), (TEXT_REJECTED, True, False))
+    def test_dismiss_and_dismiss_all(self):
+        self.submit(name="A", device="a")
+        self.submit(name="B", device="b")
+        self.submit(name="C", device="c")
+        first = self.model.requests()[0]
+        self.model.dismiss(first.request_id)
+        self.assertEqual(len(self.model.requests()), 2)
+        self.assertEqual(self.model.dismiss_all(), 2)
         self.assertEqual(self.model.requests(), [])
-        self.assertIsNone(self.registry.approved_entry(client_id))
+        self.assertEqual(AutoApprovals(path_for(self.registry_file)).records(), [])
 
-    def test_short_code_is_not_counted_as_attempt(self):
-        _client_id, code = self.submit()
-        rid = self.request_id()
-        for typed in ("", "123", "12a456", "1234567"):
-            result = self.model.approve(rid, typed)
-            self.assertEqual((result.text, result.final), ("Ο κωδικός έχει 6 ψηφία", False))
-        for offset in (1, 2):
-            self.assertFalse(self.model.approve(rid, self.wrong(code, offset)).final)
-        self.assertEqual(self.model.approve(rid, code).text, TEXT_APPROVED)
+    def test_revoke_with_new_code_changes_only_the_code(self):
+        a = self.submit(name="A", device="a")
+        b = self.submit(name="B", device="b")
+        self.assertIsNone(self.model.revoke(a))
+        self.assertEqual(self.codes.code(), CODE)
+        new = self.model.revoke(b, new_code=True)
+        self.assertNotEqual(new, CODE)
+        self.assertEqual(self.codes.code(), new)
+        self.assertEqual(self.model.rooms(), [])
 
-    def test_correct_code_approves_even_with_port_closed(self):
-        client_id, code = self.submit()
-        self.enrollment.stop()
-        self.assertFalse(self.enrollment.is_open)
-        result = self.model.approve(self.request_id(), code)
-        self.assertEqual((result.text, result.ok, result.final), (TEXT_APPROVED, True, True))
-        entry = self.registry.approved_entry(client_id)
-        self.assertEqual((entry["room"], entry["name"]), ("C2627-Γ1", "Board1"))
-
-    def test_deny_and_answered_request(self):
-        client_id, _code = self.submit()
-        rid = self.request_id()
-        self.assertEqual(self.model.deny(rid).text, TEXT_DENIED)
-        self.assertEqual(self.model.deny(rid).text, TEXT_EXPIRED)
-        self.assertEqual(self.model.approve(rid, "123456").text, TEXT_EXPIRED)
-        self.assertIsNone(self.registry.approved_entry(client_id))
-
-    def approve(self, room, name, device):
-        client_id, code = self.submit(room=room, name=name, device=device)
-        self.assertTrue(self.model.approve(self.request_id(room, name), code).ok)
-        return client_id
+    def test_code_usage_text(self):
+        now = time.mktime((2026, 12, 2, 18, 0, 0, 0, 0, -1))
+        self.assertEqual(code_usage_text({"uses": 0, "last_use": None}, now), "—")
+        last = {"at": now - 1680, "room": "Γραφείο", "name": "Board1"}
+        self.assertEqual(code_usage_text({"uses": 14, "last_use": last}, now),
+                         "14 φορές · τελευταία σήμερα 17:32 (Γραφείο · Board1)")
+        self.assertEqual(code_usage_text({"uses": 1, "last_use": None}, now), "1 φορά")
+        self.submit()
+        info = self.codes.info()
+        self.assertEqual((info["uses"], info["last_use"]["name"]), (1, "Board1"))
 
     def test_rooms_grouped_sorted_with_online_and_last_seen(self):
         a = self.approve("C2627-Γ1", "PC", "a")
@@ -402,8 +350,10 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.answers = []
         self.warnings = []
         self.confirm_answer = True
+        self.dialogs = []
+        self.dialog_answer = True
         options = {"clock": self.clock, "ask_text": self.ask, "confirm": self.confirm,
-                   "warn": self.warnings.append}
+                   "warn": self.warnings.append, "dialog_hook": self.dialog}
         mic_broadcaster = _MicBroadcaster(self.broadcaster)
         self.window = DirectorWindow(mic_broadcaster, DirectorMicrophone(FakeStream(),
                                                                          mic_broadcaster),
@@ -422,6 +372,10 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
     def confirm(self, title, text, action):
         self.asked.append((title, text))
         return self.confirm_answer
+
+    def dialog(self, dialog):
+        self.dialogs.append(dialog)
+        return self.dialog_answer
 
     def test_selected_tab_text_fits_in_bold(self):
         # Windows 24/11/2026: το έντονο «Υπολογιστές» κοβόταν αριστερά-δεξιά.
@@ -459,71 +413,38 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         # Κεφαλίδα ενότητας: τίτλος + ένδειξη πλήθους (κενή χωρίς αιτήματα), χωρίς κουμπιά.
         head = page.request_count.parentWidget()
         visible = [w.text() for w in head.findChildren(QLabel) if w.isVisibleTo(page)]
-        self.assertEqual(visible, ["Νέες εγγραφές", ""])
-        self.assertEqual(head.findChildren(QPushButton), [])
+        self.assertEqual(visible, ["Αιτήσεις", ""])
+        self.assertTrue(page.dismiss_all_button.isHidden())
 
-    def test_full_list_notice_on_page(self):
-        with mock.patch.object(self.enrollment, "_max_pending", 1):
-            self.submit()
-            self.page.refresh()
-            self.assertFalse(self.page.port_notice.isVisible())
-            self.assertEqual(self.page.request_count.text(), full_text(1))
-            self.assertEqual(self.page.request_count.property("warn"), "true")
-            self.assertEqual(len(self.page.request_rows), 1)
-        self.page.refresh()
-        self.assertEqual(self.page.request_count.text(), "1 αίτημα")
-        self.assertEqual(self.page.request_count.property("warn"), "false")
-
-    def test_request_row_wrong_codes_and_code_never_shown(self):
-        client_id, code = self.submit()
+    def test_auto_card_shows_how_and_ok_dismisses(self):
+        # Mockup kodikos-egkatastasis/aitiseis: πράσινη ετικέτα, έντονος υπολογιστής,
+        # «Με κωδικό εγκατάστασης · όνομα Windows …», χρόνος · IP και «Εντάξει».
+        client_id = self.submit(hostname="DESKTOP-4H2KX")
         self.page.refresh()
         [row] = self.page.request_rows.values()
+        self.assertEqual((row.tag.text(), row.tag.property("tone")), (TAG_AUTO, "ok"))
         self.assertEqual(row.title.text(), "C2627-Γ1 · Board1")
-        self.assertIn("λήγει αύριο", row.meta.text())
-        self.assertFalse(any(code in text for text in self.page.visible_texts()))
-        QTest.keyClicks(row.code, "12ab3")  # δεκτά μόνο ψηφία
-        self.assertEqual(row.code.text(), "123")
-        row.code.setText(self.wrong(code))
-        row.approve.click()
-        self.assertEqual(row.result.text(), wrong_code_text(2))
-        self.assertFalse(row.actions.isHidden())
-        self.assertEqual(row.code.text(), "")
-        for offset in (2, 3):
-            row.code.setText(self.wrong(code, offset))
-            row.approve.click()
-        self.assertEqual(row.result.text(), TEXT_REJECTED)
-        self.assertTrue(row.actions.isHidden())
-        self.assertIsNone(self.registry.approved_entry(client_id))
-
-    def test_approve_then_row_disappears_and_computer_listed(self):
-        client_id, code = self.submit()
-        self.page.refresh()
-        [row] = self.page.request_rows.values()
-        row.code.setText(code)
-        row.code.returnPressed.emit()
-        self.assertEqual(row.result.text(), TEXT_APPROVED)
-        self.assertEqual(row.result.property("ok"), "true")
-        self.assertIn(client_id, self.page.computer_rows)
-        self.assertEqual(self.page.totals.text(), "1 υπολογιστής · 0 online")
-        self.page.refresh()
-        self.assertIn(row, self.page.request_rows.values())  # το αποτέλεσμα μένει ορατό
-        self.clock.now += RESULT_SECONDS + 1
-        self.page.refresh()
+        self.assertIn("DESKTOP-4H2KX", row.reason.text())
+        self.assertEqual(row.meta.text(), "μόλις τώρα · 127.0.0.1")
+        self.assertEqual(self.page.request_count.text(), "1 αίτηση")
+        self.assertIn(client_id, self.page.computer_rows)  # ήδη εγκεκριμένος
+        self.assertFalse(any(CODE in text for text in self.page.visible_texts()))
+        row.ok.click()
         self.assertEqual(self.page.request_rows, {})
         self.assertFalse(self.page.no_requests.isHidden())
+        self.assertIn(client_id, self.page.computer_rows)
 
-    def test_deny_button(self):
-        self.submit()
+    def test_ok_all_only_with_more_than_one_card(self):
+        self.submit(name="A", device="a")
         self.page.refresh()
-        [row] = self.page.request_rows.values()
-        row.deny.click()
-        self.assertEqual(row.result.text(), TEXT_DENIED)
-        self.assertEqual(self.model.requests(), [])
-
-    def approved(self, room, name, device):
-        client_id, code = self.submit(room=room, name=name, device=device)
-        self.model.approve(self.request_id(room, name), code)
-        return client_id
+        self.assertTrue(self.page.dismiss_all_button.isHidden())
+        self.submit(name="B", device="b")
+        self.page.refresh()
+        self.assertFalse(self.page.dismiss_all_button.isHidden())
+        self.assertEqual(self.page.dismiss_all_button.text(), TEXT_OK_ALL)
+        self.page.dismiss_all_button.click()
+        self.assertEqual(self.page.request_rows, {})
+        self.assertTrue(self.page.dismiss_all_button.isHidden())
 
     def test_computers_grouped_with_indent_and_state(self):
         a = self.approved("C2627-Γ1", "Board1", "a")
@@ -596,12 +517,16 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual(self.page.computer_rows[client_id].name.full_text, "Board 2")
         self.answers = [None]  # Ακύρωση
         self.page.computer_rows[client_id].actions["rename"].trigger()
-        self.confirm_answer = False
+        self.dialog_answer = False
         self.page.computer_rows[client_id].actions["revoke"].trigger()
         self.assertIsNotNone(self.registry.approved_entry(client_id))
-        self.confirm_answer = True
+        self.dialog_answer = True
         self.page.computer_rows[client_id].actions["revoke"].trigger()
+        dialog = self.dialogs[-1]
+        self.assertIsInstance(dialog, RevokeDialog)
+        self.assertTrue(dialog.new_code.isChecked())  # προεπιλογή: νέος κωδικός
         self.assertIsNone(self.registry.approved_entry(client_id))
+        self.assertNotEqual(self.codes.code(), CODE)
         self.assertEqual(self.page.computer_rows, {})
         self.assertEqual(self.warnings, [])
 
@@ -638,39 +563,6 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
                 if self.page.side_by_side:
                     widths.add(self.page.requests_section.width())
         self.assertLessEqual(len(widths), 1)  # σταθερό πλάτος όσο αλλάζει το περιεχόμενο
-
-    def test_request_card_result_top_right_and_buttons_far_right(self):
-        # Απόφαση χρήστη 22/11/2026: κάθε αίτημα δική του κάρτα, αποτέλεσμα πάνω δεξιά,
-        # Έγκριση/Απόρριψη τέρμα δεξιά, μεγάλο πεδίο κωδικού.
-        _client_id, code = self.submit()
-        self.page.refresh()
-        [row] = self.page.request_rows.values()
-        row.code.setText(self.wrong(code))
-        row.approve.click()
-        QApplication.processEvents()
-        self.assertEqual(row.objectName(), "card")
-        self.assertTrue(row.result.isVisible())
-
-        def box(widget):
-            top_left = widget.mapTo(row, widget.rect().topLeft())
-            return top_left.x(), top_left.y(), top_left.x() + widget.width()
-
-        # 5C2 (#mgr-edit-request): η πρώτη γραμμή είναι ID/χρόνοι· πεδία Αίθουσα/Υπολογιστής.
-        self.assertTrue(row.title.isHidden())
-        title_x, title_y, title_right = box(row.meta)
-        result_x, result_y, result_right = box(row.result)
-        self.assertLessEqual(abs(result_y - title_y), row.meta.height())  # ίδια γραμμή
-        self.assertGreaterEqual(result_x, title_right)
-        code_x, _y, code_right = box(row.code)
-        approve_x, _y, approve_right = box(row.approve)
-        deny_x, _y, deny_right = box(row.deny)
-        self.assertLess(code_right, approve_x)
-        self.assertLess(approve_right, deny_x)
-        margin = row.layout().contentsMargins().right()
-        self.assertLessEqual(abs(row.width() - margin - deny_right), 2)
-        self.assertLessEqual(abs(row.width() - margin - result_right), 2)
-        eight_digits = row.code.fontMetrics().horizontalAdvance("0" * 8)
-        self.assertGreater(row.code.width(), eight_digits)
 
     def test_room_cards_fill_rows_and_handle_follows_layout(self):
         for index, room in enumerate(("C2627-Α1", "C2627-Β1", "C2627-Γ1", "C2627-Δ1")):

@@ -36,6 +36,7 @@ if __package__ in (None, ""):
 
 from tools.backup_live_test import (DISCOVERY_PORT, ENROLL_PORT, HOST, PORT,  # noqa: E402
                                     Device, Machine, fingerprint)
+from tools.install_code_support import enrollment_server  # noqa: E402
 from tools.mtls_live_test import JOINED  # noqa: E402
 
 PASSWORD = "ΜόνοΓιαΔοκιμή-2026-gui"
@@ -63,7 +64,6 @@ class GuiManager:
         from director.qt_gui import GuiRuntime
         from director.security import LastSeenStore, last_seen_path
         from shared.client_registry import SignedClientRegistry
-        from shared.enrollment import EnrollmentServer
 
         self.app = app
         self.machine = machine
@@ -75,9 +75,8 @@ class GuiManager:
         self.lock.enter_context(manager_lock(machine.dir))
         registry = SignedClientRegistry(machine.registry, machine.cert, machine.key)
         self.trust = RegistryTrust(registry, machine.cert, machine.key)
-        enrollment = EnrollmentServer(machine.cert, machine.key, self.trust, host=HOST,
-                                      port=ENROLL_PORT,
-                                      pending_file=machine.dir / "enrollment-pending.json")
+        enrollment, approvals = enrollment_server(machine.cert, machine.key, self.trust,
+                                                  machine.registry, host=HOST, port=ENROLL_PORT)
         args = SimpleNamespace(host=HOST, port=PORT, discovery_port=DISCOVERY_PORT,
                                director_id_file=machine.dir / "director.id", device=None,
                                latency="low", registry_file=machine.registry,
@@ -92,7 +91,7 @@ class GuiManager:
                                   trust=self.trust,
                                   last_seen=LastSeenStore(last_seen_path(machine.registry)),
                                   release_lock=self.lock.close, maintenance_options=options,
-                                  quit_app=lambda: None)
+                                  quit_app=lambda: None, approvals=approvals)
         self.window = self.runtime.start()
         self.window.resize(1366, 860)
         self.window.show()
@@ -183,15 +182,15 @@ class LiveTest:
 
     def s02_enroll(self):
         model = self.gui.window.security
-        code = self.a.enroll(self.pc.cert)
-        request = self.gui.wait(lambda: next((r for r in model.requests()
-                                              if r.name == self.a.name), None), timeout=10)
-        if request is None or code is None:
-            return False, "δεν βρέθηκε το αίτημα"
-        decision = model.approve(request.request_id, code)
+        rc = self.a.enroll(self.pc.cert)
+        card = self.gui.wait(lambda: next((r for r in model.requests()
+                                           if r.auto and r.name == self.a.name), None),
+                             timeout=10)
         self.a.start(self.pc.cert)
         online = self.gui.wait(lambda: self.gui.online(self.a.client_id), timeout=40)
-        return decision.ok and online, f"έγκριση {decision.ok}, online {online}"
+        return (rc == 0 and card is not None and online,
+                f"κωδικός εγκατάστασης rc {rc}, «Εγκρίθηκε αυτόματα» {card is not None}, "
+                f"online {online}")
 
     def s03_certificates(self):
         from director import maintenance as m
@@ -289,7 +288,8 @@ class LiveTest:
             dialog.path.setText(str(self.file))
             dialog.password.setText(PASSWORD)
             dialog.load()
-            seen["rows"] = {k: dialog.rows.values[k].text() for k in dialog.rows.values if k != "media"}
+            seen["rows"] = {k: v.text() for k, v in dialog.rows.values.items()
+                            if hasattr(v, "text")}   # όχι τα κουτάκια αντιγράφων
             seen["before_consent"] = dialog.restore.isEnabled()
             seen["consent"] = dialog.consent.text()
             seen["media"] = dialog.media.isChecked() and dialog.info["media_copy_available"]
@@ -350,7 +350,7 @@ class LiveTest:
         mark = director.mark()
         self.a.start(self.pc.cert)
         joined = director.wait_for(self.a.client_id, JOINED, since=mark, timeout=40)
-        enrolled_again = director.seen("Νέο αίτημα", since=mark)
+        enrolled_again = director.seen("[Εγγραφή] Εγκρίθηκε", since=mark)
         self.a.stop()
         self.pc.stop()
         return (backup_role and promoted and joined is not None and not enrolled_again

@@ -23,7 +23,8 @@ if __package__ in (None, ""):
 from shared.device_identity import _write_secret  # noqa: E402
 from shared.manager_key import (is_protected, key_password, password_path,  # noqa: E402
                                 plaintext_pem)
-from tools.backup_live_test import Device, Machine, fingerprint  # noqa: E402
+from tools.backup_live_test import ROOM, Device, Machine, fingerprint  # noqa: E402
+from tools.install_code_support import wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED, child_env  # noqa: E402
 
 TOTAL = 8
@@ -78,12 +79,8 @@ class KeyTest:
         if not self.pc.running():
             return False, "ο Manager δεν ξεκίνησε"
         mark = director.mark()
-        code = self.board.enroll(self.pc.cert)
-        line = director.wait_for("Νέο αίτημα", f"| Board1", since=mark, timeout=10)
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip() if line else "?"
-        mark = director.mark()
-        director.send(f"approve {short} {code}")
-        approved = director.wait_for("Εγκρίθηκε:", since=mark, timeout=10) is not None
+        rc = self.board.enroll(self.pc.cert)
+        approved = rc == 0 and wait_approved(director, ROOM, "Board1", since=mark) is not None
         joined, _ = self.connect(self.pc)
         return approved and joined, f"έγκριση {approved}, σύνδεση mTLS {joined}"
 

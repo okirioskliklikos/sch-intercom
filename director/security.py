@@ -176,19 +176,47 @@ def ago_text(seconds: float) -> str:
     return "πριν " + _plural(seconds // 86400, "ημέρα", "ημέρες")
 
 
-def expires_text(expires: float, now: float) -> str:
-    """«λήγει σήμερα 18:05», «λήγει αύριο 07:12» ή «λήγει 24/11 07:12»."""
-    when = time.localtime(expires)
+def day_time_text(at: float, now: float) -> str:
+    """«σήμερα 17:32», «αύριο 07:12», «χθες 09:05» ή «24/11 07:12»."""
+    when = time.localtime(at)
     today = time.localtime(now)
     clock = time.strftime("%H:%M", when)
     days = (time.mktime((when.tm_year, when.tm_mon, when.tm_mday, 12, 0, 0, 0, 0, -1))
             - time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 12, 0, 0, 0, 0, -1)))
     days = round(days / 86400)
     if days == 0:
-        return f"λήγει σήμερα {clock}"
+        return f"σήμερα {clock}"
     if days == 1:
-        return f"λήγει αύριο {clock}"
-    return f"λήγει {time.strftime('%d/%m', when)} {clock}"
+        return f"αύριο {clock}"
+    if days == -1:
+        return f"χθες {clock}"
+    return f"{time.strftime('%d/%m', when)} {clock}"
+
+
+def expires_text(expires: float, now: float) -> str:
+    """«λήγει σήμερα 18:05», «λήγει αύριο 07:12» ή «λήγει 24/11 07:12»."""
+    return "λήγει " + day_time_text(expires, now)
+
+
+#: Κάρτα «Κωδικός εγκατάστασης» (Δ 2/12/2026, mockup kodikos-egkatastasis #certs).
+CODE_TITLE = "Κωδικός εγκατάστασης"
+CODE_MASKED = "••••-••••-••••"
+TEXT_NEW_CODE = "Νέος κωδικός…"
+TEXT_CODE_PRIMARY_ONLY = "Αλλαγή μόνο στον Κύριο"
+
+
+def code_usage_text(info: dict, now: float) -> str:
+    """«14 φορές · τελευταία σήμερα 17:32 (Γ1 · Board1)» ή «—»."""
+    uses = int(info.get("uses") or 0)
+    if uses <= 0:
+        return "—"
+    text = _plural(uses, "φορά", "φορές")
+    last = info.get("last_use") or {}
+    if isinstance(last.get("at"), (int, float)):
+        text += " · τελευταία " + day_time_text(last["at"], now)
+        if last.get("room") or last.get("name"):
+            text += f" ({room_title(last.get('room') or '', last.get('name') or '')})"
+    return text
 
 
 def check_room(room: str) -> str:

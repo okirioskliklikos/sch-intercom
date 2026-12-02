@@ -1,5 +1,4 @@
-"""5C2: αίτημα αλλαγής αίθουσας/ονόματος (πρωτόκολλο v8, Director, Client, διόρθωση εγγραφής)."""
-import json
+"""5C2: αίτημα αλλαγής αίθουσας/ονόματος (πρωτόκολλο v8, Director, Client)."""
 import queue
 from pathlib import Path
 import socket
@@ -292,24 +291,10 @@ class ChangeModeTests(unittest.TestCase):
         self.assertEqual(st.change_mode(self.snap(st.CONNECTED)), st.MODE_CHANGE)
         self.assertEqual(st.change_mode(self.snap(st.SEARCHING, approved_before=True)),
                          st.MODE_CHANGE)
-        self.assertEqual(st.change_mode(self.snap(st.PENDING, enrollment={"code": "1"})),
-                         st.MODE_AMEND)
+        # Δ: ανακλημένος ή χωρίς εγγραφή → κάρτα κωδικού, όχι «Αλλαγή».
         self.assertEqual(st.change_mode(self.snap(st.REVOKED, approved_before=True)),
-                         st.MODE_ENROLL)
-        self.assertEqual(st.change_mode(self.snap(st.UNAPPROVED)), st.MODE_ENROLL)
-
-    def test_pending_file_keeps_request_id_and_seq(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / st.PENDING_FILE
-            st.save_pending(path, code="482913", room="R", name="N", expires_at=time.time() + 60,
-                            client_id=CID, request_id="rid", seq=3)
-            data = st.load_pending(path, CID)
-            self.assertEqual((data["request_id"], data["seq"]), ("rid", 3))
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            del raw["request_id"], raw["seq"]               # αρχείο πριν από το 5C2
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            data = st.load_pending(path, CID)
-            self.assertEqual((data["request_id"], data["seq"]), (None, 0))
+                         st.MODE_NONE)
+        self.assertEqual(st.change_mode(self.snap(st.UNAPPROVED)), st.MODE_NONE)
 
 
 if __name__ == "__main__":

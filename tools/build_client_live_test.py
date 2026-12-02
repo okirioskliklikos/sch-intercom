@@ -209,19 +209,19 @@ class LiveTest:
             return early
         # Χωρίς αίθουσα: ο εγκαταστάτης ΞΕΚΙΝΑ (άρα δέχεται τα δεδομένα στο τέλος), φτάνει στον δικό
         # μας κώδικα και σταματά πριν αντιγράψει οτιδήποτε. Στο αθόρυβο σταματά ήδη στη σελίδα
-        # «Στοιχεία υπολογιστή» (μήνυμα «Συμπληρώστε αίθουσα…» στο log), πριν από το PrepareToInstall.
+        # στο PrepareToInstall (μήνυμα «Συμπληρώστε αίθουσα…» στο log), πριν από την αντιγραφή.
         # Ο κωδικός εξόδου δεν ελέγχεται ακριβώς (με Inno Setup 7 βγήκε 1 στη δοκιμή της 2/12/2026).
-        code, log = self.run_setup(f"/MANAGERCERT={self.cert}")
+        code, log = self.run_setup()
         tail = [line.strip() for line in log.splitlines()
-                if any(word in line for word in ("ManagerCert=", "PrepareToInstall", "Συμπληρώστε",
+                if any(word in line for word in ("PrepareToInstall", "Συμπληρώστε",
                                                  "exit code", "Exit code", "Aborted", "Deinitializ"))]
         if tail:
             print("   log: " + "\n   log: ".join(tail[-8:]), flush=True)
-        reached = "Συμπληρώστε αίθουσα" in log or "ManagerCert=param" in log
+        reached = "Συμπληρώστε αίθουσα" in log
         ok = code != 0 and reached and not self.home.exists()
         detail = f"κωδικός {code}" if log else f"κωδικός {code}, χωρίς log (ο εγκαταστάτης δεν ξεκίνησε;)"
         if log and not reached:
-            detail += ", δεν έφτασε στον έλεγχο αίθουσας/πιστοποιητικού"
+            detail += ", δεν έφτασε στον έλεγχο αίθουσας"
         elif reached:
             detail += ", σταμάτησε στον έλεγχο αίθουσας χωρίς να αντιγράψει αρχεία"
         if self.home.exists():

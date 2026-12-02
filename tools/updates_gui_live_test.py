@@ -65,7 +65,7 @@ class GuiManager:
         from director.main import RegistryTrust, accept_clients, make_update_server
         from director.qt_gui import GuiRuntime
         from director.security import LastSeenStore, last_seen_path
-        from shared.enrollment import EnrollmentServer
+        from tools.install_code_support import enrollment_server
 
         self.app = app
         self.test = test
@@ -75,9 +75,8 @@ class GuiManager:
         self.lock.enter_context(manager_lock(test.dir))
         registry = SignedClientRegistry(test.registry, test.cert, test.key)
         self.trust = RegistryTrust(registry, test.cert, test.key)
-        enrollment = EnrollmentServer(test.cert, test.key, self.trust, host=HOST,
-                                      port=ENROLL_PORT,
-                                      pending_file=test.dir / "enrollment-pending.json")
+        enrollment, approvals = enrollment_server(test.cert, test.key, self.trust,
+                                                  test.registry, host=HOST, port=ENROLL_PORT)
         args = SimpleNamespace(host=HOST, port=PORT, discovery_port=DISCOVERY_PORT,
                                director_id_file=test.dir / "director.id", device=None,
                                latency="low", registry_file=test.registry,
@@ -90,7 +89,7 @@ class GuiManager:
         inform = lambda _title, text: self.informed.append(text)  # noqa: E731
         self.runtime = GuiRuntime(
             args, accept_clients=secure_accept, stream_microphone=fake_stream,
-            enrollment=enrollment, trust=self.trust,
+            enrollment=enrollment, trust=self.trust, approvals=approvals,
             last_seen=LastSeenStore(last_seen_path(test.registry)),
             release_lock=self.lock.close, quit_app=lambda: None,
             maintenance_options={"inform": inform},

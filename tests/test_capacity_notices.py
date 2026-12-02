@@ -129,11 +129,6 @@ class WindowTests(SecurityFixture, unittest.TestCase):
         self.window.resize(1366, 900)
         self.window.show()
 
-    def approved(self, room, name, device):
-        client_id, code = self.submit(room=room, name=name, device=device)
-        self.model.approve(self.request_id(room, name), code)
-        return client_id
-
     def test_no_bars_normally(self):
         self.window.refresh_capacity()
         self.assertTrue(self.window.full_bar.isHidden())

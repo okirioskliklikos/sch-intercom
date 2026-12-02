@@ -1,8 +1,8 @@
 """Client: σύνδεση στον Director και αναπαραγωγή PCM.
 
-ΠΡΟΣΟΧΗ: πειραματικό TLS v6 με πιστοποιημένη ταυτότητα Client.
-Η δικτυακή εγγραφή με SAS ενεργοποιείται ρητά από τον χρήστη.
-Χρήση μόνο σε ελεγχόμενο δίκτυο δοκιμών.
+Σύνδεση με mTLS (πιστοποιημένη ταυτότητα Client). Η εγγραφή γίνεται με τον κωδικό
+εγκατάστασης του Manager (``--install-code`` ή η κάρτα «Επανεγγραφή» του παραθύρου) και
+εγκρίνεται αυτόματα· ο κωδικός δεν αποθηκεύεται.
 """
 
 import argparse
@@ -27,11 +27,11 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
                              send_hello)
-from shared.enrollment import (ENROLL_PORT, SPONSOR_CLONE, SPONSOR_RESET, amend_enrollment,
-                               make_amend, make_request, make_sponsor, enroll_client)
+from shared.enrollment import (ENROLL_PORT, SPONSOR_CLONE, SPONSOR_RESET, BusyError,
+                               WrongCodeError, check_install_code, enroll_sponsored,
+                               enroll_with_code, make_request, make_sponsor)
 from shared import change_request as cr
 from shared.client_hints import load_hints, save_hints
-from shared.room_names import room_title
 from shared.registry_seen import load_seen, manager_key, record_seen
 from shared.device_identity import create_device_identity, replace_device_identity
 from shared.transport_security import client_context, connect_tls, DEFAULT_SERVER_NAME
@@ -652,6 +652,17 @@ def run_with_reconnect(
                 sleep(delay)
 
 
+def _first_error(errors: list[Exception]) -> Exception:
+    """Από τις αποτυχίες σε κάθε υποψήφιο Manager, η πιο χρήσιμη για τον χρήστη."""
+    for kind in (WrongCodeError, BusyError):
+        for error in errors:
+            if isinstance(error, kind):
+                return error
+    if not errors:
+        return ConnectionError("Δεν βρέθηκε Manager για εγγραφή")
+    return ConnectionError("; ".join(str(error) or type(error).__name__ for error in errors))
+
+
 def build_parser() -> argparse.ArgumentParser:
     # Φάση 5A: ο φάκελος δεδομένων αλλάζει με SCH_INTERCOM_DATA (εγκαταστάτης, δοκιμές).
     data = data_dir()
@@ -678,8 +689,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Νέα ταυτότητα (νέο UUID και κλειδί) και νέα αίτηση εγγραφής, "
                              "π.χ. μετά από αντιγραφή δίσκου· τα παλιά αρχεία μετακινούνται "
                              "σε φάκελο previous-identity-<ημερομηνία>")
-    parser.add_argument("--enroll", action="store_true",
-                        help="Μία αρχική εγγραφή μέσω TLS/SAS, χωρίς εκκίνηση ήχου")
+    parser.add_argument("--install-code", default=None, metavar="ΚΩΔΙΚΟΣ",
+                        help="Εγγραφή με τον κωδικό εγκατάστασης του Manager (π.χ. "
+                             "K7QF-M2XP-9ARD) και αυτόματη έγκριση, χωρίς εκκίνηση ήχου· "
+                             "ο κωδικός δεν αποθηκεύεται")
     parser.add_argument("--enrollment-port", type=int, default=ENROLL_PORT,
                         help="Ξεχωριστή θύρα εγγραφής Manager")
     parser.add_argument("--computer-name", default=None,
@@ -751,6 +764,9 @@ def build_parser() -> argparse.ArgumentParser:
     # Μόνο για το live test 5C1: τι δείχνουν tray/παράθυρο, σε JSON σε κάθε αλλαγή.
     parser.add_argument("--status-dump", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--show-window", action="store_true", help=argparse.SUPPRESS)
+    # Μόνο για live tests: ό,τι γραφτεί σε αυτό το αρχείο μπαίνει στα κουτιά της κάρτας
+    # «Επανεγγραφή»/«Εγγραφή» σαν να το πληκτρολόγησε ο χρήστης (Δ).
+    parser.add_argument("--test-code-file", type=Path, default=None, help=argparse.SUPPRESS)
     # 5C3: δευτερόλεπτα αναμονής ονόματος κλώνου πριν από την αυτόματη αποστολή (δοκιμές).
     parser.add_argument("--clone-name-seconds", type=float, default=st.CLONE_NAME_SECONDS,
                         help=argparse.SUPPRESS)
@@ -800,8 +816,16 @@ def main() -> None:
         apply_local_settings(args, load_settings(args.identity_file.parent))
     except ValueError as exc:
         print(f"[Client] Αγνοούνται οι τοπικές ρυθμίσεις: {exc}", flush=True)
-    if not args.tls_ca.exists():
-        parser.error(f"Λείπει το πιστοποιητικό του Manager: {args.tls_ca} (δώστε --tls-ca)")
+    if args.install_code is not None:
+        from shared.install_code import InstallCodeError, normalize
+        try:
+            normalize(args.install_code)
+        except InstallCodeError as exc:
+            parser.error(str(exc))
+    elif not args.tls_ca.exists():
+        # Δ: χωρίς πιστοποιητικό ο Client περιμένει τον κωδικό εγκατάστασης (κάρτα «Εγγραφή»).
+        print(f"[Client] Δεν υπάρχει ακόμη πιστοποιητικό Manager ({args.tls_ca}). Γράψτε τον "
+              "κωδικό εγκατάστασης στο παράθυρο ή τρέξτε --install-code.", flush=True)
     if args.mute_others and args.announcement_volume is None:
         parser.error("--mute-others απαιτεί --announcement-volume")
     if args.announcement_volume is not None and not 0 <= args.announcement_volume <= 100:
@@ -815,7 +839,6 @@ def main() -> None:
     # μετακινούνται (όχι διαγραφή) και ακολουθεί νέα αίτηση εγγραφής.
     pin_file = args.identity_file.with_name("manager-pin.json")
     data_folder = args.identity_file.parent
-    pending_file = args.identity_file.with_name(st.PENDING_FILE)
     change_file = args.identity_file.with_name(cr.CLIENT_FILE)
     reset_label, old_room = None, previous_room(args.identity_file)
     if args.new_identity:
@@ -858,9 +881,14 @@ def main() -> None:
         except OSError as exc:
             print(f"[Client] Δεν σημειώθηκε το αποτύπωμα του υπολογιστή: {exc}", flush=True)
         ident.update(client_id=client_id, room=room, certfile=certfile, keyfile=keyfile,
-                     password=password,
-                     context=client_context(args.tls_ca, certfile=certfile, keyfile=keyfile,
-                                            password=password))
+                     password=password)
+        refresh_context()
+
+    def refresh_context() -> None:
+        """mTLS context με το πιστοποιητικό του Manager· None πριν από την πρώτη εγγραφή."""
+        ident["context"] = (client_context(args.tls_ca, certfile=ident["certfile"],
+                                           keyfile=ident["keyfile"], password=ident["password"])
+                            if args.tls_ca.exists() else None)
 
     # Με --request-change η --room είναι η ζητούμενη, όχι η αίθουσα της ταυτότητας.
     room_override = None if args.request_change else args.room
@@ -881,24 +909,22 @@ def main() -> None:
 
     # 5C1: κατάσταση για tray/παράθυρο (υπάρχει και χωρίς GUI· κοστίζει ελάχιστα).
     hints = load_hints(args.client_hints_file)
-    pending = st.load_pending(pending_file, client_id)
     try:
         ui_scale = load_settings(data_folder)["ui_scale"]
     except ValueError:
         ui_scale = None
     from shared.ui.theme import default_ui_scale
     status = st.ClientStatus(
-        room=(pending or {}).get("room") or hints.get("room") or ident["room"],
-        name=(pending or {}).get("name") or hints.get("name"),
+        room=hints.get("room") or ident["room"], name=hints.get("name"),
         client_id=client_id, volume=args.announcement_volume, mute_others=args.mute_others,
-        approved_before=args.registry_seen_file.exists(), enrollment=pending,
+        approved_before=args.registry_seen_file.exists(),
         scale=ui_scale or default_ui_scale())
     changes = ChangeController(change_file, client_id, status=status)
 
     def enrollment_hosts() -> list[str]:
         if args.host:
             return [args.host]
-        # 4.3C1: όπως στη σύνδεση, κάθε υποψήφιος ελέγχεται με TLS στο enroll_client.
+        # 4.3C1: κάθε υποψήφιος ελέγχεται με TLS (σύσταση) ή με την απόδειξη του κωδικού.
         hosts = list(dict.fromkeys(item[0] for item in discover_candidates(
             udp_port=args.discovery_port,
             preferred_id=(load_pin(pin_file) or {}).get("director_id"))))
@@ -906,11 +932,25 @@ def main() -> None:
             raise ConnectionError("Δεν βρέθηκε Manager για εγγραφή. Δώστε --host.")
         return hosts
 
-    def submit_enrollment(proposed_room: str | None = None,
-                          computer_name: str | None = None, *,
-                          sponsor: dict | None = None) -> None:
-        """``sponsor`` (5C3): η παλιά ταυτότητα (``old_identity``) συστήνει τη νέα, ώστε ο
-        Director να την εγκρίνει χωρίς κωδικό. Αν δεν γίνει δεκτή, ισχύει ο κωδικός."""
+    def keep_manager_cert(cert_pem: str) -> None:
+        """Μετά από σωστό κωδικό: το πιστοποιητικό του Manager που απέδειξε ότι τον ξέρει."""
+        old = args.tls_ca.read_text(encoding="ascii") if args.tls_ca.exists() else None
+        if old != cert_pem:
+            args.tls_ca.parent.mkdir(parents=True, exist_ok=True)
+            temporary = args.tls_ca.with_name(args.tls_ca.name + ".tmp")
+            temporary.write_text(cert_pem, encoding="ascii")
+            os.replace(temporary, args.tls_ca)
+            # Άλλος Manager από πριν: η παλιά προτίμηση discovery δεν ισχύει πια.
+            pin_file.unlink(missing_ok=True)
+        refresh_context()
+
+    def enroll(proposed_room: str | None = None, computer_name: str | None = None, *,
+               sponsor: dict | None = None, code: str | None = None) -> dict:
+        """Εγγραφή με κωδικό εγκατάστασης ή με σύσταση (κλώνος / «Νέα ταυτότητα»).
+
+        Και οι δύο εγκρίνονται αμέσως από τον Manager. ``WrongCodeError`` αν κανένας
+        Manager δεν δέχτηκε τον κωδικό· ο κωδικός δεν γράφεται πουθενά.
+        """
         hints = load_hints(args.client_hints_file)
         proposed_room = proposed_room or args.room or hints.get("room") or ident["room"]
         computer_name = (computer_name or args.computer_name or hints.get("name")
@@ -918,89 +958,42 @@ def main() -> None:
         request = make_request(ident["client_id"], proposed_room, computer_name,
                                ident["certfile"].read_bytes(), ident["keyfile"].read_bytes(),
                                ident["password"])
-        attempts = [request]
         if sponsor is not None:
-            try:
-                attempts.insert(0, make_sponsor(request, sponsor["kind"], sponsor["origin"],
-                                                sponsor.get("token", ""), sponsor["key"],
-                                                sponsor["password"]))
-            except (ValueError, TypeError) as exc:
-                print(f"[Client] Χωρίς σύσταση της παλιάς ταυτότητας: {exc}", flush=True)
-        errors = []
-        queued = None
-        # Με σύσταση πρώτα· αν ο Director δεν τη δέχεται (π.χ. παλιότερη έκδοση), χωρίς.
-        for attempt in attempts:
-            for enrollment_host in enrollment_hosts():
-                try:
-                    queued = enroll_client(enrollment_host, args.enrollment_port, args.tls_ca,
-                                           args.tls_server_name, attempt)
-                    break
-                except (OSError, EOFError, ValueError) as exc:
-                    errors.append(f"{enrollment_host}: {exc}")
-            if queued is not None:
-                break
-        if queued is None:
-            raise ConnectionError("; ".join(errors))
-        save_hints(args.client_hints_file, proposed_room, computer_name)
-        sponsored = None
-        if queued.get("sponsored") and sponsor is not None:
-            sponsored = {"kind": sponsor["kind"], "room": sponsor.get("room") or "",
-                         "name": sponsor.get("name") or ""}
-        try:
-            st.save_pending(pending_file, code=queued["code"], room=proposed_room,
-                            name=computer_name, expires_at=queued["expires_at"],
-                            client_id=ident["client_id"], request_id=queued.get("request_id"),
-                            sponsor=sponsored)
-        except OSError as exc:
-            print(f"[Client] Δεν αποθηκεύτηκε το αίτημα για το παράθυρο: {exc}", flush=True)
-        waiting = st.load_pending(pending_file, ident["client_id"])
-        # 5C3: και ο κλώνος δείχνει το όνομα που έστειλε· ο Director μπορεί να το αλλάξει.
-        status.update(room=proposed_room, name=computer_name, enrollment=waiting)
-        until = time.strftime("%d/%m/%Y %H:%M", time.localtime(queued["expires_at"]))
-        if sponsored is not None:
-            source = room_title(sponsored["room"], sponsored["name"]) or sponsor["origin"][:8]
-            what = "Κλώνος του" if sponsored["kind"] == SPONSOR_CLONE else "Νέα ταυτότητα του"
-            print(f"Αίθουσα: {proposed_room} | Υπολογιστής: {computer_name} | {what} "
-                  f"{source}: έγκριση στον Manager χωρίς κωδικό | Λήξη: {until}", flush=True)
-        else:
-            print(f"Αίθουσα: {proposed_room} | Υπολογιστής: {computer_name} | "
-                  f"Κωδικός: {queued['code']} | Λήξη: {until}", flush=True)
-
-    def amend(room_value: str, name_value: str) -> None:
-        """5C2: πριν από την πρώτη έγκριση· διόρθωση του αιτήματος, ίδιος κωδικός."""
-        cid = ident["client_id"]
-        waiting = st.load_pending(pending_file, cid)
-        if waiting is None or not waiting.get("request_id"):
-            raise ConnectionError("δεν βρέθηκε το αίτημα εγγραφής αυτού του υπολογιστή")
-        seq = waiting["seq"] + 1
-        message = make_amend(waiting["request_id"], cid, room_value, name_value, seq,
-                             ident["keyfile"].read_bytes(), ident["password"])
-        errors = []
+            request = make_sponsor(request, sponsor["kind"], sponsor["origin"],
+                                   sponsor.get("token", ""), sponsor["key"], sponsor["password"])
+        errors: list[Exception] = []
+        result = None
         for enrollment_host in enrollment_hosts():
             try:
-                amend_enrollment(enrollment_host, args.enrollment_port, args.tls_ca,
-                                 args.tls_server_name, message)
+                if sponsor is not None:
+                    result = enroll_sponsored(enrollment_host, args.enrollment_port, args.tls_ca,
+                                              request, server_name=args.tls_server_name)
+                else:
+                    result = enroll_with_code(enrollment_host, args.enrollment_port, code,
+                                              request, server_name=args.tls_server_name)
+                    keep_manager_cert(result["cert_pem"])
                 break
             except (OSError, EOFError, ValueError) as exc:
-                errors.append(f"{enrollment_host}: {exc}")
-        else:
-            raise ConnectionError("; ".join(errors))
-        st.save_pending(pending_file, code=waiting["code"], room=room_value, name=name_value,
-                        expires_at=waiting["expires_at"], client_id=cid,
-                        request_id=waiting["request_id"], seq=seq)
-        save_hints(args.client_hints_file, room_value, name_value)
-        status.update(room=room_value, name=name_value, change=None,
-                      enrollment=st.load_pending(pending_file, cid))
-        print(f"[Client] Διορθώθηκε το αίτημα εγγραφής: {room_value} · {name_value} "
-              f"(ίδιος κωδικός {waiting['code']})", flush=True)
+                errors.append(exc)
+        if result is None:
+            raise _first_error(errors)
+        save_hints(args.client_hints_file, result["room"], result["name"])
+        status.update(room=result["room"], name=result["name"])
+        how = {SPONSOR_CLONE: "κλώνος", SPONSOR_RESET: "νέα ταυτότητα"}.get(
+            (sponsor or {}).get("kind"), "κωδικός εγκατάστασης")
+        print(f"Αίθουσα: {result['room']} | Υπολογιστής: {result['name']} | "
+              f"Εγκρίθηκε αυτόματα ({how})", flush=True)
+        return result
 
-    if args.enroll:
+    if args.install_code is not None:
         try:
-            submit_enrollment()
+            enroll(code=args.install_code)
+        except WrongCodeError as exc:
+            parser.exit(3, f"{exc}\n")
         except (OSError, EOFError, ValueError) as exc:
-            parser.exit(2, f"Η αίτηση εγγραφής δεν καταχωρήθηκε: {exc}\n")
-        print("Γράψτε τα και κλείστε. Μετά την έγκριση στον Manager ο Client "
-              "συνδέεται μόνος του στην επόμενη εκκίνηση.", flush=True)
+            parser.exit(2, f"Η εγγραφή δεν έγινε: {exc}\n")
+        print("Ο υπολογιστής εγκρίθηκε. Ο Client συνδέεται μόνος του στην επόμενη εκκίνηση.",
+              flush=True)
         return
     # 5C3: κλώνος με γραφικό περιβάλλον· πρώτα όνομα στο παράθυρο (ή αυτόματα στη λήξη).
     gui = (not args.no_tray and st.tray_supported()
@@ -1024,16 +1017,15 @@ def main() -> None:
         status.set_state(st.NAMING)
         print(f"[Client] Αναμονή ονόματος στο παράθυρο· αυτόματη αποστολή σε "
               f"{args.clone_name_seconds:g} s ({default_room} · {default_name}).", flush=True)
-    elif reset_label is not None:
+    elif reset_label == CLONED and clone_sponsor is not None:
         try:
-            submit_enrollment(sponsor=clone_sponsor)
-            print("[Client] Νέα αίτηση εγγραφής· μετά την έγκριση με τον κωδικό στον Manager "
-                  "ο Client συνδέεται μόνος του.", flush=True)
+            enroll(sponsor=clone_sponsor)
         except (OSError, EOFError, ValueError) as exc:
-            print(f"[Client] Η νέα αίτηση εγγραφής δεν καταχωρήθηκε: {exc}. "
-                  "Δοκιμάστε αργότερα με --enroll.", flush=True)
-    print(f"Πιστοποιητικό Client: {ident['certfile']}", flush=True)
-    print("Απαιτείται μία αρχική έγκριση του PEM από τον Manager.", flush=True)
+            print(f"[Client] Η εγγραφή του κλώνου δεν έγινε: {exc}. Χρειάζεται ο κωδικός "
+                  "εγκατάστασης (παράθυρο ή --install-code).", flush=True)
+    elif reset_label is not None:
+        print("[Client] Νέα ταυτότητα· για την έγκριση χρειάζεται ο κωδικός εγκατάστασης "
+              "(παράθυρο ή --new-identity --install-code).", flush=True)
     print(f"Client ID: {client_id} | Αίθουσα: {ident['room']}", flush=True)
 
     # 5B2: ενημερώσεις μόνο σε εγκατεστημένο Client (current.json του εγκαταστάτη).
@@ -1072,7 +1064,7 @@ def main() -> None:
     worker: dict = {"updater": None}
 
     def start_updater() -> None:
-        if installed is None:
+        if installed is None or ident["context"] is None:
             return
         worker["updater"] = Updater(layout, ident["client_id"], ident["context"],
                                     server_name=args.tls_server_name, port=args.update_port,
@@ -1153,12 +1145,8 @@ def main() -> None:
         if kind != REJECTED:
             status.set_state(kind, detail)
             return
-        # Ο Manager απέρριψε το πιστοποιητικό: αναμονή έγκρισης, ανάκληση ή καμία αίτηση.
-        waiting = st.load_pending(pending_file, ident["client_id"])
-        status.update(enrollment=waiting)
-        if waiting is not None:
-            status.set_state(st.PENDING)
-        elif status.snapshot()["approved_before"]:
+        # Ο Manager απέρριψε το πιστοποιητικό: ανάκληση ή χωρίς εγγραφή (κωδικός).
+        if status.snapshot()["approved_before"]:
             status.set_state(st.REVOKED)
         else:
             status.set_state(st.UNAPPROVED)
@@ -1179,9 +1167,8 @@ def main() -> None:
             raise
         except (ConnectionError, EOFError, ssl.SSLError) as exc:
             raise NotAdmitted(str(exc) or type(exc).__name__) from exc
-        status.update(manager=manager_host, fingerprint=key, enrollment=None)
+        status.update(manager=manager_host, fingerprint=key, approved_before=True)
         status.set_state(st.CONNECTED)
-        st.clear_pending(pending_file)
         confirm_trial(manager_host)
         trigger_update(manager_host)   # σε κάθε σύνδεση και επανασύνδεση
         if welcome is not None:
@@ -1239,7 +1226,7 @@ def main() -> None:
         test_report = TestReport(args.test_report)
     stop = threading.Event()
     epoch = threading.Event()        # τέλος του τρέχοντος βρόχου σύνδεσης (stop ή νέα ταυτότητα)
-    reenroll: dict = {"target": None}
+    reenroll: dict = {"target": None, "code": None}
 
     def close_connection() -> None:
         connection = current["connection"]
@@ -1249,37 +1236,78 @@ def main() -> None:
             except OSError:
                 pass
 
-    def new_enrollment(room_value: str, name_value: str, token: str | None = None) -> None:
-        """5C2: μετά από ανάκληση/χωρίς αίτημα· νέα ταυτότητα και νέος κωδικός.
-
-        5C3: με ``token`` είναι η «Νέα ταυτότητα» του Director· η παλιά ταυτότητα τη
-        συστήνει και ο Director την εγκρίνει χωρίς κωδικό.
-        """
+    def new_enrollment(room_value: str, name_value: str, token: str) -> None:
+        """5C3: «Νέα ταυτότητα» του Manager· η παλιά ταυτότητα συστήνει τη νέα και ο
+        Manager την εγκρίνει αυτόματα."""
         sponsor = None
-        if token is not None:
-            snap = status.snapshot()
-            try:
-                sponsor = {"kind": SPONSOR_RESET, "origin": ident["client_id"],
-                           "token": token, "key": ident["keyfile"].read_bytes(),
-                           "password": ident["password"], "room": snap.get("room") or "",
-                           "name": snap.get("name") or ""}
-            except OSError as exc:
-                print(f"[Client] Δεν διαβάστηκε η παλιά ταυτότητα: {exc}", flush=True)
+        snap = status.snapshot()
+        try:
+            sponsor = {"kind": SPONSOR_RESET, "origin": ident["client_id"],
+                       "token": token, "key": ident["keyfile"].read_bytes(),
+                       "password": ident["password"], "room": snap.get("room") or "",
+                       "name": snap.get("name") or ""}
+        except OSError as exc:
+            print(f"[Client] Δεν διαβάστηκε η παλιά ταυτότητα: {exc}", flush=True)
+        rotate(room_value, name_value)
+        if sponsor is None:
+            status.set_state(st.UNAPPROVED)
+            return
+        try:
+            enroll(room_value, name_value, sponsor=sponsor)
+            status.set_state(st.CONNECTING)
+        except (OSError, EOFError, ValueError) as exc:
+            print(f"[Client] Η νέα ταυτότητα δεν εγκρίθηκε: {exc}", flush=True)
+            changes.fail(room_value, name_value, str(exc))
+            status.set_state(st.UNAPPROVED)
+
+    def rotate(room_value: str, name_value: str) -> None:
+        """Νέα ταυτότητα (νέο UUID και κλειδί)· τα παλιά αρχεία μετακινούνται."""
         if worker["updater"] is not None:
             worker["updater"].stop()
             worker["updater"] = None
-        activate(PREVIOUS, room_value, extra=(pending_file, change_file))
+        activate(PREVIOUS, room_value, extra=(change_file,))
         changes.reset(ident["client_id"])
         status.update(client_id=ident["client_id"], room=room_value, name=name_value,
-                      enrollment=None, approved_before=False)
-        try:
-            submit_enrollment(room_value, name_value, sponsor=sponsor)
-            status.set_state(st.PENDING)
-        except (OSError, EOFError, ValueError) as exc:
-            print(f"[Client] Η νέα αίτηση εγγραφής δεν καταχωρήθηκε: {exc}", flush=True)
-            changes.fail(room_value, name_value, str(exc))
-            status.set_state(st.UNAPPROVED)
+                      approved_before=False)
         start_updater()
+
+    def code_enrollment(code: str) -> None:
+        """Δ: κάρτα «Επανεγγραφή»/«Εγγραφή». Μετά από ανάκληση πρώτα έλεγχος του κωδικού
+        και μετά νέα ταυτότητα, ώστε λάθος κωδικός να μην αλλάζει τίποτα."""
+        snap = status.snapshot()
+        revoked = snap["state"] == st.REVOKED
+        # Ό,τι δείχνει το παράθυρο (μετά από ανάκληση: ίδια αίθουσα/όνομα με πριν)· αν λείπει,
+        # όπως στο --install-code (--room/--computer-name, τελευταίες τιμές, όνομα Windows).
+        room_value = snap.get("room") or None
+        name_value = snap.get("name") or None
+        status.update(reenroll={"state": "busy"})
+        try:
+            if revoked:
+                errors: list[Exception] = []
+                for enrollment_host in enrollment_hosts():
+                    try:
+                        check_install_code(enrollment_host, args.enrollment_port, code,
+                                           server_name=args.tls_server_name)
+                        break
+                    except (OSError, EOFError, ValueError) as exc:
+                        errors.append(exc)
+                else:
+                    raise _first_error(errors)
+                room_value = room_value or ident["room"]
+                name_value = name_value or socket.gethostname()[:64]
+                rotate(room_value, name_value)
+            enroll(room_value, name_value, code=code)
+        except WrongCodeError:
+            status.update(reenroll={"state": "wrong"})
+            return
+        except (OSError, EOFError, ValueError) as exc:
+            print(f"[Client] Η εγγραφή με κωδικό δεν έγινε: {exc}", flush=True)
+            status.update(reenroll={"state": "error", "detail": str(exc)})
+            return
+        status.update(reenroll={"state": "done", "revoked": revoked})
+        status.set_state(st.CONNECTING)
+        if worker["updater"] is None:
+            start_updater()
 
     def finish_naming() -> None:
         """5C3: «Αποστολή» από το παράθυρο ή αυτόματα στη λήξη· μετά το αίτημα με σύσταση."""
@@ -1294,11 +1322,11 @@ def main() -> None:
               + f": {room_value} · {name_value}", flush=True)
         naming["wait"] = False
         try:
-            submit_enrollment(room_value, name_value, sponsor=clone_sponsor)
+            enroll(room_value, name_value, sponsor=clone_sponsor)
             status.update(naming=None)
-            status.set_state(st.PENDING)
+            status.set_state(st.CONNECTING)
         except (OSError, EOFError, ValueError) as exc:
-            print(f"[Client] Η νέα αίτηση εγγραφής δεν καταχωρήθηκε: {exc}", flush=True)
+            print(f"[Client] Η εγγραφή του κλώνου δεν έγινε: {exc}", flush=True)
             status.update(naming=None, room=room_value, name=name_value)
             changes.fail(room_value, name_value, str(exc))
             status.set_state(st.UNAPPROVED)
@@ -1308,16 +1336,24 @@ def main() -> None:
             finish_naming()
         while not stop.is_set():
             epoch.clear()
-            run_with_reconnect(args.host, args.port, session,
-                               discovery_port=args.discovery_port, pin_file=pin_file,
-                               tls_context=ident["context"],
-                               tls_server_name=args.tls_server_name,
-                               on_state=on_state, stop=epoch)
+            if ident["context"] is None:
+                # Χωρίς πιστοποιητικό Manager (πριν από την πρώτη εγγραφή): μόνο ο κωδικός.
+                status.set_state(st.UNAPPROVED)
+                epoch.wait()
+            else:
+                run_with_reconnect(args.host, args.port, session,
+                                   discovery_port=args.discovery_port, pin_file=pin_file,
+                                   tls_context=ident["context"],
+                                   tls_server_name=args.tls_server_name,
+                                   on_state=on_state, stop=epoch)
             target, reenroll["target"] = reenroll["target"], None
+            code, reenroll["code"] = reenroll["code"], None
             if stop.is_set():
                 return
             if target is not None:
                 new_enrollment(*target)
+            if code is not None:
+                code_enrollment(code)
 
     def on_new_identity(data: dict) -> None:
         """5C3: ο Director ζήτησε νέα ταυτότητα σε αυτόν τον υπολογιστή (από το νήμα λήψης)."""
@@ -1336,19 +1372,13 @@ def main() -> None:
             naming["event"].set()
         elif mode == st.MODE_CHANGE:
             changes.request(room_value, name_value)
-        elif mode == st.MODE_AMEND:
-            def work() -> None:
-                try:
-                    amend(room_value, name_value)
-                except (OSError, EOFError, ValueError) as exc:
-                    print(f"[Client] Δεν διορθώθηκε το αίτημα εγγραφής: {exc}", flush=True)
-                    changes.fail(room_value, name_value, str(exc))
-            threading.Thread(target=work, name="client-amend", daemon=True).start()
-        else:
-            reenroll["target"] = (room_value, name_value)
-            epoch.set()
-            close_connection()
         return mode
+
+    def submit_code(code: str) -> None:
+        """Δ: από την κάρτα του παραθύρου· η εγγραφή τρέχει στο νήμα του δικτύου."""
+        reenroll["code"] = code
+        epoch.set()
+        close_connection()
 
     def set_scale(scale: int) -> None:
         try:
@@ -1364,6 +1394,19 @@ def main() -> None:
         epoch.set()
         close_connection()
 
+    def watch_code_file(path: Path) -> None:
+        while not stop.wait(0.3):
+            try:
+                text = path.read_text(encoding="utf-8").strip()
+                path.unlink()
+            except OSError:
+                continue
+            if st.code_card(status.snapshot()) is not None:
+                submit_code(text)
+
+    if args.test_code_file is not None:
+        threading.Thread(target=watch_code_file, args=(args.test_code_file,),
+                         name="client-test-code", daemon=True).start()
     threading.Thread(target=watch_inbox,
                      args=(data_folder, lambda: ident["client_id"], handle_change, stop),
                      name="client-change-inbox", daemon=True).start()
@@ -1379,7 +1422,7 @@ def main() -> None:
             else:
                 run_tray(status, history, network, stop=stop_network, dump_file=args.status_dump,
                          show_window=args.show_window, on_change=handle_change,
-                         on_scale=set_scale, popup=popup_parts)
+                         on_scale=set_scale, popup=popup_parts, on_code=submit_code)
                 print("Ο Client τερματίστηκε.", flush=True)
                 return
         network()

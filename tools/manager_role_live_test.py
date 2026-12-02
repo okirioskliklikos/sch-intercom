@@ -26,6 +26,8 @@ from director.registry_sync import SyncError, examine  # noqa: E402
 from shared.client_registry import SignedClientRegistry, digest  # noqa: E402
 from tools.backup_live_test import (Device as BaseDevice, Machine as BaseMachine,
                                     sha256)  # noqa: E402
+from shared.install_code import store_path  # noqa: E402
+from tools.install_code_support import manager_args, wait_approved  # noqa: E402
 from tools.mtls_live_test import JOINED, Process, child_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +64,8 @@ class TestMachine(BaseMachine):
             "--director-id-file", str(self.dir / "director.id"),
             "--watch-port", str(self.watch),
             "--extra-beacon-port", str(self.extra),
-            "--start-check-seconds", "3"],
+            "--start-check-seconds", "3",
+            *([] if store_path(self.registry).is_file() else manager_args())],
             label=f"Manager {self.dir.name}")
         # Η γραμμή «Εξυπηρέτηση» τυπώνεται μετά τη «Ρόλος»· αναμονή για αυτήν,
         # ώστε τα seen() που ακολουθούν να βλέπουν και τις δύο.
@@ -139,18 +142,10 @@ class LiveTest:
     def cli(self, machine: TestMachine, command: str, fragment: str) -> bool:
         return machine.command(command, fragment)
 
-    def approve(self, machine: TestMachine, device: TestDevice, code: str | None,
-                mark: int) -> bool:
-        director = machine.director
-        line = director.wait_for("Νέο αίτημα", f"| {ROOM} | {device.name}",
-                                 since=mark, timeout=10)
-        if line is None or not code:
-            return False
-        short = line.split("Νέο αίτημα")[1].split("|")[0].strip()
-        mark = director.mark()
-        director.send(f"approve {short} {code}")
-        return director.wait_for("Εγκρίθηκε:", device.client_id, since=mark,
-                                 timeout=10) is not None
+    def approve(self, machine: TestMachine, device: TestDevice, rc: int, mark: int) -> bool:
+        """Δ: εγγραφή με κωδικό εγκατάστασης· ο Manager εγκρίνει αμέσως."""
+        return rc == 0 and wait_approved(machine.director, ROOM, device.name,
+                                         since=mark) is not None
 
     def client_audio(self, machine: TestMachine, device: TestDevice):
         director = machine.director

@@ -29,9 +29,11 @@ if __package__ in (None, ""):
 
 from client import status as st  # noqa: E402
 
-STATES = ("connected", "pending", "revoked", "full", "live", "update-failed",
-          "change-pending", "change-denied", "clone", "clone-naming", "new-identity",
+# Δ (2/12/2026): χωρίς 6ψήφιο κωδικό· «Εγγραφή»/«Επανεγγραφή» με τον κωδικό εγκατάστασης.
+STATES = ("connected", "unapproved", "revoked", "revoked-busy", "revoked-wrong", "reenrolled",
+          "full", "live", "update-failed", "change-pending", "change-denied", "clone-naming",
           "history-text")
+NO_HISTORY = ("unapproved", "revoked-busy", "revoked-wrong", "clone-naming")
 FINGERPRINT = "84285ca1" + "3f" * 24 + "7e419d33"
 
 
@@ -50,7 +52,7 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
     if scenario == "history-text":    # Α4: κείμενο στη θέση του τίτλου, έως 2 γραμμές
         texts = {4: DEMO_TEXT + LONG_TEXT,
                  1: "Υπενθύμιση: αύριο η σχολική γιορτή ξεκινά στις 10:00."}
-    if scenario not in ("pending", "clone", "clone-naming", "new-identity"):
+    if scenario not in NO_HISTORY:
         history_file.write_text("".join(
             json.dumps({"v": 1, "kind": "live", "start": start, "end": start + length,
                         **({"text": texts[index]} if index in texts else {})},
@@ -59,11 +61,9 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
     history = st.History(history_file).load()
     status = st.ClientStatus(room="C2627-Γ1", name="Board1", version="1.0.6", scale=90,
                              client_id="8c572527-3f1e-4b0a-9d21-6e0c41a0e2b7")
-    if scenario == "pending":
-        status.update(client_id="5e0b19c4-8d27-4c11-b6f0-2a9c3e7d4410", manager="192.168.1.10",
-                      enrollment={"code": "482913", "expires_at": now + 86400 - 600,
-                                  "room": "C2627-Γ1", "name": "Board1"})
-        status.set_state(st.PENDING)
+    if scenario == "unapproved":
+        status.update(client_id="5e0b19c4-8d27-4c11-b6f0-2a9c3e7d4410", manager="192.168.1.10")
+        status.set_state(st.UNAPPROVED)
         return status, history
     if scenario == "clone-naming":
         status.update(client_id="5e0b19c4-8d27-4c11-b6f0-2a9c3e7d4410", manager="192.168.1.10",
@@ -72,23 +72,16 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
                               "deadline": now + 272})
         status.set_state(st.NAMING)
         return status, history
-    if scenario in ("clone", "new-identity"):
-        clone = scenario == "clone"
-        status.update(client_id="5e0b19c4-8d27-4c11-b6f0-2a9c3e7d4410", manager="192.168.1.10",
-                      room="C2627-Γ1", name="PC-ΓΡΑΦΕΙΟ" if clone else "Board1",
-                      enrollment={"code": "482913", "expires_at": now + 86400 - 600,
-                                  "room": "C2627-Γ1", "name": "Board1",
-                                  "sponsor": {"kind": st.SPONSOR_CLONE if clone
-                                              else st.SPONSOR_RESET,
-                                              "room": "C2627-Γ1", "name": "Board1"}})
-        status.set_state(st.PENDING)
-        return status, history
     status.update(manager="192.168.1.10", fingerprint=FINGERPRINT, volume=60,
                   mute_others=True, device="Ηχεία (Realtek High Definition Audio)")
     status.set_state(st.CONNECTED)
     status.set_update("current")
-    if scenario == "revoked":
+    if scenario.startswith("revoked"):
         status.set_state(st.REVOKED)
+        if scenario != "revoked":
+            status.update(reenroll={"state": scenario.split("-")[1]})
+    elif scenario == "reenrolled":
+        status.update(reenroll={"state": "done", "revoked": True})
     elif scenario == "full":
         status.set_state(st.FULL)
     elif scenario == "update-failed":
@@ -239,9 +232,9 @@ def main() -> int:
         if args.popup:
             return run_popup(app, tray, parts, args)
         window = tray.window
-        tab = args.tab or ("info" if args.state in ("pending", "update-failed", "clone",
-                                                    "clone-naming",
-                                                    "new-identity") or
+        tab = args.tab or ("info" if args.state in ("unapproved", "update-failed",
+                                                    "clone-naming") or
+                           args.state.startswith("revoked") or args.state == "reenrolled" or
                            args.state.startswith("change") or args.dialog else "history")
         window.show_tab("Πληροφορίες" if tab == "info" else "Ιστορικό")
         if args.tray:

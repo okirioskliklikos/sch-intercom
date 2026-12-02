@@ -13,12 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from client.install_paths import atomic_write_json
 from shared.room_names import room_title, short_room
-
-#: 5C3: ίδιες τιμές με shared.enrollment (χωρίς εξάρτηση από cryptography εδώ).
-SPONSOR_CLONE = "clone"
-SPONSOR_RESET = "reset"
 
 #: Μόνο για δοκιμές/ανάπτυξη: 1 = χωρίς tray, όπως πριν από το 5C1.
 NO_TRAY_ENV = "SCH_INTERCOM_NO_TRAY"
@@ -27,8 +22,7 @@ NO_TRAY_ENV = "SCH_INTERCOM_NO_TRAY"
 SEARCHING = "searching"        # discovery, κανένας Manager ακόμη
 CONNECTING = "connecting"      # TLS/HELLO σε εξέλιξη
 CONNECTED = "connected"
-PENDING = "pending"            # η ταυτότητα δεν είναι εγκεκριμένη, αίτημα σε αναμονή
-UNAPPROVED = "unapproved"      # δεν είναι εγκεκριμένη και δεν υπάρχει (έγκυρο) αίτημα
+UNAPPROVED = "unapproved"      # δεν είναι εγκεκριμένη (χρειάζεται κωδικός εγκατάστασης)
 REVOKED = "revoked"            # ήταν εγκεκριμένη (είδε μητρώο) και πλέον απορρίπτεται
 INCOMPATIBLE = "incompatible"  # άλλο πρωτόκολλο ήχου· αναμονή ενημέρωσης
 FULL = "full"                  # ο Manager έχει ήδη 70 υπολογιστές
@@ -39,8 +33,7 @@ LABELS = {
     SEARCHING: "Αναζήτηση Manager…",
     CONNECTING: "Σύνδεση…",
     CONNECTED: "Συνδεδεμένος",
-    PENDING: "Αναμονή έγκρισης",
-    UNAPPROVED: "Χωρίς έγκριση",
+    UNAPPROVED: "Χωρίς εγγραφή",
     REVOKED: "Ανακλήθηκε",
     INCOMPATIBLE: "Ασύμβατη έκδοση",
     FULL: "Ο Manager είναι γεμάτος",
@@ -49,7 +42,7 @@ LABELS = {
 }
 #: Χρώμα κουκκίδας/κειμένου: ok = πράσινο, wait = κίτρινο, bad = κόκκινο.
 TONES = {
-    SEARCHING: "wait", CONNECTING: "wait", CONNECTED: "ok", PENDING: "wait",
+    SEARCHING: "wait", CONNECTING: "wait", CONNECTED: "ok",
     FULL: "wait", NAMING: "wait", UNAPPROVED: "bad", REVOKED: "bad", INCOMPATIBLE: "bad", ERROR: "bad",
 }
 NEW_COMPUTER = "Νέος υπολογιστής"
@@ -66,7 +59,9 @@ class ClientStatus:
 
     FIELDS = ("state", "since", "detail", "room", "name", "manager", "fingerprint",
               "version", "update", "volume", "mute_others", "device", "client_id",
-              "enrollment", "live_since", "approved_before",
+              "live_since", "approved_before",
+              # Δ: κωδικός στην κάρτα «Επανεγγραφή» {state: busy|wrong|error|done, detail}.
+              "reenroll",
               # 5C2: κλίμακα παραθύρου (%) και αίτημα αλλαγής {room, name, state}.
               "scale", "change",
               # 5C3: κλώνος που περιμένει όνομα {origin_room, origin_name, room, name, deadline}.
@@ -95,8 +90,8 @@ class ClientStatus:
             data = dict(self._data)
         if data["update"] is not None:
             data["update"] = dict(data["update"])
-        if data["enrollment"] is not None:
-            data["enrollment"] = dict(data["enrollment"])
+        if data["reenroll"] is not None:
+            data["reenroll"] = dict(data["reenroll"])
         if data["change"] is not None:
             data["change"] = dict(data["change"])
         if data["naming"] is not None:
@@ -163,21 +158,12 @@ def title(snap: dict) -> str:
     return NEW_COMPUTER
 
 
-def format_code(code: str) -> str:
-    code = str(code)
-    return f"{code[:3]} {code[3:]}" if len(code) == 6 else code
-
-
 def status_label(snap: dict) -> str:
     return LABELS[snap["state"]]
 
 
 def tooltip(snap: dict) -> str:
     text = f"{title(snap)} — {status_label(snap)}"
-    enrollment = snap.get("enrollment")
-    if snap["state"] == PENDING and enrollment and enrollment.get("code") and \
-            not enrollment.get("sponsor"):
-        text += f", κωδικός {format_code(enrollment['code'])}"
     if (snap.get("update") or {}).get("state") == "failed":
         text += " · αποτυχία ενημέρωσης"
     return text
@@ -195,18 +181,6 @@ def clock_text(when: float, *, now: float | None = None) -> str:
     if time.strftime("%Y%m%d", moment) == time.strftime("%Y%m%d", time.localtime(now)):
         return time.strftime("%H:%M", moment)
     return time.strftime("%d/%m %H:%M", moment)
-
-
-def expiry_text(expires: float, *, now: float | None = None) -> str:
-    """«Λήγει αύριο 21:50» / «Λήγει σήμερα 21:50» / «Λήγει 30/11 21:50»."""
-    now = time.time() if now is None else now
-    day = _day_index(expires) - _day_index(now)
-    at = time.strftime("%H:%M", time.localtime(expires))
-    if day == 0:
-        return f"Λήγει σήμερα {at}"
-    if day == 1:
-        return f"Λήγει αύριο {at}"
-    return f"Λήγει {time.strftime('%d/%m', time.localtime(expires))} {at}"
 
 
 def short_fingerprint(fingerprint: str | None) -> str:
@@ -265,7 +239,7 @@ def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
     naming = snap["state"] == NAMING
     # 5C3 (mockup): στην αναμονή ονόματος το όνομα δίνεται στην κάρτα από πάνω.
     rows.append({"label": "Υπολογιστής", "value": snap.get("name") or "—",
-                 "action": "" if naming else ACTION_CHANGE})
+                 "action": ACTION_CHANGE if change_mode(snap) == MODE_CHANGE else ""})
     if not naming:
         rows.append({"label": "Κλίμακα", "value": scale_text(snap.get("scale")),
                      "action": ACTION_SCALE})
@@ -344,18 +318,13 @@ def scale_text(scale) -> str:
 
 # --- 5C2: «Αλλαγή…» αίθουσας/ονόματος ------------------------------------------------------
 #: Τι κάνει το «Αλλαγή…» ανάλογα με την κατάσταση (phase5.md §6.5).
-MODE_CHANGE = "change"   # εγκεκριμένος: αίτημα αλλαγής στον Director, χωρίς κωδικό
-MODE_AMEND = "amend"     # πριν από την πρώτη έγκριση: διόρθωση αιτήματος, ίδιος κωδικός
-MODE_ENROLL = "enroll"   # ανακλήθηκε / χωρίς αίτημα: νέα αίτηση εγγραφής με νέο κωδικό
+MODE_CHANGE = "change"   # εγκεκριμένος: αίτημα αλλαγής στον Manager, χωρίς κωδικό
 MODE_NAME = "name"       # 5C3: κλώνος σε αναμονή ονόματος· το πρώτο αίτημα (με σύσταση)
+MODE_NONE = ""           # ανακλήθηκε / χωρίς εγγραφή: μόνο η κάρτα με τον κωδικό
 CHANGE_TITLE = "Αλλαγή αίθουσας ή ονόματος"
 CHANGE_DIALOG = {
     MODE_CHANGE: ("Θα σταλεί αίτημα στον Manager. Τα στοιχεία αλλάζουν μόνο όταν το εγκρίνει.",
                   "Αποστολή αιτήματος"),
-    MODE_AMEND: ("Ο υπολογιστής περιμένει ακόμη την πρώτη έγκριση. Θα διορθωθεί το αίτημα "
-                 "εγγραφής· ο κωδικός μένει ο ίδιος.", "Διόρθωση αιτήματος"),
-    MODE_ENROLL: ("Θα σταλεί νέα αίτηση εγγραφής με νέα ταυτότητα και νέο κωδικό, που θα τον "
-                  "πληκτρολογήσετε στον Manager.", "Νέα αίτηση εγγραφής"),
 }
 SCALE_TITLE = "Κλίμακα"
 SCALE_INTRO = "Μέγεθος κειμένων και στοιχείων σε αυτό το παράθυρο."
@@ -367,12 +336,52 @@ def change_mode(snap: dict) -> str:
     if snap["state"] == NAMING:
         return MODE_NAME
     if snap["state"] in (REVOKED, UNAPPROVED):
-        return MODE_ENROLL
-    if snap.get("enrollment"):
-        return MODE_AMEND
+        return MODE_NONE
     if snap.get("approved_before") or snap["state"] == CONNECTED:
         return MODE_CHANGE
-    return MODE_ENROLL
+    return MODE_NONE
+
+
+# --- Δ: κάρτα «Επανεγγραφή» με τον κωδικό εγκατάστασης (mockup kodikos-egkatastasis/client) ----
+REENROLL_TITLE = "Επανεγγραφή"
+ENROLL_TITLE = "Εγγραφή"
+REENROLL_NOTE = "Από τον Manager: Ασφάλεια → Πιστοποιητικά"
+REENROLL_BUSY = "Έλεγχος κωδικού…"
+REENROLL_WRONG = "Ο κωδικός δεν έγινε δεκτός."
+REENROLLED = "Ο υπολογιστής εγκρίθηκε ξανά με νέα ταυτότητα."
+ENROLLED = "Ο υπολογιστής εγκρίθηκε."
+
+
+def code_card(snap: dict) -> dict | None:
+    """Η κάρτα κωδικού: {title, text (rich), button, status, tone} ή None αν δεν χρειάζεται."""
+    state = snap["state"]
+    if state not in (REVOKED, UNAPPROVED):
+        return None
+    revoked = state == REVOKED
+    who = room_title(snap.get("room") or "", snap.get("name") or "")
+    target = f" ως <b>{_html(who)}</b>" if snap.get("room") and snap.get("name") else ""
+    text = ("Γράψτε τον κωδικό εγκατάστασης του Manager. Ο υπολογιστής θα πάρει νέα ταυτότητα"
+            f"{target} και θα εγκριθεί αυτόματα." if revoked else
+            f"Γράψτε τον κωδικό εγκατάστασης του Manager. Ο υπολογιστής θα εγγραφεί{target} "
+            "και θα εγκριθεί αυτόματα.")
+    reenroll = snap.get("reenroll") or {}
+    status, tone_ = "", ""
+    if reenroll.get("state") == "busy":
+        status, tone_ = REENROLL_BUSY, "busy"
+    elif reenroll.get("state") == "wrong":
+        status, tone_ = REENROLL_WRONG, "bad"
+    elif reenroll.get("state") == "error":
+        status, tone_ = reenroll.get("detail") or "Δεν έγινε σύνδεση με τον Manager.", "bad"
+    title_ = REENROLL_TITLE if revoked else ENROLL_TITLE
+    return {"title": title_, "text": text, "button": title_, "status": status, "tone": tone_}
+
+
+def ok_bar(snap: dict) -> str | None:
+    """Πράσινη μπάρα μετά από επιτυχημένη επανεγγραφή (μέχρι την επόμενη αλλαγή)."""
+    reenroll = snap.get("reenroll") or {}
+    if snap["state"] == CONNECTED and reenroll.get("state") == "done":
+        return REENROLLED if reenroll.get("revoked") else ENROLLED
+    return None
 
 
 # --- 5C3: όνομα κλώνου (mockup 5C3 c3-clone-name, απόφαση χρήστη 28/11/2026) ------------------
@@ -396,11 +405,9 @@ def window_bars(snap: dict) -> tuple[str | None, str | None]:
     """(κόκκινη, μπλε) μπάρα του παραθύρου (rich text)."""
     state = snap["state"]
     if state == REVOKED:
-        return ("Ο υπολογιστής ανακλήθηκε στον Manager και δεν λαμβάνει ανακοινώσεις. "
-                "Για να ξανασυνδεθεί: «Αλλαγή…» στον Υπολογιστή, για νέα αίτηση εγγραφής."), None
+        return "Ο υπολογιστής ανακλήθηκε από τον Manager και δεν λαμβάνει ανακοινώσεις.", None
     if state == UNAPPROVED:
-        return ("Ο υπολογιστής δεν έχει εγκριθεί και δεν υπάρχει αίτημα εγγραφής σε αναμονή. "
-                "«Αλλαγή…» στον Υπολογιστή για νέα αίτηση εγγραφής."), None
+        return "Ο υπολογιστής δεν είναι εγγεγραμμένος στον Manager.", None
     if state == INCOMPATIBLE:
         return ("Η έκδοση δεν είναι συμβατή με τον Manager· αναμονή ενημέρωσης από τον "
                 "Manager."), None
@@ -415,26 +422,15 @@ def window_bars(snap: dict) -> tuple[str | None, str | None]:
         return (f"Η αλλαγή σε {target} δεν στάλθηκε: "
                 + _html(change.get("detail") or "άγνωστο σφάλμα")), None
     info = None
-    sponsor = (snap.get("enrollment") or {}).get("sponsor") if state == PENDING else None
     if state == NAMING:
         source = room_title((snap.get("naming") or {}).get("origin_room") or "",
                             (snap.get("naming") or {}).get("origin_name") or "")
         info = ((f"Αυτός ο υπολογιστής είναι αντίγραφο του <b>{_html(source)}</b> "
                  if source else "Αυτός ο υπολογιστής είναι αντίγραφο άλλου ")
-                + "και χρειάζεται δικό του όνομα. Ο Manager τον εγκρίνει χωρίς κωδικό.")
+                + "και χρειάζεται δικό του όνομα. Ο Manager τον εγκρίνει αυτόματα.")
     elif state == FULL:
         info = ("Ο Manager έχει συμπληρώσει το όριο υπολογιστών· νέα προσπάθεια "
                 "κάθε 30 δευτερόλεπτα.")
-    elif sponsor and sponsor["kind"] == SPONSOR_CLONE:
-        source = room_title(sponsor["room"], sponsor["name"])
-        info = f"Κλώνος του <b>{_html(source)}</b>" if source else "Κλώνος"
-        if snap.get("room") and snap.get("name"):
-            info += (f" ως <b>{_html(room_title(snap['room'], snap['name']))}</b>: "
-                     "αναμονή έγκρισης από τον Manager")
-        else:
-            info += ": αναμονή ονόματος και έγκρισης από τον Manager"
-    elif sponsor:
-        info = "Νέα ταυτότητα από τον Manager: αναμονή έγκρισης"
     elif change.get("state") == "pending":
         info = f"Αίτημα αλλαγής σε {target}: αναμονή έγκρισης από τον Manager"
     elif change.get("state") == "queued":
@@ -447,60 +443,7 @@ def tone_name(snap: dict) -> str:
     return TONES[snap["state"]]
 
 
-# --- Αίτημα πρώτης εγκατάστασης (κωδικός) ----------------------------------------------
-PENDING_FILE = "enrollment-pending.json"
-
-
-def save_pending(path: Path, *, code: str, room: str, name: str, expires_at: float,
-                 client_id: str, request_id: str | None = None, seq: int = 0,
-                 sponsor: dict | None = None) -> None:
-    """5C2: και ``request_id``/``seq`` για τη διόρθωση του αιτήματος (ίδιος κωδικός).
-
-    5C3: ``sponsor`` {kind, room, name}: ο Director δέχτηκε τη σύσταση της παλιάς
-    ταυτότητας (κλώνος / νέα ταυτότητα), οπότε εγκρίνει χωρίς κωδικό.
-    """
-    atomic_write_json(path, {"code": str(code), "room": room, "name": name,
-                             "expires_at": float(expires_at), "client_id": client_id,
-                             "request_id": request_id, "seq": int(seq),
-                             **({"sponsor": sponsor} if sponsor else {})})
-
-
-def load_pending(path: Path, client_id: str, *, now: float | None = None) -> dict | None:
-    """Το αίτημα που περιμένει, αν ανήκει σε αυτή την ταυτότητα και δεν έληξε."""
-    now = time.time() if now is None else now
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, UnicodeError, ValueError):
-        return None
-    if not isinstance(data, dict) or data.get("client_id") != client_id:
-        return None
-    code, expires = data.get("code"), data.get("expires_at")
-    if not isinstance(code, str) or not code.isdigit() or \
-            not isinstance(expires, (int, float)) or expires <= now:
-        return None
-    request_id, seq = data.get("request_id"), data.get("seq")
-    sponsor = data.get("sponsor")
-    if not (isinstance(sponsor, dict) and sponsor.get("kind") in (SPONSOR_CLONE, SPONSOR_RESET)):
-        sponsor = None
-    else:
-        sponsor = {"kind": sponsor["kind"], "room": str(sponsor.get("room") or ""),
-                   "name": str(sponsor.get("name") or "")}
-    return {"code": code, "room": str(data.get("room") or ""),
-            "name": str(data.get("name") or ""), "expires_at": float(expires),
-            "request_id": request_id if isinstance(request_id, str) else None,
-            "seq": seq if type(seq) is int and seq >= 0 else 0, "sponsor": sponsor}
-
-
-def clear_pending(path: Path) -> None:
-    try:
-        Path(path).unlink()
-    except FileNotFoundError:
-        pass
-    except OSError:
-        pass
-
-
-# --- Ιστορικό (history.jsonl) ----------------------------------------------------------
+# --- Ιστορικό ανακοινώσεων -------------------------------------------------------------
 HISTORY_FILE = "history.jsonl"
 HISTORY_DAYS = 30
 HISTORY_VERSION = 1
