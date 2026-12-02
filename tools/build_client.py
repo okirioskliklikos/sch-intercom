@@ -1,22 +1,27 @@
-"""setup.exe του Client με το πιστοποιητικό του Manager μέσα: το pem και (προαιρετικά) η έκδοση.
+"""build-release: μία εντολή για τις εκδόσεις (σήμερα ο Client· αργότερα και ο Manager, με
+την ίδια έκδοση). Το αρχείο του Client κάνει πρώτη εγκατάσταση ΚΑΙ ενημέρωση.
 
 Στα Windows, από τον φάκελο του repository:
 
-    build-client C:\\κάπου\\manager-ca.pem [1.0.1]      (στο PowerShell: .\\build-client ...)
+    build-release            (στο PowerShell: .\\build-release)      επόμενη έκδοση αυτόματα
+    build-release 1.1.0                                          ακριβώς αυτή
 
-Χωρίς έκδοση: η επόμενη από την τελευταία επιτυχημένη (αρχείο .build-client-version στη ρίζα,
-εκτός git· την πρώτη φορά από το μεγαλύτερο setup.exe στο dist, αλλιώς από την 1.0.0).
+Βγάζει το dist\\sch-intercom-client-<έκδοση>.exe: setup.exe (Inno Setup) με κολλημένο στο
+τέλος το υπογεγραμμένο πακέτο ενημέρωσης (.sicu). Σε νέο υπολογιστή το τρέχετε· στον Manager
+το βάζετε από Ρυθμίσεις → Ενημερώσεις → «Εισαγωγή…» (κρατιέται μόνο το .sicu).
 
-Ελέγχει το πιστοποιητικό (τυπώνει το αποτύπωμα για σύγκριση με το Ασφάλεια →
-Πιστοποιητικά του Manager), τρέχει τους ελέγχους του πακέτου (tools/client_build_check.py)
-και βγάζει το dist\\sch-intercom-client-<έκδοση>-setup.exe. Το setup.exe δεν χρειάζεται
-πλέον manager-ca.pem δίπλα του· το /MANAGERCERT=<αρχείο> υπερισχύει αν δοθεί.
+Πριν φτιαχτεί, τρέχουν οι έλεγχοι του πακέτου (tools/client_build_check.py). Η τελευταία
+έκδοση και η διαδρομή του κλειδιού υπογραφής κρατιούνται στο .build-release.json στη ρίζα
+(εκτός git). Ο κωδικός του κλειδιού ζητείται κάθε φορά και δεν αποθηκεύεται.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,79 +30,57 @@ if str(ROOT) not in sys.path:
 
 from shared.version import APP_VERSION, parse_version  # noqa: E402
 
-USAGE = ("Σύνταξη: build-client <manager-ca.pem> [έκδοση]\n"
-         "  π.χ.    build-client C:\\certs\\manager-ca.pem          (επόμενη έκδοση αυτόματα)\n"
-         "          build-client C:\\certs\\manager-ca.pem 1.1.0    (ακριβώς αυτή)\n"
-         "  (στο PowerShell: .\\build-client ...)")
-#: Τελευταία επιτυχημένη έκδοση (εκτός git, .gitignore).
-STATE_FILE = ROOT / ".build-client-version"
+USAGE = ("Σύνταξη: build-release [έκδοση]\n"
+         "  π.χ.    build-release            (επόμενη έκδοση αυτόματα)\n"
+         "          build-release 1.1.0      (ακριβώς αυτή)\n"
+         "  (στο PowerShell: .\\build-release ...)")
+#: Τελευταία επιτυχημένη έκδοση και κλειδί υπογραφής (εκτός git, .gitignore).
+STATE_FILE = ROOT / ".build-release.json"
 DIST = ROOT / "dist"
-#: Οι αυτόματες δοκιμές δεν αλλάζουν την αποθηκευμένη έκδοση.
-NO_REMEMBER_ENV = "SCH_BUILD_CLIENT_NO_REMEMBER"
-SETUP_PATTERN = re.compile(r"^sch-intercom-client-(\d+\.\d+\.\d+)-setup\.exe$")
+#: Οι αυτόματες δοκιμές δεν αλλάζουν την αποθηκευμένη κατάσταση.
+NO_REMEMBER_ENV = "SCH_BUILD_RELEASE_NO_REMEMBER"
+#: Ο κωδικός του κλειδιού περνά στο client_build_check μόνο μέσω της μνήμης της διεργασίας.
+PASSPHRASE_ENV = "SCH_BUILD_RELEASE_PASSPHRASE"
+BUILT_PATTERN = re.compile(r"^sch-intercom-client-(\d+\.\d+\.\d+)(?:-setup)?\.exe$")
 
 
-class CertificateError(ValueError):
+class UsageError(ValueError):
     pass
 
 
-def fingerprint_text(fingerprint: str) -> str:
-    """Αποτύπωμα σε δύο γραμμές των 16 bytes, όπως στο Ασφάλεια → Πιστοποιητικά."""
-    parts = fingerprint.split(":")
-    half = (len(parts) + 1) // 2
-    return ":".join(parts[:half]) + "\n" + ":".join(parts[half:])
+def output_name(version: str) -> str:
+    return f"sch-intercom-client-{version}.exe"
 
 
-def check_manager_cert(path: Path) -> str:
-    """Ελέγχει ότι το αρχείο είναι μόνο ένα πιστοποιητικό PEM· επιστρέφει το SHA-256
-    αποτύπωμά του (AA:BB:…), ίδιο με αυτό που δείχνει ο Manager."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes
-    path = Path(path)
-    if not path.is_file():
-        raise CertificateError(f"Δεν βρέθηκε το αρχείο: {path}")
-    data = path.read_bytes()
-    if len(data) > 64 * 1024:
-        raise CertificateError(f"Πολύ μεγάλο για πιστοποιητικό ({len(data)} bytes): {path}")
-    text = data.decode("utf-8", errors="replace")
-    if "PRIVATE KEY" in text:
-        raise CertificateError("Το αρχείο περιέχει ΙΔΙΩΤΙΚΟ ΚΛΕΙΔΙ· δεν μπαίνει ποτέ σε setup.exe. "
-                               "Δώστε μόνο το πιστοποιητικό (manager-ca.pem).")
-    count = text.count("-----BEGIN CERTIFICATE-----")
-    if count != 1:
-        raise CertificateError("Το αρχείο δεν είναι πιστοποιητικό PEM" if count == 0 else
-                               f"Το αρχείο έχει {count} πιστοποιητικά· χρειάζεται ένα")
+def _valid(text) -> tuple[int, int, int] | None:
     try:
-        certificate = x509.load_pem_x509_certificate(data)
-    except ValueError as exc:
-        raise CertificateError(f"Χαλασμένο πιστοποιητικό PEM: {exc}") from None
-    return certificate.fingerprint(hashes.SHA256()).hex(":").upper()
-
-
-def _valid(text: str) -> tuple[int, int, int] | None:
-    try:
-        return parse_version(text.strip())
-    except (ValueError, AttributeError):
+        return parse_version(str(text).strip())
+    except ValueError:
         return None
 
 
-def saved_version(state_file: Path = STATE_FILE) -> str | None:
+def load_state(state_file: Path = STATE_FILE) -> dict:
     try:
-        text = state_file.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    return text if _valid(text) else None
+        data = json.loads(Path(state_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def last_version(state_file: Path = STATE_FILE, dist: Path = DIST) -> str | None:
-    """Η τελευταία έκδοση: από το αρχείο κατάστασης, αλλιώς το μεγαλύτερο setup.exe στο dist."""
-    saved = saved_version(state_file)
-    if saved:
-        return saved
+def save_state(state: dict, state_file: Path = STATE_FILE) -> None:
+    Path(state_file).write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8")
+
+
+def last_version(state: dict, dist: Path = DIST) -> str | None:
+    """Η τελευταία έκδοση: από την κατάσταση, αλλιώς το μεγαλύτερο αρχείο Client στο dist."""
+    saved = state.get("last_version")
+    if _valid(saved):
+        return str(saved)
     found = []
-    if dist.is_dir():
-        for path in dist.iterdir():
-            match = SETUP_PATTERN.match(path.name)
+    if Path(dist).is_dir():
+        for path in Path(dist).iterdir():
+            match = BUILT_PATTERN.match(path.name)
             if match and _valid(match.group(1)):
                 found.append(match.group(1))
     return max(found, key=parse_version) if found else None
@@ -108,58 +91,132 @@ def next_version(last: str | None) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def remember(version: str, state_file: Path = STATE_FILE) -> None:
-    """Κρατά τη μεγαλύτερη έκδοση (μια παλιότερη ρητή έκδοση δεν «γυρίζει πίσω» τη μέτρηση)."""
-    last = saved_version(state_file)
-    if last is None or parse_version(version) > parse_version(last):
-        state_file.write_text(version + "\n", encoding="ascii")
+def remember(state: dict, version: str, key: Path, state_file: Path = STATE_FILE) -> None:
+    """Κρατά τη μεγαλύτερη έκδοση (μια παλιότερη ρητή έκδοση δεν γυρίζει πίσω τη μέτρηση)."""
+    last = state.get("last_version")
+    if not _valid(last) or parse_version(version) > parse_version(str(last)):
+        state["last_version"] = version
+    state["sign_key"] = str(Path(key).resolve())
+    save_state(state, state_file)
 
 
-def parse(argv: list[str]) -> tuple[Path, str | None]:
-    if len(argv) not in (1, 2):
-        raise ValueError("Δώστε το αρχείο pem και, προαιρετικά, την έκδοση.")
-    if Path(argv[0]).suffix.lower() != ".pem" and _valid(argv[0]):
-        raise ValueError("Πρώτα το αρχείο pem και μετά η έκδοση.")
-    if len(argv) == 1:
-        return Path(argv[0]), None
-    cert, version = argv
-    if _valid(version) is None:
-        raise ValueError(f"Μη έγκυρη έκδοση «{version}»· γράψτε τη ως x.y.z, π.χ. 1.0.1.")
-    return Path(cert), version
+def parse(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="build-release", add_help=False)
+    parser.add_argument("version", nargs="?")
+    # Μόνο για τις αυτόματες δοκιμές.
+    parser.add_argument("--key", type=Path, default=None)
+    parser.add_argument("--passphrase-env", default=None)
+    parser.add_argument("--state-file", type=Path, default=None)
+    parser.add_argument("--dist", type=Path, default=None)
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        if any(item.lower().endswith(".pem") for item in [*extra, args.version or ""]):
+            raise UsageError("Το pem δεν χρειάζεται πια: δώστε μόνο την έκδοση (ή τίποτα).")
+        raise UsageError(f"Περιττές παράμετροι: {' '.join(extra)}")
+    if args.version is not None:
+        if args.version.lower().endswith(".pem"):
+            raise UsageError("Το pem δεν χρειάζεται πια: δώστε μόνο την έκδοση (ή τίποτα).")
+        if _valid(args.version) is None:
+            raise UsageError(f"Μη έγκυρη έκδοση «{args.version}»· γράψτε τη ως x.y.z, π.χ. 1.0.1.")
+    return args
 
 
-def main(argv: list[str] | None = None, *, build=None, state_file: Path | None = None,
-         dist: Path | None = None) -> int:
+def choose_key(explicit: Path | None, state: dict, ask=input) -> Path:
+    if explicit is not None:
+        key = Path(explicit)
+    elif state.get("sign_key") and Path(state["sign_key"]).is_file():
+        key = Path(state["sign_key"])
+        print(f"Κλειδί υπογραφής: {key}", flush=True)
+    else:
+        answer = ask("Πού είναι το κλειδί υπογραφής εκδόσεων (.pem); Διαδρομή: ").strip().strip('"')
+        key = Path(answer)
+    if not key.is_file():
+        raise UsageError(f"Δεν βρέθηκε το κλειδί υπογραφής: {key}")
+    return key
+
+
+def check_key(key: Path, passphrase: str) -> str:
+    """Ξεκλειδώνει το κλειδί πριν από το μεγάλο build· επιστρέφει το δημόσιο κλειδί (hex)."""
+    from shared.package import PackageError, load_private_key, public_hex
+    try:
+        return public_hex(load_private_key(key, passphrase))
+    except (PackageError, ValueError, TypeError) as exc:
+        raise UsageError(f"Το κλειδί δεν ξεκλείδωσε (λάθος κωδικός;): {exc}") from None
+
+
+def bundle(version: str, dist: Path) -> Path:
+    """setup.exe + .sicu → dist/sch-intercom-client-<έκδοση>.exe· τα δύο μέρη στο dist/parts/."""
+    from shared.package import write_bundle
+    setup = dist / f"sch-intercom-client-{version}-setup.exe"
+    package = dist / f"sch-intercom-client-{version}.sicu"
+    for path in (setup, package):
+        if not path.is_file():
+            raise FileNotFoundError(f"Λείπει το {path}")
+    out = write_bundle(setup, package, dist / output_name(version))
+    parts = dist / "parts"
+    parts.mkdir(exist_ok=True)
+    for path in (setup, package):
+        os.replace(path, parts / path.name)
+    return out
+
+
+def main(argv: list[str] | None = None, *, build=None, ask=input, ask_secret=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("-h", "--help", "/?", "-?"):
         print(USAGE)
         return 0
     try:
-        cert, version = parse(argv)
-        fingerprint = check_manager_cert(cert)
-    except ValueError as exc:
+        args = parse(argv)
+        state_file = args.state_file or STATE_FILE
+        dist = args.dist or DIST
+        state = load_state(state_file)
+        last = last_version(state, dist)
+        version = args.version or next_version(last)
+        if args.version is None:
+            print(f"Έκδοση {version} (αυτόματα· τελευταία {last or 'καμία'})", flush=True)
+        else:
+            print(f"Έκδοση {version}", flush=True)
+            if last is not None and parse_version(version) <= parse_version(last):
+                print(f"ΠΡΟΣΟΧΗ: η {version} δεν είναι μεγαλύτερη από την τελευταία ({last}). "
+                      "Οι ήδη εγκατεστημένοι Clients δεν θα την πάρουν ως ενημέρωση.", flush=True)
+        key = choose_key(args.key, state, ask)
+        if args.passphrase_env:
+            passphrase = os.environ.get(args.passphrase_env, "")
+        else:
+            from tools.release_sign import ask_passphrase
+            passphrase = (ask_secret or (lambda: ask_passphrase(None)))()
+        public = check_key(key, passphrase)
+        from shared.release_keys import TRUSTED_KEYS
+        if public not in TRUSTED_KEYS:
+            print("ΠΡΟΣΟΧΗ: το κλειδί δεν είναι στο shared/release_keys.py· οι Clients και ο "
+                  "Manager θα απορρίψουν την ενημέρωση (η εγκατάσταση δουλεύει).", flush=True)
+    except UsageError as exc:
         print(f"ΣΦΑΛΜΑ: {exc}\n\n{USAGE}", file=sys.stderr, flush=True)
         return 2
-    state_file = STATE_FILE if state_file is None else state_file
-    last = last_version(state_file, DIST if dist is None else dist)
-    if version is None:
-        version = next_version(last)
-        print(f"Έκδοση {version} (αυτόματα· τελευταία {last or 'καμία'})", flush=True)
-    else:
-        print(f"Έκδοση {version}", flush=True)
-        if last is not None and parse_version(version) <= parse_version(last):
-            print(f"ΠΡΟΣΟΧΗ: η {version} δεν είναι μεγαλύτερη από την τελευταία ({last}). Οι ήδη "
-                  "εγκατεστημένοι Clients δεν θα την πάρουν ως ενημέρωση.", flush=True)
-    print(f"Πιστοποιητικό Manager: {cert.resolve()}\nΑποτύπωμα SHA-256 (συγκρίνετε με "
-          f"Ασφάλεια → Πιστοποιητικά στον Manager):\n{fingerprint_text(fingerprint)}\n", flush=True)
     if build is None:
         from tools import client_build_check
         build = client_build_check.main
-    code = build(["--version", version, "--manager-cert", str(cert.resolve())])
-    if code == 0 and not os.environ.get(NO_REMEMBER_ENV):
-        remember(version, state_file)
-        print(f"Αποθηκεύτηκε ως τελευταία έκδοση: {version}", flush=True)
-    return code
+    os.environ[PASSPHRASE_ENV] = passphrase
+    try:
+        code = build(["--version", version, "--out", str(dist), "--sign", str(key),
+                      "--passphrase-env", PASSPHRASE_ENV])
+    finally:
+        os.environ.pop(PASSPHRASE_ENV, None)
+    if code != 0:
+        print("\nΔεν φτιάχτηκε αρχείο Client: απέτυχε κάποιος έλεγχος (δείτε πάνω).", flush=True)
+        return code
+    try:
+        out = bundle(version, dist)
+    except (OSError, ValueError) as exc:
+        print(f"ΣΦΑΛΜΑ: ένωση setup.exe και πακέτου ενημέρωσης: {exc}", file=sys.stderr, flush=True)
+        return 1
+    if not os.environ.get(NO_REMEMBER_ENV):
+        remember(state, version, key, state_file)
+    print(f"\nΈΤΟΙΜΟ: {out.resolve()} ({out.stat().st_size / 1e6:.0f} MB)\n"
+          "  - Νέος υπολογιστής: τρέξτε το (χωρίς δικαιώματα διαχειριστή).\n"
+          "  - Ενημέρωση: Manager → Ρυθμίσεις → Ενημερώσεις → «Εισαγωγή…» και επιλέξτε το.",
+          flush=True)
+    return 0
 
 
 if __name__ == "__main__":

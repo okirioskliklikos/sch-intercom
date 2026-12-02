@@ -197,7 +197,7 @@ class LiveTest:
         self.twin.start()
         warning = self.m.director.wait_for("ΠΡΟΣΟΧΗ", self.origin, since=mark, timeout=90)
         same = self.twin.client_id() == self.origin
-        return warning is not None and same, (f"ίδιο UUID {same}, προειδοποίηση του Director "
+        return warning is not None and same, (f"ίδιο UUID {same}, προειδοποίηση του Manager "
                                               f"για 127.0.0.1 και {SECOND_IP}: "
                                               f"{warning is not None}")
 
@@ -209,7 +209,7 @@ class LiveTest:
         mark_d, mark_t = self.m.director.mark(), self.twin.process.mark()
         sent = self.m.command(f"new-identity {self.origin} {SECOND_IP} {ROOM} {TWIN_NAME}",
                               f"Νέα ταυτότητα στο {SECOND_IP}:", timeout=10)
-        asked = self.twin.process.wait_for("Ο Director ζήτησε νέα ταυτότητα", since=mark_t,
+        asked = self.twin.process.wait_for("Ο Manager ζήτησε νέα ταυτότητα", since=mark_t,
                                            timeout=90)
         self.mark_new = mark_d
         return sent and asked is not None, (f"εντολή μόνο στη σύνδεση της {SECOND_IP}: "
@@ -240,9 +240,9 @@ class LiveTest:
     def s08(self):
         data = self.twin.wait_dump(lambda d: d["state"] == st.PENDING
                                    and d["window"]["info"] ==
-                                   "Νέα ταυτότητα από τον Director: αναμονή έγκρισης")
+                                   "Νέα ταυτότητα από τον Manager: αναμονή έγκρισης")
         ok = data is not None and data["window"]["code"] is None
-        return ok, "Client: μπλε μπάρα «Νέα ταυτότητα από τον Director», χωρίς κωδικό"
+        return ok, "Client: μπλε μπάρα «Νέα ταυτότητα από τον Manager», χωρίς κωδικό"
 
     def s09(self):
         mark = self.m.director.mark()
@@ -295,13 +295,13 @@ class LiveTest:
                                         since=mark, timeout=30)
         self.lab_short = self.short(line)
         self.lab_id = self.lab.client_id()
-        expected = f"ως {room_title(ROOM, CLONE_NAME)}: αναμονή έγκρισης από τον Director"
+        expected = f"ως {room_title(ROOM, CLONE_NAME)}: αναμονή έγκρισης από τον Manager"
         data = self.lab.wait_dump(lambda d: d["state"] == st.PENDING
                                   and expected in (d["window"]["info"] or ""))
         ok = (sent and line is not None and data is not None
               and data["window"]["code"] is None and data["window"]["naming"] is None
               and self.lab_id not in (None, self.origin))
-        return ok, (f"«Αποστολή» {sent}, αίτημα με σύσταση {ROOM} · {CLONE_NAME} στον Director "
+        return ok, (f"«Αποστολή» {sent}, αίτημα με σύσταση {ROOM} · {CLONE_NAME} στον Manager "
                     f"{line is not None}, Client: «{data and data['window']['info']}»")
 
     def s13(self):
@@ -315,7 +315,7 @@ class LiveTest:
         entry = self.registry_entry(self.lab_id) or {}
         ok = (approved and data is not None and joined is not None
               and entry.get("origin") == self.origin)
-        return ok, (f"όνομα από τον Director ({LAB_ROOM} · {LAB_NAME}), συνδέθηκε, "
+        return ok, (f"όνομα από τον Manager ({LAB_ROOM} · {LAB_NAME}), συνδέθηκε, "
                     f"origin στο μητρώο {entry.get('origin') == self.origin}")
 
     def s14(self):
@@ -357,16 +357,16 @@ class LiveTest:
             ("Board1: έγκριση με κωδικό και σύνδεση", self.s02),
             (f"Αντίγραφο χωρίς ανίχνευση από {SECOND_IP}: προειδοποίηση διπλής ταυτότητας",
              self.s03),
-            ("Director: status δείχνει τη διπλή ταυτότητα", self.s04),
+            ("Manager: status δείχνει τη διπλή ταυτότητα", self.s04),
             (f"«Νέα ταυτότητα στο {SECOND_IP}» μόνο σε εκείνη τη σύνδεση", self.s05),
             ("Ο υπολογιστής της IP πήρε νέα ταυτότητα, ο Board1 όχι", self.s06),
-            ("Director: νέο αίτημα με σύσταση, «χωρίς κωδικό»", self.s07),
-            ("Client: μπάρα «Νέα ταυτότητα από τον Director», χωρίς κωδικό", self.s08),
+            ("Manager: νέο αίτημα με σύσταση, «χωρίς κωδικό»", self.s07),
+            ("Client: μπάρα «Νέα ταυτότητα από τον Manager», χωρίς κωδικό", self.s08),
             ("Έγκριση χωρίς κωδικό: σύνδεση με το νέο όνομα", self.s09),
             ("Τέλος διπλής ταυτότητας, origin στο μητρώο", self.s10),
             ("Κλώνος από άλλον υπολογιστή: παράθυρο για όνομα, κανένα αίτημα ακόμη", self.s11),
             ("«Αποστολή»: αίτημα με σύσταση, χωρίς κωδικό", self.s12),
-            ("Έγκριση κλώνου με όνομα από τον Director", self.s13),
+            ("Έγκριση κλώνου με όνομα από τον Manager", self.s13),
             ("Ανάκληση Board1 μαζί με όσους σύστησε", self.s14),
             ("Οι τρεις υπολογιστές βλέπουν την ανάκληση", self.s15),
             ("Κλώνος ανακληθείσας ταυτότητας: αυτόματη αποστολή, χρειάζεται κωδικό", self.s16),

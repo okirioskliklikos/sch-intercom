@@ -234,16 +234,16 @@ class ClientStatusTests(unittest.TestCase):
         snap["state"] = st.PENDING
         _alarm, info = st.window_bars(snap)
         self.assertIn("Κλώνος του", info)
-        self.assertIn("αναμονή ονόματος και έγκρισης από τον Director", info)
+        self.assertIn("αναμονή ονόματος και έγκρισης από τον Manager", info)
         snap.update(room="C2627-Γ1", name="PC-ΓΡΑΦΕΙΟ")
         self.assertEqual(_plain_text(st.window_bars(snap)[1]),
                          "Κλώνος του C2627-Εργ · Πρότυπο ως C2627-Γ1 · PC-ΓΡΑΦΕΙΟ: "
-                         "αναμονή έγκρισης από τον Director")
+                         "αναμονή έγκρισης από τον Manager")
         snap.update(room=None, name=None)
         self.assertNotIn("123", st.tooltip(snap))
         snap["enrollment"]["sponsor"]["kind"] = "reset"
         self.assertEqual(st.window_bars(snap)[1],
-                         "Νέα ταυτότητα από τον Director: αναμονή έγκρισης")
+                         "Νέα ταυτότητα από τον Manager: αναμονή έγκρισης")
 
     def test_old_identity_reads_key_before_archive(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -399,7 +399,7 @@ class CloneNamingTests(unittest.TestCase):
         self.assertEqual(st.title(snap), st.NEW_COMPUTER)
         self.assertEqual(_plain_text(st.window_bars(snap)[1]),
                          "Αυτός ο υπολογιστής είναι αντίγραφο του C2627-Γ1 · Board1 και χρειάζεται "
-                         "δικό του όνομα. Ο Director τον εγκρίνει χωρίς κωδικό.")
+                         "δικό του όνομα. Ο Manager τον εγκρίνει χωρίς κωδικό.")
         rows = {row["label"]: row for row in st.info_rows(snap, now=700.0)}
         self.assertNotIn("Κλίμακα", rows)
         self.assertEqual(rows["Υπολογιστής"]["action"], "")

@@ -1,93 +1,128 @@
-"""build-client: σύνταξη, έλεγχος πιστοποιητικού, ISCC με ενσωματωμένο πιστοποιητικό, .iss."""
+"""build-release: σύνταξη, αυτόματη έκδοση, κλειδί υπογραφής, ένα αρχείο, εισαγωγή στον Manager."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+from shared import package as pkg
 from tools import build_client as bc
 from tools import build_release
-from tools.build_client_live_test import make_certificate
 
 ROOT = Path(bc.ROOT)
+PASS = "build-release-test-passphrase"
+
+
+def fake_build(dist: Path, calls: list, code: int = 0):
+    """Αντί για το client_build_check: γράφει setup.exe και .sicu όπως εκείνο."""
+    def build(args):
+        calls.append(args)
+        version = args[args.index("--version") + 1]
+        if code == 0:
+            (dist / f"sch-intercom-client-{version}-setup.exe").write_bytes(b"MZ-setup-" + version.encode())
+            (dist / f"sch-intercom-client-{version}.sicu").write_bytes(b"PK-sicu-" + version.encode())
+        return code
+    return build
 
 
 class BuildClientTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.base = Path(self.folder.name)
-        self.cert = self.base / "manager-ca.pem"
-        make_certificate(self.cert, "test")
+        self.dist = self.base / "dist"
+        self.dist.mkdir()
+        self.state = self.base / "state.json"
+        self.key = self.base / "release-key.pem"
+        key = pkg.generate_key()
+        pkg.save_private_key(key, self.key, PASS)
+        os.environ["TEST_BC_PASS"] = PASS
 
     def tearDown(self):
+        os.environ.pop("TEST_BC_PASS", None)
         self.folder.cleanup()
 
-    def run_main(self, *argv):
+    def run_main(self, *argv, code=0, key=True):
         calls = []
-        code = bc.main(list(argv), build=lambda args: calls.append(args) or 0)
-        return code, calls
+        extra = ["--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
+                 "--dist", str(self.dist)]
+        if key:
+            extra += ["--key", str(self.key)]
+        with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: ""}):
+            result = bc.main([*argv, *extra], build=fake_build(self.dist, calls, code),
+                             ask=lambda prompt: str(self.key))
+        return result, calls
 
-    def test_two_arguments_call_build_check_with_cert(self):
-        code, calls = self.run_main(str(self.cert), "1.0.1")
+    def test_one_file_with_setup_and_package(self):
+        code, calls = self.run_main("1.0.4")
         self.assertEqual(code, 0)
-        self.assertEqual(calls, [["--version", "1.0.1", "--manager-cert", str(self.cert.resolve())]])
+        args = calls[0]
+        self.assertEqual(args[args.index("--version") + 1], "1.0.4")
+        self.assertEqual(args[args.index("--sign") + 1], str(self.key))
+        out = self.dist / "sch-intercom-client-1.0.4.exe"
+        self.assertTrue(out.exists())
+        self.assertTrue((self.dist / "parts" / "sch-intercom-client-1.0.4-setup.exe").exists())
+        self.assertFalse((self.dist / "sch-intercom-client-1.0.4-setup.exe").exists())
+        self.assertTrue(out.read_bytes().startswith(b"MZ-setup-1.0.4"))
+        extracted = self.base / "x.sicu"
+        pkg.extract_bundled_package(out, extracted)
+        self.assertEqual(extracted.read_bytes(), b"PK-sicu-1.0.4")
+        self.assertNotIn(PASS, self.state.read_text())          # ο κωδικός δεν αποθηκεύεται
+        self.assertIsNone(os.environ.get(bc.PASSPHRASE_ENV))
 
-    def test_wrong_usage_is_rejected_before_build(self):
-        bad_cert = self.base / "bad.pem"
-        bad_cert.write_text("hello")
-        with_key = self.base / "with-key.pem"
-        make_certificate(with_key, "k", with_key=True)
-        double = self.base / "double.pem"
-        double.write_bytes(self.cert.read_bytes() * 2)
-        for argv in ([], [str(self.cert), "1.0.1", "x"], [str(self.cert), "1.0"],
-                     ["1.0.1", str(self.cert)], [str(self.base / "missing.pem"), "1.0.1"],
-                     [str(bad_cert), "1.0.1"], [str(with_key), "1.0.1"], [str(double), "1.0.1"]):
+    def test_without_version_builds_next_and_remembers(self):
+        self.assertEqual(self.run_main()[1][0][1], bc.next_version(None))
+        self.state.write_text('{"last_version": "1.0.7", "sign_key": "%s"}' % self.key.as_posix())
+        _, calls = self.run_main()
+        self.assertEqual(calls[0][1], "1.0.8")
+        self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
+        _, calls = self.run_main("1.0.2")                         # παλιότερη: δεν γυρίζει πίσω
+        self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
+        self.run_main("2.0.0", code=1)                            # αποτυχία: δεν αποθηκεύεται
+        self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
+        self.assertFalse((self.dist / "sch-intercom-client-2.0.0.exe").exists())
+
+    def test_key_asked_first_time_then_remembered(self):
+        asked = []
+        calls = []
+        code = bc.main(["1.0.1", "--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
+                        "--dist", str(self.dist)], build=fake_build(self.dist, calls),
+                       ask=lambda prompt: asked.append(prompt) or f'"{self.key}"')
+        self.assertEqual(code, 0)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(bc.load_state(self.state)["sign_key"], str(self.key.resolve()))
+        code = bc.main(["1.0.2", "--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
+                        "--dist", str(self.dist)], build=fake_build(self.dist, calls),
+                       ask=lambda prompt: self.fail("δεν έπρεπε να ρωτήσει"))
+        self.assertEqual(code, 0)
+
+    def test_wrong_passphrase_stops_before_build(self):
+        os.environ["TEST_BC_PASS"] = "wrong-passphrase-123"
+        code, calls = self.run_main("1.0.1")
+        self.assertEqual((code, calls), (2, []))
+
+    def test_wrong_usage(self):
+        for argv in (["1.0"], ["x.pem", "1.0.1"], ["1.0.1", "2.0.0"], ["manager-ca.pem"]):
             with self.subTest(argv=argv):
                 code, calls = self.run_main(*argv)
-                self.assertEqual(code, 2)
-                self.assertEqual(calls, [])
+                self.assertEqual((code, calls), (2, []))
 
-    def test_without_version_builds_next_and_remembers_it(self):
-        state = self.base / ".build-client-version"
-        dist = self.base / "dist"
-        dist.mkdir()
-        calls = []
-        build = lambda args: calls.append(args) or 0
-        # Πρώτη φορά, χωρίς αρχείο και χωρίς setup.exe: από την APP_VERSION.
-        self.assertEqual(bc.main([str(self.cert)], build=build, state_file=state, dist=dist), 0)
-        self.assertEqual(calls[-1][1], bc.next_version(None))
-        self.assertEqual(state.read_text().strip(), calls[-1][1])
-        # Μετά: η επόμενη από την αποθηκευμένη.
-        state.write_text("1.0.7\n")
-        bc.main([str(self.cert)], build=build, state_file=state, dist=dist)
-        self.assertEqual(calls[-1][1], "1.0.8")
-        self.assertEqual(state.read_text().strip(), "1.0.8")
-        # Ρητή μικρότερη: φτιάχνεται, αλλά η μέτρηση δεν γυρίζει πίσω.
-        bc.main([str(self.cert), "1.0.2"], build=build, state_file=state, dist=dist)
-        self.assertEqual(calls[-1][1], "1.0.2")
-        self.assertEqual(state.read_text().strip(), "1.0.8")
-        # Αποτυχημένο build: δεν αποθηκεύεται.
-        bc.main([str(self.cert), "2.0.0"], build=lambda args: 1, state_file=state, dist=dist)
-        self.assertEqual(state.read_text().strip(), "1.0.8")
-
-    def test_first_time_uses_largest_setup_in_dist(self):
-        dist = self.base / "dist"
-        dist.mkdir()
-        for name in ("sch-intercom-client-1.0.3-setup.exe", "sch-intercom-client-1.0.10-setup.exe",
+    def test_first_time_uses_largest_build_in_dist(self):
+        for name in ("sch-intercom-client-1.0.3-setup.exe", "sch-intercom-client-1.0.10.exe",
                      "sch-intercom-client-1.0.3.sicu", "other.exe"):
-            (dist / name).write_bytes(b"")
-        self.assertEqual(bc.last_version(self.base / "none", dist), "1.0.10")
+            (self.dist / name).write_bytes(b"")
+        self.assertEqual(bc.last_version({}, self.dist), "1.0.10")
         self.assertEqual(bc.next_version("1.0.10"), "1.0.11")
 
     def test_no_remember_env(self):
-        import os
-        from unittest import mock
-        state = self.base / "state"
+        calls = []
         with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: "1"}):
-            bc.main([str(self.cert), "3.0.0"], build=lambda args: 0, state_file=state,
-                    dist=self.base)
-        self.assertFalse(state.exists())
+            bc.main(["3.0.0", "--key", str(self.key), "--passphrase-env", "TEST_BC_PASS",
+                     "--state-file", str(self.state), "--dist", str(self.dist)],
+                    build=fake_build(self.dist, calls))
+        self.assertFalse(self.state.exists())
 
     def test_state_file_is_gitignored(self):
-        self.assertIn(".build-client-version", (ROOT / ".gitignore").read_text().splitlines())
+        self.assertIn(".build-release.json", (ROOT / ".gitignore").read_text().splitlines())
 
     def test_stamp_version_in_package_copy(self):
         target = self.base / "version.py"
@@ -99,68 +134,71 @@ class BuildClientTests(unittest.TestCase):
         self.assertEqual(text.count("APP_VERSION = "), 1)
         self.assertEqual((ROOT / "shared" / "version.py").read_text(encoding="utf-8"), original)
 
-    def test_private_key_message(self):
-        with_key = self.base / "with-key.pem"
-        make_certificate(with_key, "k", with_key=True)
-        with self.assertRaisesRegex(bc.CertificateError, "ΙΔΙΩΤΙΚΟ ΚΛΕΙΔΙ"):
-            bc.check_manager_cert(with_key)
-
-    def test_fingerprint_matches_manager_format(self):
-        from cryptography import x509
-        from cryptography.hazmat.primitives import hashes
-        expected = x509.load_pem_x509_certificate(self.cert.read_bytes()).fingerprint(
-            hashes.SHA256()).hex(":").upper()
-        fingerprint = bc.check_manager_cert(self.cert)
-        self.assertEqual(fingerprint, expected)
-        lines = bc.fingerprint_text(fingerprint).splitlines()
-        self.assertEqual([len(line.split(":")) for line in lines], [16, 16])
-
-    def test_iscc_command_embeds_cert_only_when_given(self):
-        tree = self.base / "tree"
-        plain = build_release.iscc_command(Path("ISCC.exe"), tree, "1.0.1", self.base)
-        self.assertFalse(any(arg.startswith("/DManagerCert=") for arg in plain))
-        embedded = build_release.iscc_command(Path("ISCC.exe"), tree, "1.0.1", self.base, self.cert)
-        self.assertIn(f"/DManagerCert={self.cert.resolve()}", embedded)
-        self.assertEqual(embedded[-1], str(build_release.ISS))
-
-    def test_build_check_rejects_cert_step_and_skips_without(self):
-        from tools import client_build_check as cbc
-        self.assertEqual(cbc.TOTAL, 9)
-
-        class Args:
-            manager_cert = None
-        check = cbc.Check.__new__(cbc.Check)
-        check.args = Args()
-        self.assertEqual(check.s00_cert()[0], "SKIP")
-        Args.manager_cert = self.cert
-        self.assertIs(check.s00_cert()[0], True)
-
     def test_wrappers(self):
-        cmd = (ROOT / "build-client.cmd").read_bytes()
+        cmd = (ROOT / "build-release.cmd").read_bytes()
         cmd.decode("ascii")                                   # cmd.exe: μόνο ASCII
         self.assertIn(b"\r\n", cmd)
         self.assertIn(b"tools\\build_client.ps1", cmd)
-        self.assertIn(b"%*", cmd)
         for name in ("build_client.ps1", "build_client_live_test.ps1"):
             data = (ROOT / "tools" / name).read_bytes()
             self.assertTrue(data.startswith(b"\xef\xbb\xbf"), name)
 
-    def test_iss_embedded_cert_and_required_fields(self):
+    def test_iss_has_no_embedded_cert_and_required_fields(self):
         iss = build_release.ISS.read_text(encoding="utf-8-sig")
-        self.assertIn('#ifdef ManagerCert', iss)
-        self.assertIn('Source: "{#ManagerCert}"; DestName: "manager-ca.pem"; Flags: dontcopy', iss)
-        self.assertIn("ExtractTemporaryFile('manager-ca.pem')", iss)
+        self.assertNotIn("ManagerCert}", iss)
+        self.assertNotIn("ExtractTemporaryFile", iss)
         self.assertIn("Log('ManagerCert=' + CertSource", iss)
-        # Σειρά: /MANAGERCERT=, ενσωματωμένο, δίπλα στο setup.exe.
-        body = iss[iss.index("function ManagerCert: String;"):]
-        body = body[:body.index("end;")]
-        self.assertLess(body.index("MANAGERCERT"), body.index("EmbeddedCert"))
-        self.assertLess(body.index("EmbeddedCert"), body.index("{src}"))
         self.assertIn("MarkRequired(0);", iss)
         self.assertIn("MarkRequired(1);", iss)
         self.assertNotIn("MarkRequired(2)", iss)
-        self.assertIn("Star.Font.Color := clRed;", iss)
+        self.assertIn("InfoPage.Add('Διεύθυνση IP του Manager', False);", iss)
         self.assertIn("SetHint(InfoPage.Edits[2], 'Προαιρετικό: κενό για αυτόματο εντοπισμό');", iss)
+
+
+class BundleTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.base = Path(self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_plain_files_are_not_bundles(self):
+        for data in (b"", b"MZ", b"PK" + b"x" * 100):
+            path = self.base / "f"
+            path.write_bytes(data)
+            self.assertIsNone(pkg.bundled_package_span(path))
+
+    def test_corrupt_trailer(self):
+        path = self.base / "bad.exe"
+        path.write_bytes(b"MZ" + pkg.BUNDLE_MAGIC + (10**9).to_bytes(8, "little"))
+        with self.assertRaises(pkg.PackageError):
+            pkg.bundled_package_span(path)
+
+    def test_manager_imports_bundle_and_keeps_only_package(self):
+        from director.updates import UpdateStore
+        key = pkg.generate_key()
+        tree = self.base / "tree"
+        (tree / "app").mkdir(parents=True)
+        (tree / "app" / "x.py").write_text("print(1)\n")
+        (tree / "VERSION").write_text("1.0.5\n")
+        sicu = self.base / "p.sicu"
+        pkg.write_package(tree, sicu, key, "1.0.5")
+        setup = self.base / "setup.exe"
+        setup.write_bytes(b"MZ" + os.urandom(5000))
+        exe = pkg.write_bundle(setup, sicu, self.base / "sch-intercom-client-1.0.5.exe")
+        store = UpdateStore(self.base / "updates", trusted_keys=[pkg.public_hex(key)])
+        info = store.inspect_package(exe)
+        self.assertIsNone(info["error"])
+        self.assertEqual((info["version"], info["path"]), ("1.0.5", exe))
+        entry = store.import_package(exe)
+        self.assertEqual(entry["version"], "1.0.5")
+        stored = sorted(p.name for p in (self.base / "updates").iterdir() if p.suffix != ".json")
+        self.assertEqual(stored, ["sch-intercom-client-1.0.5.sicu"])
+        self.assertEqual((self.base / "updates" / stored[0]).read_bytes(), sicu.read_bytes())
+        # Χωρίς πακέτο στο τέλος: σαφές μήνυμα.
+        info = UpdateStore(self.base / "u2", trusted_keys=[pkg.public_hex(key)]).inspect_package(setup)
+        self.assertTrue(info["error"])
 
 
 if __name__ == "__main__":

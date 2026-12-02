@@ -5,8 +5,9 @@
 ;   /ROOM=<αίθουσα> /PC=<όνομα> [/MANAGERHOST=<IP>] [/MANAGERCERT=<αρχείο.pem>]
 ;   /DEFENDER (εξαίρεση Defender, ζητά διαχειριστή) /NOENROLL /NOSTART
 ;   /DIR=, /DATADIR=, /RUNNAME= μόνο για τις αυτόματες δοκιμές.
-; Χωρίς /MANAGERCERT: το πιστοποιητικό μέσα στο setup.exe (build-client, ISCC /DManagerCert=...)
-; ή αλλιώς το manager-ca.pem δίπλα στο setup.exe.
+; Χωρίς /MANAGERCERT χρησιμοποιείται το manager-ca.pem δίπλα στο setup.exe.
+; Το build-release κολλά στο τέλος του setup.exe το υπογεγραμμένο πακέτο ενημέρωσης (.sicu)·
+; ο εγκαταστάτης το αγνοεί, ο Manager το διαβάζει στην «Εισαγωγή…».
 ; Απεγκατάσταση: ρωτά για «Πλήρη αφαίρεση» (προεπιλογή Όχι)· αθόρυβα μόνο με /PURGE.
 
 #ifndef AppVersion
@@ -49,10 +50,6 @@ Name: "defender"; Description: "Εξαίρεση του φακέλου στο Wi
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
-#ifdef ManagerCert
-; Πιστοποιητικό Manager μέσα στο setup.exe· βγαίνει στο {tmp} με ExtractTemporaryFile.
-Source: "{#ManagerCert}"; DestName: "manager-ca.pem"; Flags: dontcopy
-#endif
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{code:RunName}"; ValueData: """{app}\versions\{#AppVersion}\python\pythonw.exe"" -m client.supervisor --home ""{app}"""; Flags: uninsdeletevalue
@@ -93,22 +90,9 @@ begin
   Result := ExpandConstant('{param:RUNNAME|SchoolIntercomClient}');
 end;
 
-function EmbeddedCert: String;
-begin
-  Result := '';
-#ifdef ManagerCert
-  if not FileExists(ExpandConstant('{tmp}\manager-ca.pem')) then
-    ExtractTemporaryFile('manager-ca.pem');
-  Result := ExpandConstant('{tmp}\manager-ca.pem');
-#endif
-end;
-
-{ Σειρά: /MANAGERCERT=, μετά το πιστοποιητικό μέσα στο setup.exe, μετά manager-ca.pem δίπλα του. }
 function ManagerCert: String;
 begin
   Result := ExpandConstant('{param:MANAGERCERT|}');
-  if Result = '' then
-    Result := EmbeddedCert;
   if Result = '' then
     Result := ExpandConstant('{src}\manager-ca.pem');
 end;
@@ -227,8 +211,6 @@ function CertSource: String;
 begin
   if ExpandConstant('{param:MANAGERCERT|}') <> '' then
     Result := 'param'
-  else if EmbeddedCert <> '' then
-    Result := 'embedded'
   else
     Result := 'src';
 end;
@@ -242,7 +224,7 @@ begin
   Log('ManagerCert=' + CertSource + ' ' + ManagerCert);
   if not FileExists(ManagerCert) and not FileExists(DataDir + '\manager-ca.pem') then
   begin
-    Result := 'Λείπει το πιστοποιητικό του Manager. Φτιάξτε το setup.exe με build-client <manager-ca.pem> <έκδοση>, ή βάλτε το manager-ca.pem δίπλα στο setup.exe.';
+    Result := 'Λείπει το πιστοποιητικό του Manager. Βάλτε το manager-ca.pem δίπλα στο αρχείο εγκατάστασης ή δώστε /MANAGERCERT=<αρχείο>.';
     exit;
   end;
   if NeedsDetails and ((Room = '') or (ComputerName = '')) then

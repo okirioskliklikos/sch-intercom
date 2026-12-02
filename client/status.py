@@ -36,14 +36,14 @@ ERROR = "error"                # π.χ. ξένος Manager, δύο Managers
 NAMING = "naming"              # 5C3: κλώνος· αναμονή ονόματος στο παράθυρο πριν από το αίτημα
 
 LABELS = {
-    SEARCHING: "Αναζήτηση Director…",
+    SEARCHING: "Αναζήτηση Manager…",
     CONNECTING: "Σύνδεση…",
     CONNECTED: "Συνδεδεμένος",
     PENDING: "Αναμονή έγκρισης",
     UNAPPROVED: "Χωρίς έγκριση",
     REVOKED: "Ανακλήθηκε",
     INCOMPATIBLE: "Ασύμβατη έκδοση",
-    FULL: "Ο Director είναι γεμάτος",
+    FULL: "Ο Manager είναι γεμάτος",
     ERROR: "Σφάλμα σύνδεσης",
     NAMING: "Αναμονή ονόματος",
 }
@@ -277,9 +277,9 @@ def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
                          "note": animation_note(animation.get("auto")),
                          "note_tone": "wait" if animation.get("auto") else "",
                          "action": ACTION_ANIMATION})
-    rows.append({"label": "Director", "value": snap.get("manager") or "—"})
+    rows.append({"label": "Manager", "value": snap.get("manager") or "—"})
     if snap.get("fingerprint"):
-        rows.append({"label": "Αποτύπωμα Director",
+        rows.append({"label": "Αποτύπωμα Manager",
                      "value": short_fingerprint(snap["fingerprint"]), "mono": True})
     rows.append({"label": "Έκδοση", "value": snap.get("version") or "—"})
     if snap["state"] == CONNECTED or snap.get("update"):
@@ -350,12 +350,12 @@ MODE_ENROLL = "enroll"   # ανακλήθηκε / χωρίς αίτημα: νέ�
 MODE_NAME = "name"       # 5C3: κλώνος σε αναμονή ονόματος· το πρώτο αίτημα (με σύσταση)
 CHANGE_TITLE = "Αλλαγή αίθουσας ή ονόματος"
 CHANGE_DIALOG = {
-    MODE_CHANGE: ("Θα σταλεί αίτημα στον Director. Τα στοιχεία αλλάζουν μόνο όταν το εγκρίνει.",
+    MODE_CHANGE: ("Θα σταλεί αίτημα στον Manager. Τα στοιχεία αλλάζουν μόνο όταν το εγκρίνει.",
                   "Αποστολή αιτήματος"),
     MODE_AMEND: ("Ο υπολογιστής περιμένει ακόμη την πρώτη έγκριση. Θα διορθωθεί το αίτημα "
                  "εγγραφής· ο κωδικός μένει ο ίδιος.", "Διόρθωση αιτήματος"),
     MODE_ENROLL: ("Θα σταλεί νέα αίτηση εγγραφής με νέα ταυτότητα και νέο κωδικό, που θα τον "
-                  "πληκτρολογήσετε στον Director.", "Νέα αίτηση εγγραφής"),
+                  "πληκτρολογήσετε στον Manager.", "Νέα αίτηση εγγραφής"),
 }
 SCALE_TITLE = "Κλίμακα"
 SCALE_INTRO = "Μέγεθος κειμένων και στοιχείων σε αυτό το παράθυρο."
@@ -396,20 +396,20 @@ def window_bars(snap: dict) -> tuple[str | None, str | None]:
     """(κόκκινη, μπλε) μπάρα του παραθύρου (rich text)."""
     state = snap["state"]
     if state == REVOKED:
-        return ("Ο υπολογιστής ανακλήθηκε στον Director και δεν λαμβάνει ανακοινώσεις. "
+        return ("Ο υπολογιστής ανακλήθηκε στον Manager και δεν λαμβάνει ανακοινώσεις. "
                 "Για να ξανασυνδεθεί: «Αλλαγή…» στον Υπολογιστή, για νέα αίτηση εγγραφής."), None
     if state == UNAPPROVED:
         return ("Ο υπολογιστής δεν έχει εγκριθεί και δεν υπάρχει αίτημα εγγραφής σε αναμονή. "
                 "«Αλλαγή…» στον Υπολογιστή για νέα αίτηση εγγραφής."), None
     if state == INCOMPATIBLE:
-        return ("Η έκδοση δεν είναι συμβατή με τον Director· αναμονή ενημέρωσης από τον "
-                "Director."), None
+        return ("Η έκδοση δεν είναι συμβατή με τον Manager· αναμονή ενημέρωσης από τον "
+                "Manager."), None
     if state == ERROR:
         return "Δεν έγινε σύνδεση: " + _html(snap.get("detail") or "άγνωστο σφάλμα"), None
     change = snap.get("change") or {}
     target = f"<b>{_html(room_title(change.get('room', ''), change.get('name', '')))}</b>"
     if change.get("state") == "denied":
-        return (f"Η αλλαγή σε {target} απορρίφθηκε από τον Director. "
+        return (f"Η αλλαγή σε {target} απορρίφθηκε από τον Manager. "
                 "Τα στοιχεία έμειναν ως είχαν."), None
     if change.get("state") == "failed":
         return (f"Η αλλαγή σε {target} δεν στάλθηκε: "
@@ -421,24 +421,24 @@ def window_bars(snap: dict) -> tuple[str | None, str | None]:
                             (snap.get("naming") or {}).get("origin_name") or "")
         info = ((f"Αυτός ο υπολογιστής είναι αντίγραφο του <b>{_html(source)}</b> "
                  if source else "Αυτός ο υπολογιστής είναι αντίγραφο άλλου ")
-                + "και χρειάζεται δικό του όνομα. Ο Director τον εγκρίνει χωρίς κωδικό.")
+                + "και χρειάζεται δικό του όνομα. Ο Manager τον εγκρίνει χωρίς κωδικό.")
     elif state == FULL:
-        info = ("Ο Director έχει συμπληρώσει το όριο υπολογιστών· νέα προσπάθεια "
+        info = ("Ο Manager έχει συμπληρώσει το όριο υπολογιστών· νέα προσπάθεια "
                 "κάθε 30 δευτερόλεπτα.")
     elif sponsor and sponsor["kind"] == SPONSOR_CLONE:
         source = room_title(sponsor["room"], sponsor["name"])
         info = f"Κλώνος του <b>{_html(source)}</b>" if source else "Κλώνος"
         if snap.get("room") and snap.get("name"):
             info += (f" ως <b>{_html(room_title(snap['room'], snap['name']))}</b>: "
-                     "αναμονή έγκρισης από τον Director")
+                     "αναμονή έγκρισης από τον Manager")
         else:
-            info += ": αναμονή ονόματος και έγκρισης από τον Director"
+            info += ": αναμονή ονόματος και έγκρισης από τον Manager"
     elif sponsor:
-        info = "Νέα ταυτότητα από τον Director: αναμονή έγκρισης"
+        info = "Νέα ταυτότητα από τον Manager: αναμονή έγκρισης"
     elif change.get("state") == "pending":
-        info = f"Αίτημα αλλαγής σε {target}: αναμονή έγκρισης από τον Director"
+        info = f"Αίτημα αλλαγής σε {target}: αναμονή έγκρισης από τον Manager"
     elif change.get("state") == "queued":
-        info = f"Αίτημα αλλαγής σε {target}: θα σταλεί στον Director στην επόμενη σύνδεση"
+        info = f"Αίτημα αλλαγής σε {target}: θα σταλεί στον Manager στην επόμενη σύνδεση"
     return None, info
 
 

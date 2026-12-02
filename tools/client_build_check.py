@@ -7,11 +7,7 @@ Setup 7 ή 6). Φτιάχνει το δέντρο έκδοσης όπως το `
 winrt) και όλα τα modules του Client. Έτσι μια ξεχασμένη εξάρτηση φαίνεται εδώ και όχι στον
 υπολογιστή του σχολείου.
 
-    python tools/client_build_check.py [--version 1.0.0] [--manager-cert <manager-ca.pem>]
-                                       [--sign <κλειδί.pem>]
-
-Με --manager-cert το πιστοποιητικό του Manager μπαίνει μέσα στο setup.exe (tools/build_client.py,
-εντολή build-client).
+    python tools/client_build_check.py [--version 1.0.0] [--sign <κλειδί.pem>]
 
 Αποτέλεσμα: dist/sch-intercom-client-<έκδοση>-setup.exe (και .sicu με --sign).
 Στο Linux φτιάχνεται μόνο το δέντρο· τα βήματα που χρειάζονται Windows είναι SKIP.
@@ -33,7 +29,7 @@ if str(ROOT) not in sys.path:
 from shared.version import APP_VERSION, parse_version  # noqa: E402
 from tools import build_release  # noqa: E402
 
-TOTAL = 9
+TOTAL = 8
 WINDOWS = os.name == "nt"
 
 #: Εξαρτήσεις που φορτώνει ο Client (βλ. build_release.REQUIREMENTS)· (module, τι κάνει).
@@ -146,13 +142,6 @@ class Check:
         return self.tree is not None and self.python is not None and self.python.exists()
 
     # -------------------------------------------------------------- βήματα
-    def s00_cert(self):
-        if self.args.manager_cert is None:
-            return "SKIP", "χωρίς --manager-cert: το setup.exe θα θέλει manager-ca.pem δίπλα του"
-        from tools.build_client import check_manager_cert
-        fingerprint = check_manager_cert(self.args.manager_cert)
-        return True, f"θα μπει μέσα στο setup.exe· αποτύπωμα {fingerprint}"
-
     def s01_iscc(self):
         if self.args.no_setup:
             return "SKIP", "--no-setup"
@@ -233,9 +222,9 @@ class Check:
         if self.iscc is None:
             return ("SKIP", "όχι Windows") if not WINDOWS else (False, "χωρίς Inno Setup")
         if any(word == "FAIL" for _, word, _ in self.results):
-            return False, "δεν φτιάχτηκε: απέτυχε προηγούμενος έλεγχος"
+            return False, "δεν φτιάχτηκε: απέτυχε προηγούμενος έλεγχος του πακέτου"
         process = subprocess.run(build_release.iscc_command(self.iscc, self.tree, self.version,
-                                                            self.out, self.args.manager_cert),
+                                                            self.out),
                                  capture_output=True, encoding="utf-8", errors="replace")
         self.setup = Path(self.out) / f"sch-intercom-client-{self.version}-setup.exe"
         if process.returncode != 0 or not self.setup.exists():
@@ -260,7 +249,6 @@ class Check:
             from tools import release_sign
             self.passphrase = release_sign.ask_passphrase(self.args.passphrase_env)
         steps = [
-            ("Πιστοποιητικό Manager", self.s00_cert),
             ("Inno Setup (ISCC.exe)", self.s01_iscc),
             (f"Δέντρο έκδοσης {self.version}: ενσωματωμένη Python, wheels, κώδικας Client",
              self.s02_tree),
@@ -272,8 +260,8 @@ class Check:
             ("Υπογεγραμμένη ενημέρωση .sicu", self.s08_sign),
         ]
         for index, (name, action) in enumerate(steps):
-            if index == 3 and self.tree is None:
-                for later, _ in steps[3:]:
+            if index == 2 and self.tree is None:
+                for later, _ in steps[2:]:
                     self.result(later, "FAIL", "χωρίς δέντρο έκδοσης")
                 break
             self.step(name, action)
@@ -285,9 +273,6 @@ class Check:
             print(f"\nΈτοιμο για εγκατάσταση: {self.setup.resolve()}\n"
                   "Αντιγράψτε το στον υπολογιστή και τρέξτε το (χωρίς δικαιώματα διαχειριστή).",
                   flush=True)
-            if self.args.manager_cert is not None:
-                print("Το πιστοποιητικό του Manager είναι μέσα· δεν χρειάζεται manager-ca.pem δίπλα.",
-                      flush=True)
         return 0 if failed == 0 else 1
 
 
@@ -301,8 +286,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-setup", action="store_true", help="Μόνο δέντρο και έλεγχοι")
     parser.add_argument("--sign", type=Path, default=None, metavar="ΚΛΕΙΔΙ.pem",
                         help="Και υπογεγραμμένο πακέτο ενημέρωσης .sicu")
-    parser.add_argument("--manager-cert", type=Path, default=None, metavar="manager-ca.pem",
-                        help="Πιστοποιητικό Manager μέσα στο setup.exe")
     parser.add_argument("--passphrase-env", default=None, help=argparse.SUPPRESS)
     #: Μόνο δοκιμές (Linux): άλλη Python για τα probes αντί για του πακέτου.
     parser.add_argument("--probe-python", type=Path, default=None, help=argparse.SUPPRESS)

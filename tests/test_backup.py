@@ -544,11 +544,11 @@ class BackupTests(unittest.TestCase):
         try:
             line = ""
             deadline = time.monotonic() + 20
-            while "Director ακούει" not in line and time.monotonic() < deadline:
+            while "Manager ακούει" not in line and time.monotonic() < deadline:
                 line = director.stdout.readline()
                 if not line and director.poll() is not None:
                     break
-            self.assertIn("Director ακούει", line)
+            self.assertIn("Manager ακούει", line)
             time.sleep(0.5)
             with self.assertRaises(BackupLocked):
                 restore(self.backup, PASSWORD, registry_file=self.registry,

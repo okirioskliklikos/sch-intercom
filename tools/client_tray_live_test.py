@@ -195,8 +195,8 @@ class LiveTest:
         rows = {row["label"]: row["value"] for row in data["window"]["info_rows"]}
         der = ssl.PEM_cert_to_DER_cert(self.m.cert.read_text(encoding="ascii"))
         fingerprint = st.short_fingerprint(hashlib.sha256(der).hexdigest())
-        expected = {"Αίθουσα": short_room(ROOM), "Υπολογιστής": NAME, "Director": "127.0.0.1",
-                    "Αποτύπωμα Director": fingerprint, "Έκδοση": APP_VERSION,
+        expected = {"Αίθουσα": short_room(ROOM), "Υπολογιστής": NAME, "Manager": "127.0.0.1",
+                    "Αποτύπωμα Manager": fingerprint, "Έκδοση": APP_VERSION,
                     "ID υπολογιστή": self.device.client_id, "Κατάσταση": "Συνδεδεμένος"}
         wrong = {k: rows.get(k) for k, v in expected.items() if rows.get(k) != v}
         ok = not wrong and "Ένταση ανακοίνωσης" in rows and "Συσκευή ήχου" in rows
@@ -295,7 +295,7 @@ class LiveTest:
 
     def s15(self):
         client = self.start_client(tray=False)
-        attempt = client.wait_for("Σύνδεση στον Director", timeout=20)
+        attempt = client.wait_for("Σύνδεση στον Manager", timeout=20)
         time.sleep(1)
         ok = attempt is not None and not self.dump_file.exists() and \
             client.proc.poll() is None
@@ -310,7 +310,7 @@ class LiveTest:
             ("Tooltip με κωδικό, μενού δύο γκρι γραμμές + Ιστορικό…/Πληροφορίες…, χωρίς Έξοδο", self.s04),
             ("Έγκριση στον Manager: πράσινη κουκκίδα, κωδικός φεύγει", self.s05),
             ("Tooltip/μενού «Συνδεδεμένος»", self.s06),
-            ("Πληροφορίες: αίθουσα, PC, Director, αποτύπωμα, έκδοση, ID", self.s07),
+            ("Πληροφορίες: αίθουσα, PC, Manager, αποτύπωμα, έκδοση, ID", self.s07),
             ("Βάση σύγκρισης: ανακοίνωση με τον Client χωρίς tray", self.s08),
             ("Ανακοίνωση με tray: γραμμή «σε εξέλιξη» στο Ιστορικό", self.s09),
             ("Ήχος με tray και ανοιχτό παράθυρο όσο καλός όσο χωρίς tray", self.s10),

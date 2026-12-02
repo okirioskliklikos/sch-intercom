@@ -1,7 +1,7 @@
-"""run-director: ξεκινά τον Director (Manager) με το GUI από τη ρίζα του repository.
+"""run-manager: ξεκινά τον Manager με το GUI από τη ρίζα του repository.
 
-    Windows:  .\\run-director [επιπλέον παράμετροι]      (στο cmd: run-director)
-    Linux:    ./run-director.sh [επιπλέον παράμετροι]
+    Windows:  .\\run-manager [επιπλέον παράμετροι]      (στο cmd: run-manager)
+    Linux:    ./run-manager.sh [επιπλέον παράμετροι]
 
 Βρίσκει μόνο του στο ~/.school-intercom/tls/ το πιστοποιητικό και το ιδιωτικό κλειδί TLS
 από το περιεχόμενο των αρχείων (όχι από το όνομα). Ό,τι γράψετε μετά περνά στο

@@ -57,7 +57,7 @@ class DirectorCliTests(unittest.TestCase):
         self.assertIn("Διαθέσιμες εντολές", text)
         self.assertIn("Περιοδικά στατιστικά ενεργά", text)
         self.assertIn("Περιοδικά στατιστικά ανενεργά", text)
-        self.assertIn("Τερματισμός Director", text)
+        self.assertIn("Τερματισμός Manager", text)
         self.assertEqual(broadcaster.targets, [
             {"rooms": {"C2627-Γ1"}, "client_ids": set()},
             {"rooms": set(), "client_ids": set()},

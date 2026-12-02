@@ -163,7 +163,7 @@ class LiveTest:
         ok = (code == 0 and amended and data is not None
               and data["window"]["code"] == st.format_code(self.code)
               and same is not None and same["code"] == self.code and same["seq"] == 1)
-        return ok, (f"Director: διόρθωση {amended}, Client: {data and data['window']['title']}, "
+        return ok, (f"Manager: διόρθωση {amended}, Client: {data and data['window']['title']}, "
                     f"ίδιος κωδικός {data and data['window']['code']}")
 
     def s05(self):
@@ -181,10 +181,10 @@ class LiveTest:
         rows = data["window"]["info_rows"]
         labels = [row["label"] for row in rows]
         actions = {row["label"]: row["action"] for row in rows}
-        ok = (labels[:5] == ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα", "Director"]
+        ok = (labels[:5] == ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα", "Manager"]
               and actions["Υπολογιστής"] == st.ACTION_CHANGE
               and actions["Κλίμακα"] == st.ACTION_SCALE
-              and "Αποτύπωμα Director" in labels
+              and "Αποτύπωμα Manager" in labels
               and not any("Manager" in label for label in labels))
         return ok, f"γραμμές {labels[:6]}"
 
@@ -193,7 +193,7 @@ class LiveTest:
         code, _output = self.request_change(ROOM3, NAME2)
         logged = self.m.director.wait_for("[Αλλαγές] Αίτημα", f"→ {ROOM3} · {NAME2}",
                                           since=mark, timeout=20) is not None
-        data = self.wait_dump(lambda d: "αναμονή έγκρισης από τον Director"
+        data = self.wait_dump(lambda d: "αναμονή έγκρισης από τον Manager"
                               in (d["window"]["info"] or ""))
         local = self.local_change()
         ok = (code == 0 and logged and data is not None and local is not None
@@ -221,14 +221,14 @@ class LiveTest:
         time.sleep(1.5)
         quiet = self.m.director.wait_for("[Αλλαγές] Αίτημα", since=mark, timeout=0.5) is None
         ok = code == 0 and inbox and quiet and "επόμενη εκκίνηση" in output
-        return ok, f"Client κλειστός: αίτημα στο {INBOX_FILE} ({inbox}), τίποτα στον Director"
+        return ok, f"Client κλειστός: αίτημα στο {INBOX_FILE} ({inbox}), τίποτα στον Manager"
 
     def s11(self):
         mark = self.m.director.mark()
         self.start_client()
         logged = self.m.director.wait_for("[Αλλαγές] Αίτημα", f"→ {ROOM4} · {NAME2}",
                                           since=mark, timeout=40) is not None
-        data = self.wait_dump(lambda d: "αναμονή έγκρισης από τον Director"
+        data = self.wait_dump(lambda d: "αναμονή έγκρισης από τον Manager"
                               in (d["window"]["info"] or ""), timeout=40)
         ok = logged and data is not None and not (self.device.dir / INBOX_FILE).exists()
         return ok, "στην εκκίνηση ο Client έστειλε το αίτημα· μπλε μπάρα αναμονής"
@@ -257,7 +257,7 @@ class LiveTest:
         quiet = self.m.director.wait_for("[Αλλαγές] Αίτημα", since=mark, timeout=0.5) is None
         self.m.director.wait_for(self.client_id(), JOINED, timeout=1)
         ok = code == 0 and quiet and self.local_change() is None
-        return ok, "ίδιες τιμές με το μητρώο: κανένα αίτημα στον Director"
+        return ok, "ίδιες τιμές με το μητρώο: κανένα αίτημα στον Manager"
 
     def s15(self):
         old_id = self.client_id()
@@ -292,13 +292,13 @@ class LiveTest:
             ("Client σε αναμονή έγκρισης", self.s03),
             ("Πριν από την έγκριση: διόρθωση αιτήματος, ίδιος κωδικός", self.s04),
             ("Έγκριση με τον ίδιο κωδικό: νέες τιμές, τίτλος παραθύρου", self.s05),
-            ("Πληροφορίες: Υπολογιστής/Κλίμακα με «Αλλαγή…», Director αντί για Manager",
+            ("Πληροφορίες: Υπολογιστής/Κλίμακα με «Αλλαγή…», Manager αντί για Manager",
              self.s06),
             ("Εγκεκριμένος: αίτημα αλλαγής χωρίς κωδικό, μπλε μπάρα", self.s07),
-            ("Director: η εντολή changes δείχνει το αίτημα", self.s08),
+            ("Manager: η εντολή changes δείχνει το αίτημα", self.s08),
             ("Απόρριψη: κόκκινη μπάρα, στοιχεία ίδια", self.s09),
             ("Client κλειστός: αίτημα μένει τοπικά", self.s10),
-            ("Εκκίνηση: το αίτημα στέλνεται στον Director", self.s11),
+            ("Εκκίνηση: το αίτημα στέλνεται στον Manager", self.s11),
             ("Έγκριση με τον Client κλειστό", self.s12),
             ("Επανασύνδεση: νέα αίθουσα, χωρίς μπάρες", self.s13),
             ("Ίδιες τιμές: κανένα αίτημα", self.s14),

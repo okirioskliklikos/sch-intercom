@@ -124,14 +124,9 @@ def find_iscc(explicit: str | None = None) -> Path | None:
     return None
 
 
-def iscc_command(iscc: Path, tree: Path, version: str, out_dir: Path,
-                 manager_cert: Path | None = None) -> list[str]:
-    """Εντολή ISCC· με ``manager_cert`` το πιστοποιητικό Manager μπαίνει μέσα στο setup.exe."""
-    command = [str(iscc), f"/DAppVersion={version}", f"/DSourceDir={tree.resolve()}"]
-    if manager_cert is not None:
-        command.append(f"/DManagerCert={Path(manager_cert).resolve()}")
-    return command + [f"/O{Path(out_dir).resolve()}", f"/Fsch-intercom-client-{version}-setup",
-                      str(ISS)]
+def iscc_command(iscc: Path, tree: Path, version: str, out_dir: Path) -> list[str]:
+    return [str(iscc), f"/DAppVersion={version}", f"/DSourceDir={tree.resolve()}",
+            f"/O{Path(out_dir).resolve()}", f"/Fsch-intercom-client-{version}-setup", str(ISS)]
 
 
 def main(argv: list[str] | None = None) -> int:

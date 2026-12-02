@@ -207,7 +207,7 @@ def check_sponsor(request: dict, unsigned: dict, origin_cert_pem: str) -> dict:
 def sas_code(unsigned: dict, director_nonce: str) -> str:
     nonce = base64.b64decode(director_nonce, validate=True)
     if len(nonce) != 32:
-        raise EnrollmentError("Invalid Director nonce")
+        raise EnrollmentError("Invalid Manager nonce")
     payload = canonical({"request": unsigned, "director_nonce": director_nonce})
     return f"{int.from_bytes(hashlib.sha256(payload).digest(), 'big') % 1000000:06d}"
 

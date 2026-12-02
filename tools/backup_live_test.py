@@ -83,7 +83,7 @@ class Machine:
              "--discovery-port", str(DISCOVERY_PORT), "--enrollment-port", str(ENROLL_PORT),
              "--director-id-file", str(self.dir / "director.id")],
             label=f"Manager {self.dir.name}")
-        self.director.wait_for("Director ακούει", timeout=20)
+        self.director.wait_for("Manager ακούει", timeout=20)
         return self.director
 
     def state(self) -> dict:
@@ -403,7 +403,7 @@ class LiveTest:
         journal = (self.new.dir / "restore-journal.json").exists()
         refused = self.new.start()
         refused.proc.wait(timeout=20)
-        blocked = refused.seen("Η επαναφορά διακόπηκε") and not refused.seen("Director ακούει")
+        blocked = refused.seen("Η επαναφορά διακόπηκε") and not refused.seen("Manager ακούει")
         self.new.director = None
         rb, _ = self.new.backup("rollback")
         restored = self.new.registry.read_bytes() == before

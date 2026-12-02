@@ -41,7 +41,7 @@ WELCOME_INCOMPATIBLE = 1
 #: 4.3C1: ο Manager έχει ήδη το μέγιστο πλήθος Clients. Χωρίς νέα έκδοση πρωτοκόλλου:
 #: Client v7 χωρίς αυτή την τιμή το διαβάζει ως απόρριψη και ξαναδοκιμάζει όπως πριν.
 WELCOME_FULL = 2
-UPDATE_HINT = "ενημερώστε μαζί Director και Client"
+UPDATE_HINT = "ενημερώστε μαζί Manager και Client"
 
 
 class ManagerFull(Exception):
@@ -103,7 +103,7 @@ def receive_hello(connection: socket.socket) -> tuple[str, str]:
 def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | None]:
     """(client_id, room, seen): το seen είναι η αναφορά έκδοσης μητρώου (4.2D3)."""
     if read_exact(connection, 4) != HELLO_MAGIC:
-        raise ValueError("Μη υποστηριζόμενη δήλωση Client: ενημερώστε Director και Client")
+        raise ValueError("Μη υποστηριζόμενη δήλωση Client: ενημερώστε Manager και Client")
     length = struct.unpack("!H", read_exact(connection, 2))[0]
     if not 1 <= length <= MAX_HELLO_BYTES:
         raise ValueError("Μη έγκυρο μέγεθος δήλωσης")
@@ -113,7 +113,7 @@ def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | N
         raise ValueError("Μη έγκυρα δεδομένα Client") from exc
     if isinstance(data, dict) and set(data) == {"client_id", "room"}:
         raise ProtocolMismatch(
-            f"Παλιός Client χωρίς heartbeat/έκδοση πρωτοκόλλου (Director v{CONNECTION_PROTOCOL}): "
+            f"Παλιός Client χωρίς heartbeat/έκδοση πρωτοκόλλου (Manager v{CONNECTION_PROTOCOL}): "
             f"{UPDATE_HINT}", director_version=CONNECTION_PROTOCOL)
     base = {"client_id", "room", "protocol"}
     if not isinstance(data, dict) or not base <= set(data) or not set(data) <= base | {"seen"}:
@@ -124,7 +124,7 @@ def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | N
         raise ValueError("Μη έγκυρη έκδοση πρωτοκόλλου Client")
     if version != CONNECTION_PROTOCOL:
         raise ProtocolMismatch(
-            f"Ασύμβατη έκδοση: Client v{version}, Director v{CONNECTION_PROTOCOL}: {UPDATE_HINT}",
+            f"Ασύμβατη έκδοση: Client v{version}, Manager v{CONNECTION_PROTOCOL}: {UPDATE_HINT}",
             client_version=version, director_version=CONNECTION_PROTOCOL)
     if "seen" not in data:
         raise ValueError("Μη έγκυρη δήλωση Client")
@@ -164,23 +164,23 @@ def receive_welcome(connection: socket.socket) -> dict | None:
     try:
         packet = read_exact(connection, WELCOME.size)
     except EOFError as exc:
-        raise EOFError("Ο Director έκλεισε τη σύνδεση χωρίς επιβεβαίωση· πιθανώς "
-                       f"παλαιότερη έκδοση Director: {UPDATE_HINT}") from exc
+        raise EOFError("Ο Manager έκλεισε τη σύνδεση χωρίς επιβεβαίωση· πιθανώς "
+                       f"παλαιότερη έκδοση Manager: {UPDATE_HINT}") from exc
     magic, version, status = WELCOME.unpack(packet)
     if magic != WELCOME_MAGIC:
-        raise ProtocolMismatch(f"Άγνωστη απάντηση Director: {UPDATE_HINT}",
+        raise ProtocolMismatch(f"Άγνωστη απάντηση Manager: {UPDATE_HINT}",
                                client_version=CONNECTION_PROTOCOL)
     if status == WELCOME_FULL and version == CONNECTION_PROTOCOL:
         raise ManagerFull("Ο Manager έχει συμπληρώσει το όριο υπολογιστών")
     if status != WELCOME_OK or version != CONNECTION_PROTOCOL:
         raise ProtocolMismatch(
-            f"Ασύμβατη έκδοση: Client v{CONNECTION_PROTOCOL}, Director v{version}: {UPDATE_HINT}",
+            f"Ασύμβατη έκδοση: Client v{CONNECTION_PROTOCOL}, Manager v{version}: {UPDATE_HINT}",
             client_version=CONNECTION_PROTOCOL, director_version=version)
     try:
         registry_version, raw_hash = WELCOME_REGISTRY.unpack(
             read_exact(connection, WELCOME_REGISTRY.size))
     except EOFError as exc:
-        raise EOFError("Ο Director έκλεισε τη σύνδεση στη μέση της επιβεβαίωσης") from exc
+        raise EOFError("Ο Manager έκλεισε τη σύνδεση στη μέση της επιβεβαίωσης") from exc
     if registry_version == 0:
         return None
     return {"rv": registry_version, "hash": raw_hash.hex()}

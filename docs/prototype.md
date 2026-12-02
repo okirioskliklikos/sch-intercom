@@ -140,7 +140,7 @@ Client (ένας ή περισσότεροι υπολογιστές — αυτό
 
 Σε Linux: `.venv/bin/python -m pip install -e .[gui]` και `.venv/bin/python -m director.main --gui --tls-cert director-tls.crt --tls-key director-tls.key`.
 
-**Συντόμευση (2/12/2026):** από τη ρίζα του repo `.\run-director` (Windows· στο cmd `run-director`) ή `./run-director.sh` (Linux). Τρέχει με την Python του `.venv` το `director.main --gui` και βρίσκει μόνο του στο `~/.school-intercom/tls/` το πιστοποιητικό και το κλειδί από το περιεχόμενο των αρχείων· ό,τι γραφτεί μετά περνά στον Director (π.χ. `--device 3`). Με δικό σας `--tls-cert`/`--tls-key` δεν γίνεται αναζήτηση. Χωρίς PySide6 το `--gui` τερματίζει με σαφές μήνυμα· η λειτουργία CLI παραμένει διαθέσιμη με τις υποχρεωτικές παραμέτρους TLS.
+**Συντόμευση (2/12/2026):** από τη ρίζα του repo `.\run-manager` (Windows· στο cmd `run-manager`) ή `./run-manager.sh` (Linux). Τρέχει με την Python του `.venv` το `director.main --gui` και βρίσκει μόνο του στο `~/.school-intercom/tls/` το πιστοποιητικό και το κλειδί από το περιεχόμενο των αρχείων· ό,τι γραφτεί μετά περνά στον Manager (π.χ. `--device 3`). Με δικό σας `--tls-cert`/`--tls-key` δεν γίνεται αναζήτηση. Χωρίς PySide6 το `--gui` τερματίζει με σαφές μήνυμα· η λειτουργία CLI παραμένει διαθέσιμη με τις υποχρεωτικές παραμέτρους TLS.
 
 **Χρήση:**
 - Ο Director ανοίγει σε αναμονή με **κλειστό μικρόφωνο** και κανέναν αποδέκτη, ακόμη κι αν έχουν ήδη συνδεθεί Clients.

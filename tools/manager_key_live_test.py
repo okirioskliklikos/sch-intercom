@@ -112,7 +112,7 @@ class KeyTest:
             director = self.pc.start()
             director.proc.wait(timeout=20)
             refused = (director.proc.returncode != 0 and director.seen("backup")
-                       and not director.seen("Director ακούει"))
+                       and not director.seen("Manager ακούει"))
         finally:
             self.pc.director = None
             shutil.move(hidden, password_path(self.pc.key))

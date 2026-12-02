@@ -654,7 +654,7 @@ class LiveTest:
     def s10(self):
         mark_c, mark_d = self.b2.process.mark(), self.director.mark()
         time.sleep(14)
-        attempts = sum("Σύνδεση στον Director" in line
+        attempts = sum("Σύνδεση στον Manager" in line
                        for line in self.b2.process.lines[mark_c:])
         rejected = sum("Μη αποδεκτή δήλωση" in line or "Μη εγκεκριμένος" in line
                        for line in self.director.lines[mark_d:])

@@ -1,15 +1,15 @@
-"""tools/run_director: εύρεση πιστοποιητικού/κλειδιού TLS από το περιεχόμενο, παράμετροι."""
+"""tools/run_manager: εύρεση πιστοποιητικού/κλειδιού TLS από το περιεχόμενο, παράμετροι."""
 from pathlib import Path
 import tempfile
 import unittest
 
-from tools import run_director as rd
+from tools import run_manager as rd
 from tools.build_client_live_test import make_certificate
 
 ROOT = Path(rd.ROOT)
 
 
-class RunDirectorTests(unittest.TestCase):
+class RunManagerTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.tls = Path(self.folder.name) / "tls"
@@ -54,13 +54,13 @@ class RunDirectorTests(unittest.TestCase):
         self.assertEqual(given, ["--gui", "--tls-cert", "a", "--tls-key", "b"])
 
     def test_wrappers(self):
-        cmd = (ROOT / "run-director.cmd").read_bytes()
+        cmd = (ROOT / "run-manager.cmd").read_bytes()
         cmd.decode("ascii")
         self.assertIn(b"\r\n", cmd)
-        self.assertIn(b"tools\\run_director.py %*", cmd)
+        self.assertIn(b"tools\\run_manager.py %*", cmd)
         self.assertIn(b".venv\\Scripts\\python.exe", cmd)
-        sh = (ROOT / "run-director.sh").read_text()
-        self.assertIn('tools/run_director.py "$@"', sh)
+        sh = (ROOT / "run-manager.sh").read_text()
+        self.assertIn('tools/run_manager.py "$@"', sh)
         self.assertIn(".venv/bin/python", sh)
 
 

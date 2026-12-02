@@ -92,7 +92,7 @@ class DirectorStats:
             frames, lost = self.frames, self.microphone_dropped
         elapsed = time.monotonic() - self.started
         return (
-            f"[Director] {frames} blocks / {elapsed:.1f}s | "
+            f"[Manager] {frames} blocks / {elapsed:.1f}s | "
             f"χαμένα μικροφώνου: {lost} | "
             f"χαμένα ουρών Clients: {broadcaster.dropped} | "
             f"Clients: {broadcaster.client_count}"
@@ -295,7 +295,7 @@ def _reject_full(connection: socket.socket, broadcaster: AudioBroadcaster, clien
     """4.3C1: «γεμάτος» πριν από το WELCOME· ο Client το γράφει και ξαναδοκιμάζει σε 30 s."""
     if broadcaster.note_full(client_id, room, name):
         waiting = len(broadcaster.full_waiting())
-        print(f"[Director] Όριο {broadcaster.max_clients} Clients: ο {name or client_id} "
+        print(f"[Manager] Όριο {broadcaster.max_clients} Clients: ο {name or client_id} "
               f"({room}) περιμένει θέση· σε αναμονή {waiting}", flush=True)
     try:
         send_welcome(connection, accepted=False, full=True)
@@ -319,7 +319,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
                 reason = registry.rejection_reason(
                     connection.getpeercert(binary_form=True), client_id, room)
                 if reason is not None:
-                    print(f"[Director] Μη εγκεκριμένος Client {address}: {client_id}: {reason}",
+                    print(f"[Manager] Μη εγκεκριμένος Client {address}: {client_id}: {reason}",
                           flush=True)
                     connection.close()
                     return
@@ -328,7 +328,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
                     connection.close()
                     return
                 if room != entry["room"]:
-                    print(f"[Director] Client {client_id}: δηλώνει {room}, "
+                    print(f"[Manager] Client {client_id}: δηλώνει {room}, "
                           f"ο Manager ορίζει {entry['room']}", flush=True)
                 registry_version, registry_hash = registry.welcome_info()
                 if reports is not None:
@@ -346,7 +346,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
                 if not broadcaster.add_client(connection, client_id, entry["room"],
                                               address, name=entry.get("name") or "",
                                               change_status=status):
-                    print(f"[Director] Όριο Clients: {broadcaster.max_clients}", flush=True)
+                    print(f"[Manager] Όριο Clients: {broadcaster.max_clients}", flush=True)
                 return
         # Legacy isolated transport tests only; production always supplies registry.
         if not broadcaster.has_room(client_id):
@@ -354,7 +354,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
             return
         send_welcome(connection, accepted=True)
     except ProtocolMismatch as exc:
-        print(f"[Director] Απόρριψη {address}: {exc}", flush=True)
+        print(f"[Manager] Απόρριψη {address}: {exc}", flush=True)
         if exc.client_version is not None:
             # Ο νεότερος/διαφορετικός Client καταλαβαίνει την απάντηση· ο παλιός όχι.
             try:
@@ -364,11 +364,11 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
         connection.close()
         return
     except (OSError, EOFError, ValueError) as exc:
-        print(f"[Director] Μη αποδεκτή δήλωση {address}: {exc}", flush=True)
+        print(f"[Manager] Μη αποδεκτή δήλωση {address}: {exc}", flush=True)
         connection.close()
         return
     if not broadcaster.add_client(connection, client_id, room, address):
-        print(f"[Director] Απόρριψη Client {address}: όριο {broadcaster.max_clients}", flush=True)
+        print(f"[Manager] Απόρριψη Client {address}: όριο {broadcaster.max_clients}", flush=True)
 
 
 class RegistryTrust:
@@ -564,7 +564,7 @@ def accept_clients(server: socket.socket, broadcaster: AudioBroadcaster,
             busy_rejections += 1
             now = time.monotonic()
             if now - last_busy_log >= BUSY_LOG_INTERVAL_SECONDS:
-                print(f"[Director] {busy_rejections} συνδέσεις σε αναμονή λόγω φόρτου· "
+                print(f"[Manager] {busy_rejections} συνδέσεις σε αναμονή λόγω φόρτου· "
                       "οι Clients ξαναδοκιμάζουν αυτόματα", flush=True)
                 busy_rejections = 0
                 last_busy_log = now
@@ -621,7 +621,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
-            line = input("Director> ").strip()
+            line = input("Manager> ").strip()
         except (EOFError, OSError):
             return
         if not line:
@@ -649,7 +649,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                 print("Περιοδικά στατιστικά ανενεργά", flush=True)
             elif command == "quit" and not values:
                 stop.set()
-                print("Τερματισμός Director...", flush=True)
+                print("Τερματισμός Manager...", flush=True)
                 return
             elif command == "status" and not values:
                 if state_path is not None:
@@ -907,21 +907,21 @@ def parse_latency(value: str) -> str | float:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="School Intercom — Director (πρωτότυπο)")
+    parser = argparse.ArgumentParser(description="School Intercom — Manager (πρωτότυπο)")
     parser.add_argument("--host", default="0.0.0.0", help="IP δέσμευσης (default 0.0.0.0)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--discovery-port", type=int, default=DISCOVERY_PORT,
                         help="UDP θύρα ανακάλυψης (default 50556)")
     parser.add_argument("--director-id-file", type=Path,
                         default=Path.home() / ".school-intercom" / "director.id",
-                        help="Αρχείο σταθερής ταυτότητας Director")
+                        help="Αρχείο σταθερής ταυτότητας Manager")
     parser.add_argument("--device", type=int, default=None, help="Αριθμός συσκευής εισόδου PortAudio")
     parser.add_argument("--latency", type=parse_latency, default="low",
                         help="Καθυστέρηση κάρτας ήχου: low, high ή δευτερόλεπτα")
     parser.add_argument("--tls-cert", type=Path, required=True,
-                        help="Πιστοποιητικό TLS Director (PEM, SAN DNS)")
+                        help="Πιστοποιητικό TLS Manager (PEM, SAN DNS)")
     parser.add_argument("--tls-key", type=Path, required=True,
-                        help="Ιδιωτικό κλειδί TLS Director (εκτός repository)")
+                        help="Ιδιωτικό κλειδί TLS Manager (εκτός repository)")
     parser.add_argument("--enrollment-port", type=int, default=ENROLL_PORT,
                         help="Ξεχωριστή TLS θύρα εγγραφής (πάντα ανοιχτή, έως 50 αιτήματα)")
     # Μόνο για τα αυτόματα scripts πραγματικής δοκιμής (όριο αιτημάτων χωρίς 50 εγγραφές).
@@ -954,7 +954,7 @@ def main() -> None:
     parser.add_argument("--approve-room", default=None,
                         help="Αίθουσα που αντιστοιχεί στο πιστοποιητικό")
     parser.add_argument("--gui", action="store_true",
-                        help="Κεντρική οθόνη Director (PySide6, pip install -e .[gui])")
+                        help="Κεντρική οθόνη Manager (PySide6, pip install -e .[gui])")
     args = parser.parse_args()
     data_dir = args.registry_file.parent
     runtime = ExitStack()
@@ -1103,7 +1103,7 @@ def main() -> None:
                     stream_microphone(gate, device=args.device, latency=args.latency,
                                       stop=stop, stats=stats)
             except KeyboardInterrupt:
-                print("\nΟ Director τερματίστηκε.", flush=True)
+                print("\nΟ Manager τερματίστηκε.", flush=True)
             finally:
                 stop.set()
                 controller.shutdown()

@@ -176,7 +176,7 @@ class AudioBroadcaster:
         if previous is not None and now - previous[2] < DUPLICATE_WARN_SECONDS:
             self._duplicates[client_id] = (room, addresses, previous[2])
             return None
-        return (f"[Director] ΠΡΟΣΟΧΗ: η ταυτότητα {client_id} ({room}) χρησιμοποιείται "
+        return (f"[Manager] ΠΡΟΣΟΧΗ: η ταυτότητα {client_id} ({room}) χρησιμοποιείται "
                 f"από δύο υπολογιστές ({', '.join(addresses)})· πιθανώς κλωνοποιημένος "
                 f"δίσκος. Στον έναν: «Νέα ταυτότητα στο <IP>» (Ασφάλεια → Υπολογιστές, ⋮) "
                 f"ή new-identity {client_id} <IP>, και νέα έγκριση.")
@@ -227,7 +227,7 @@ class AudioBroadcaster:
         except OSError:
             self._remove_client(session)
             return False
-        self.on_event(f"[Director] {client_id} ({room}) συνδέθηκε — σύνολο {self.client_count}")
+        self.on_event(f"[Manager] {client_id} ({room}) συνδέθηκε — σύνολο {self.client_count}")
         return True
 
     def publish(self, pcm: bytes, timestamp_us: int) -> tuple[int, int] | None:
@@ -293,7 +293,7 @@ class AudioBroadcaster:
                 self._identity_commands[(client_id, ip)] = (frame,
                                                             now + NEW_IDENTITY_WAIT_SECONDS)
                 sent = False
-        self.on_event(f"[Director] Νέα ταυτότητα στο {ip} ({client_id[:8]}): "
+        self.on_event(f"[Manager] Νέα ταυτότητα στο {ip} ({client_id[:8]}): "
                       + ("στάλθηκε" if sent else "στέλνεται στην επόμενη σύνδεση"))
         return sent
 
@@ -317,7 +317,7 @@ class AudioBroadcaster:
         try:
             status = self.on_change_request(session.client_id, room, name)
         except ValueError as exc:
-            self.on_event(f"[Director] Αίτημα αλλαγής {session.client_id} δεν έγινε δεκτό: {exc}")
+            self.on_event(f"[Manager] Αίτημα αλλαγής {session.client_id} δεν έγινε δεκτό: {exc}")
             return
         if status is not None:
             session.enqueue(encode_change_status(**status))
@@ -396,7 +396,7 @@ class AudioBroadcaster:
                 oldest = min(self._offline, key=lambda key: self._offline[key][1])
                 del self._offline[oldest]
         session.stop()
-        self.on_event(f"[Director] {session.client_id} αποσυνδέθηκε — σύνολο {self.client_count}")
+        self.on_event(f"[Manager] {session.client_id} αποσυνδέθηκε — σύνολο {self.client_count}")
 
 
 def _ip(address: object) -> str | None:

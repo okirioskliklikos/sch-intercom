@@ -387,7 +387,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("role", choices=("director", "client"))
     parser.add_argument("--director-host", default=None,
-                        help="IP του Director, αν δεν βρεθεί αυτόματα (μόνο client)")
+                        help="IP του Manager, αν δεν βρεθεί αυτόματα (μόνο client)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sch-security-gui-test-") as directory:
         work = Path(directory)

@@ -242,7 +242,7 @@ def receive_message(connection: socket.socket, *,
     magic, version, kind, length, seq, timestamp_us = _HEADER.unpack(
         read_exact(connection, HEADER_BYTES, deadline=deadline))
     if magic != PROTOCOL_MAGIC:
-        raise ValueError("Άγνωστο πρωτόκολλο· Director και Client πρέπει να έχουν την ίδια έκδοση")
+        raise ValueError("Άγνωστο πρωτόκολλο· Manager και Client πρέπει να έχουν την ίδια έκδοση")
     if version != PROTOCOL_VERSION:
         raise ValueError(f"Μη υποστηριζόμενη έκδοση πρωτοκόλλου: {version}")
     if kind == MESSAGE_PCM:

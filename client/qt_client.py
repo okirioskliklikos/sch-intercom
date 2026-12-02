@@ -210,7 +210,7 @@ class _CodeCard(QFrame):
         right = QVBoxLayout()
         right.setSpacing(px(2))
         right.addStretch(1)
-        self.title = QLabel("Αναμονή έγκρισης από τον Director")
+        self.title = QLabel("Αναμονή έγκρισης από τον Manager")
         self.expires = QLabel()
         self.expires.setObjectName("muted")
         right.addWidget(self.title)

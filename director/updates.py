@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from collections.abc import Callable
 import hashlib
 import json
@@ -25,8 +26,9 @@ import threading
 import time
 import zipfile
 
-from shared.package import (FILES_PREFIX, PRODUCT, PackageError, read_signed_manifest,
-                            validate_manifest, verify_package)
+from shared.package import (FILES_PREFIX, PRODUCT, PackageError, bundled_package_span,
+                            extract_bundled_package, read_signed_manifest, validate_manifest,
+                            verify_package)
 from shared.update_protocol import (CHUNK_BYTES, IDLE_TIMEOUT, MAX_DOWNLOADS, UPDATE_PORT,
                                     UpdateProtocolError, busy_retry, parse_check,
                                     parse_get_file, parse_get_manifest, parse_report,
@@ -145,7 +147,40 @@ class UpdateStore:
         except OSError:
             return True
 
+    @contextmanager
+    def _as_package(self, source: Path):
+        """Το .sicu της πηγής: το ίδιο αρχείο, ή (αρχείο εγκατάστασης+ενημέρωσης .exe από το
+        build-release) προσωρινό αντίγραφο του πακέτου που περιέχει. Οι Clients παίρνουν μόνο αυτό."""
+        source = Path(source)
+        try:
+            span = bundled_package_span(source)
+        except PackageError as exc:
+            raise UpdateError(str(exc)) from exc
+        if span is None:
+            yield source
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temp = self.folder / f".import-{os.getpid()}-{threading.get_ident()}.sicu"
+        try:
+            try:
+                extract_bundled_package(source, temp)
+            except (PackageError, OSError) as exc:
+                raise UpdateError(str(exc)) from exc
+            yield temp
+        finally:
+            temp.unlink(missing_ok=True)
+
     def inspect_package(self, source: Path) -> dict:
+        source = Path(source)
+        try:
+            with self._as_package(source) as package:
+                info = self._inspect_package(package)
+        except UpdateError as exc:
+            return {"path": source, "error": str(exc)}
+        info["path"] = source
+        return info
+
+    def _inspect_package(self, source: Path) -> dict:
         """Για τον διάλογο εισαγωγής (5B3): πλήρης έλεγχος και τι αλλάζει σε σχέση με το
         τρέχον πακέτο. Δεν γράφει τίποτα. ``error`` αντί για εξαίρεση."""
         source = Path(source)
@@ -178,7 +213,12 @@ class UpdateStore:
 
     def import_package(self, source: Path) -> dict:
         """Επαλήθευση (υπογραφή, hashes, νεότερη έκδοση) και αντιγραφή ως τρέχον πακέτο.
-        Κρατιούνται το τρέχον και το προηγούμενο· τα άλλα .sicu σβήνονται (5B3)."""
+        Κρατιούνται το τρέχον και το προηγούμενο· τα άλλα .sicu σβήνονται (5B3).
+        Δέχεται και το ενιαίο .exe του build-release (κρατιέται μόνο το .sicu του)."""
+        with self._as_package(source) as package:
+            return self._import_package(package)
+
+    def _import_package(self, source: Path) -> dict:
         source = Path(source)
         with self._lock:
             config = self.config()
@@ -688,7 +728,7 @@ def main(argv: list[str] | None = None) -> int:
     # Μόνο για τις αυτόματες δοκιμές: κλειδί δοκιμής αντί του ενσωματωμένου.
     parser.add_argument("--trusted-key", action="append", default=None, help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="command", required=True)
-    imported = commands.add_parser("import", help="Εισαγωγή υπογεγραμμένου πακέτου .sicu")
+    imported = commands.add_parser("import", help="Εισαγωγή υπογεγραμμένου πακέτου .sicu ή του .exe του build-release")
     imported.add_argument("package", type=Path)
     commands.add_parser("status", help="Πακέτα και κατάσταση ανά υπολογιστή")
     auto = commands.add_parser("auto", help="Αυτόματες ενημερώσεις on/off")

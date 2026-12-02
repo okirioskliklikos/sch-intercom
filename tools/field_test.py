@@ -200,7 +200,7 @@ class FieldDirector:
             args += ["--update-trusted-key", self.trusted_key]
         self.manager = Process(args, label="Manager", show=self.show)
         if self.manager.wait_for("[Ενημερώσεις] Ενεργή TLS θύρα", timeout=60) is None:
-            raise RuntimeError("Ο Manager δεν ξεκίνησε (μήπως τρέχει ήδη ο κανονικός Director;)")
+            raise RuntimeError("Ο Manager δεν ξεκίνησε (μήπως τρέχει ήδη ο κανονικός Manager;)")
         self.manager.send("none")
 
     def stop(self) -> None:
@@ -389,7 +389,7 @@ def run_director(args) -> int:
         service.start_manager()
         addresses = ", ".join(local_addresses()) or "(δεν βρέθηκε)"
         print("\n" + "=" * 70, flush=True)
-        print(f"Director δοκιμής έτοιμος. Φάκελος δεδομένων δοκιμής: {work}", flush=True)
+        print(f"Manager δοκιμής έτοιμος. Φάκελος δεδομένων δοκιμής: {work}", flush=True)
         print(f"IP αυτού του υπολογιστή: {addresses}", flush=True)
         print("Στα Windows, μέσα στον φάκελο field-test:  field-test.cmd <IP>", flush=True)
         print("Αφήστε αυτό το παράθυρο ανοιχτό ως το τέλος (και στην επανεκκίνηση των Windows).",
@@ -847,11 +847,11 @@ class Tee:
 
 
 STEPS = [
-    ("Έλεγχος υπολογιστή, σύνδεση με τον Director δοκιμής, αποστολή πακέτων", "s01"),
+    ("Έλεγχος υπολογιστή, σύνδεση με τον Manager δοκιμής, αποστολή πακέτων", "s01"),
     (f"Αθόρυβη εγκατάσταση {BASE} με /ROOM= /PC= /MANAGERHOST= (κανονική θέση, χωρίς admin)",
      "s02"),
     ("Εγγραφή με κωδικό και έγκριση: ο Client συνδέεται", "s03"),
-    ("Εντοπισμός του Director χωρίς IP (UDP, χωρίς θύρα στον Client), μετά πάλι με IP", "s04"),
+    ("Εντοπισμός του Manager χωρίς IP (UDP, χωρίς θύρα στον Client), μετά πάλι με IP", "s04"),
     ("Επανεγκατάσταση με νέα /ROOM= /PC=: αίτημα αλλαγής χωρίς κωδικό, ίδιο UUID", "s05"),
     ("Επανεγκατάσταση με τα ίδια ονόματα: κανένα αίτημα, ίδιο UUID", "s06"),
     (f"Νέο πακέτο {GOOD} κατά την ανακοίνωση: καμία εναλλαγή όσο παίζει", "s07"),
@@ -1025,7 +1025,7 @@ class FieldTest:
         notes.append("antivirus: " + (", ".join(av) if av else "κανένα" if not self.m.sim else "—"))
         hello = self.ch.call("hello")
         if hello.get("protocol") != FIELD_PROTOCOL:
-            return False, f"άλλη έκδοση του field_test στον Director ({hello.get('protocol')})"
+            return False, f"άλλη έκδοση του field_test στον Manager ({hello.get('protocol')})"
         existing = self.layout.home.exists() or bool(self.m.run_value()) or self.m.uninstall_entry()
         if existing:
             return False, (f"υπάρχει ήδη εγκατάσταση Client ({self.layout.home})· αφαιρέστε την "
@@ -1049,7 +1049,7 @@ class FieldTest:
             if not reply.get("ok"):
                 return False, f"αποστολή {path.name}: {reply.get('error')}"
             sizes += path.stat().st_size
-        notes.append(f"4 πακέτα στον Director ({sizes / 1_000_000:.0f} MB, "
+        notes.append(f"4 πακέτα στον Manager ({sizes / 1_000_000:.0f} MB, "
                      f"{time.monotonic() - started:.0f} s)")
         return True, " · ".join(notes)
 
@@ -1237,7 +1237,7 @@ class FieldTest:
         state = self.current()
         gone = not self.layout.version_dir(version).exists()
         return self.verdict({
-            "εισαγωγή στον Director": ok, f"«Δοκιμή έκδοσης {version}» στο supervisor.log":
+            "εισαγωγή στον Manager": ok, f"«Δοκιμή έκδοσης {version}» στο supervisor.log":
             trial is not None, "rollback στο supervisor.log": rollback is not None,
             f"αιτία «{reason}»": reason in (rollback or ""), f"current {GOOD}":
             state.get("current") == GOOD, f"{version} στο failed του current.json":
@@ -1402,7 +1402,7 @@ class FieldTest:
         try:
             self.ch.call("finish", report=text)
         except (OSError, ConnectionError, ValueError):
-            print("(ο Director δοκιμής δεν πήρε το αποτέλεσμα)", flush=True)
+            print("(ο Manager δοκιμής δεν πήρε το αποτέλεσμα)", flush=True)
         return 0 if not any(row[2] == "FAIL" for row in self.state["results"]) else 1
 
     def run(self, *, resume: bool, script: Path | None) -> int:
@@ -1498,7 +1498,7 @@ def run_client(args) -> int:
             saved = json.loads(state_file.read_text(encoding="utf-8")).get("host", "")
         except (OSError, ValueError):
             saved = ""
-        host = input(f"IP του Director δοκιμής{f' [{saved}]' if saved else ''}: ").strip() or saved
+        host = input(f"IP του Manager δοκιμής{f' [{saved}]' if saved else ''}: ").strip() or saved
     channel = Channel(host or "127.0.0.1", args.port)
     test = FieldTest(machine, channel, state_file=state_file, host=host, trusted_keys=trusted,
                      auto_reboot=not args.no_reboot)
@@ -1512,7 +1512,7 @@ def run_client(args) -> int:
         try:
             channel.connect()
         except OSError as exc:
-            print(f"FAIL: δεν βρέθηκε ο Director δοκιμής στο {host}:{args.port} ({exc}). Τρέχει "
+            print(f"FAIL: δεν βρέθηκε ο Manager δοκιμής στο {host}:{args.port} ({exc}). Τρέχει "
                   "το tools/field_test.sh director στο Linux;", flush=True)
             return 1
     script = bundle / "field-test.cmd"
@@ -1558,7 +1558,7 @@ def run_selfcheck(args) -> int:
             channel = Channel("127.0.0.1")
             channel.connect_retry(60)
             if channel.call("hello").get("protocol") != FIELD_PROTOCOL:
-                print("FAIL: ο Director δοκιμής δεν απαντά σωστά", flush=True)
+                print("FAIL: ο Manager δοκιμής δεν απαντά σωστά", flush=True)
                 return 1
             machine = SimMachine(bundle, temp / "pc")
             test = FieldTest(machine, channel, state_file=bundle / STATE_FILE,

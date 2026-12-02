@@ -218,7 +218,7 @@ class ClientControllerTests(unittest.TestCase):
         self.controller.on_status({"state": "pending", "room": "C2627-Γ2", "name": "Board1"})
         self.assertEqual(cr.load_local(self.path, CID)["state"], cr.PENDING)
         _alarm, info = st.window_bars(self.status.snapshot())
-        self.assertIn("αναμονή έγκρισης από τον Director", info)
+        self.assertIn("αναμονή έγκρισης από τον Manager", info)
 
     def test_online_request_sent_immediately_and_approved_clears(self):
         outbox = queue.Queue()
@@ -244,9 +244,9 @@ class ClientControllerTests(unittest.TestCase):
         self.assertIsNone(cr.load_local(self.path, CID))
 
     def test_failure_only_on_screen(self):
-        self.controller.fail("C2627-Γ2", "Board1", "δεν βρέθηκε Director")
+        self.controller.fail("C2627-Γ2", "Board1", "δεν βρέθηκε Manager")
         alarm, _info = st.window_bars(self.status.snapshot())
-        self.assertIn("δεν στάλθηκε: δεν βρέθηκε Director", alarm)
+        self.assertIn("δεν στάλθηκε: δεν βρέθηκε Manager", alarm)
         self.assertIsNone(cr.load_local(self.path, CID))
 
     def test_reset_for_new_identity(self):

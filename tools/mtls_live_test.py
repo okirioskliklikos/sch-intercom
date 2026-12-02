@@ -175,9 +175,9 @@ class DirectorRun:
     def start_director(self, *extra: str) -> Process:
         self.director = Process(["-m", "director.main", *self.tls(),
                                  "--director-id-file", str(self.director_id), *extra],
-                                label="Director")
-        if self.director.wait_for("Director ακούει", timeout=15) is None:
-            raise RuntimeError("Ο Director δεν ξεκίνησε (θύρα 50555 κατειλημμένη;)")
+                                label="Manager")
+        if self.director.wait_for("Manager ακούει", timeout=15) is None:
+            raise RuntimeError("Ο Manager δεν ξεκίνησε (θύρα 50555 κατειλημμένη;)")
         return self.director
 
     def stop_director(self) -> None:
@@ -289,11 +289,11 @@ class DirectorRun:
 
             # 5. Ήχος (ερώτηση στον χρήστη στα Windows)
             director.send("all")
-            print("\n>>> Μιλήστε στο μικρόφωνο του Director. Η απάντηση δίνεται στα Windows.\n",
+            print("\n>>> Μιλήστε στο μικρόφωνο του Manager. Η απάντηση δίνεται στα Windows.\n",
                   flush=True)
-            heard = self.ask_client("ask", text="Μιλήστε στο μικρόφωνο του Director. "
+            heard = self.ask_client("ask", text="Μιλήστε στο μικρόφωνο του Manager. "
                                     "Ακούγεται η φωνή από τα ηχεία των Windows;")["yes"]
-            self.result("5. Ήχος Director → Client", heard)
+            self.result("5. Ήχος Manager → Client", heard)
 
             # 6. Ανάκληση εν λειτουργία
             mark = director.mark()
@@ -494,11 +494,11 @@ class ClientRun:
         host = self.director_host
         while host is None:
             from shared.discovery import discover
-            print("Αναζήτηση του Director δοκιμής στο LAN...", flush=True)
+            print("Αναζήτηση του Manager δοκιμής στο LAN...", flush=True)
             found = discover(udp_port=BEACON_PORT, timeout=3.0)
             if found is not None:
                 host = found[0]
-        print(f"Σύνδεση στον Director δοκιμής {host}:{CONTROL_PORT}", flush=True)
+        print(f"Σύνδεση στον Manager δοκιμής {host}:{CONTROL_PORT}", flush=True)
         return Channel(socket.create_connection((host, CONTROL_PORT), timeout=None))
 
     def start_client(self, room: str, new_key: bool, profile: str = "main") -> dict:
@@ -600,7 +600,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("role", choices=("director", "client"))
     parser.add_argument("--director-host", default=None,
-                        help="IP του Director, αν δεν βρεθεί αυτόματα (μόνο client)")
+                        help="IP του Manager, αν δεν βρεθεί αυτόματα (μόνο client)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sch-4.2a-test-") as directory:
         work = Path(directory)
