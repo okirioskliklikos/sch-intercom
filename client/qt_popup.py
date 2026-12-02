@@ -10,6 +10,9 @@ Mockup: zontani-anakoinosi c-ribbon («Φάσμα») και A3/popup-apl («Απ
   εξαρτάται από το παράθυρο. Μετά το τέλος κλείνει μόνο του σε 1 s (ανακοίνωση χωρίς κείμενο)·
   το ✕ σε αυτό το διάστημα το κρύβει.
 - Ο timer του animation (25 fps) τρέχει μόνο όσο φαίνεται το παράθυρο.
+- Α4, ανακοίνωση με κείμενο: animation αριστερά (35%), κείμενο δεξιά. «Μαζί» από την αρχή,
+  «Στο τέλος» μόλις τελειώσει. Με κείμενο **δεν κλείνει ποτέ μόνο του**: στο τέλος το
+  animation σταματά, γράφει «Ολοκληρώθηκε · ΩΩ:ΛΛ» και κάτω δεξιά βγαίνει «Κλείσιμο».
 - «Φάσμα» σε GPU (``qt_spectrum_gl``)· χωρίς OpenGL κατευθείαν «Απλό». Η σχεδίαση QPainter του
   «Φάσματος» εδώ μένει μόνο για τα μικρά καρέ του διαλόγου (ίδια εικόνα).
 """
@@ -24,7 +27,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QScrollArea, QWidget
 
 from client import popup as pp
 from shared.ui import icons, theme
@@ -105,6 +108,31 @@ class AnnouncementPopup(QWidget):
         self.gl_probe = gl if gl is not None else _gl_probe
         self.stage: QWidget | None = None
         self._stage_failed = False
+        # Α4: κείμενο ({id, mode, text} ή None), τέλος ανακοίνωσης με κείμενο, κουμπί.
+        self.text_data: dict | None = None
+        self.ended = False
+        self.ended_at: float | None = None
+        #: "auto" (1 s μετά το τέλος), "x" (✕), "button" («Κλείσιμο»).
+        self.close_reason: str | None = None
+        self.text_view = QScrollArea(self)
+        self.text_view.setObjectName("popupText")
+        self.text_view.setFrameShape(QFrame.Shape.NoFrame)
+        self.text_view.setWidgetResizable(True)
+        self.text_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.text_view.setStyleSheet("QScrollArea#popupText, QScrollArea#popupText > QWidget"
+                                     " > QWidget { background: transparent; }")
+        self.text_label = QLabel()
+        self.text_label.setWordWrap(True)
+        self.text_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.text_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.text_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.text_view.setWidget(self.text_label)
+        self.text_view.hide()
+        self.close_button = QPushButton(pp.CLOSE, self)
+        self.close_button.setObjectName("primaryAction")
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button.clicked.connect(self.close_now)
+        self.close_button.hide()
         self.timer = QTimer(self)
         self.timer.setInterval(1000 // pp.FPS)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)   # Windows: αλλιώς ~20 fps
@@ -131,9 +159,16 @@ class AnnouncementPopup(QWidget):
         self.idle = pp.IdleBumps(self.rng)
 
     # --- κύκλος ζωής -------------------------------------------------------------------
-    def begin(self) -> None:
-        """Νέα ανακοίνωση: animation από τη ρύθμιση, κέντρο οθόνης, χωρίς ενεργοποίηση."""
+    def begin(self, text: dict | None = None) -> None:
+        """Νέα ανακοίνωση: animation από τη ρύθμιση, κέντρο οθόνης, χωρίς ενεργοποίηση.
+        ``text``: Α4, {id, mode, text} ή None."""
         self.mode = self.choice.mode
+        self.text_data = dict(text) if text and text.get("text") else None
+        self.ended = False
+        self.ended_at = None
+        self.close_reason = None
+        self.close_button.hide()
+        self.text_label.setText(self.text_data["text"] if self.text_data else "")
         self.dismissed = False
         self.frames = 0
         self._reset_models()
@@ -151,6 +186,7 @@ class AnnouncementPopup(QWidget):
         if self.mode == pp.SPECTRUM and self.choice.should_measure:
             self.cpu.start()
         self._fit_to_screen()
+        self._apply_layout()
         self._center()
         self.show()
         self.raise_()
@@ -221,19 +257,87 @@ class AnnouncementPopup(QWidget):
         self.move(area.x() + (area.width() - self.width()) // 2,
                   area.y() + (area.height() - self.height()) // 2)
 
-    def finish(self) -> None:
-        """Τέλος εμφάνισης (μόνο του ή με ✕)· η μέτρηση CPU κλείνει εδώ."""
+    def _stop_meters(self) -> None:
+        """Τέλος του animation: η μέτρηση CPU κλείνει εδώ (μία φορά ανά εμφάνιση)."""
         self.timer.stop()
         result = self.cpu.stop()
         meter = getattr(self, "_usage_meter", None)
-        self.usage = meter.stop() if meter is not None else None
-        self.hide()
-        self.closed_t = time.monotonic_ns() // 1000
+        if meter is not None:
+            self.usage = meter.stop()
+            self._usage_meter = None
         if result is not None:
             seconds, percent = result
             self.measured.emit(seconds, percent)
             self.choice.measured(seconds, percent)
+
+    def finish(self, reason: str = "auto") -> None:
+        """Τέλος εμφάνισης (μόνο του, ✕ ή «Κλείσιμο»)."""
+        self._stop_meters()
+        self.close_reason = reason
+        self.hide()
+        self.closed_t = time.monotonic_ns() // 1000
         self.closed.emit()
+
+    def close_now(self) -> None:
+        """«Κλείσιμο» (Α4): μόνο αφού τελειώσει η ανακοίνωση."""
+        if self.presence.playing():
+            return
+        self.finish("button")
+
+    def _end_with_text(self) -> None:
+        """Α4: τέλος ανακοίνωσης με κείμενο· μένει ανοιχτό με «Κλείσιμο»."""
+        self.ended = True
+        self.ended_at = time.time()
+        self._stop_meters()
+        self._ripples = []
+        self._ribbon = np.zeros(pp.POINTS)
+        self._bumps = []
+        if self.stage is not None:
+            self.stage.set_shape(self._ribbon, self._bumps)
+        self._apply_layout()
+        self.close_button.show()
+        self.update()
+
+    # --- διάταξη με κείμενο (Α4) ----------------------------------------------------------
+    @property
+    def split(self) -> bool:
+        return pp.text_visible(self.text_data, self.ended)
+
+    def anim_center_x(self) -> float:
+        return self.width() * pp.SPLIT_ANIM / 2 if self.split else self.width() / 2
+
+    def separator_x(self) -> int:
+        return int(self.width() * pp.SPLIT_ANIM)
+
+    def _apply_layout(self) -> None:
+        """Θέσεις κειμένου/κουμπιού/animation· το animation ×ANIM_ZOOM μόνο χωρίς κείμενο."""
+        zoom = 1.0 if self.split else pp.ANIM_ZOOM
+        if zoom != self.zoom:
+            self.zoom = zoom
+            self._layer = None
+            self._speaker = None
+        if self.stage is not None:
+            self.stage.scale = self.ascale
+            self.stage.setGeometry(self.stage_rect())
+        # Μέσω QSS: το stylesheet της εφαρμογής (font-size) υπερισχύει του setFont.
+        base = QApplication.font()
+        size = (f"{base.pointSizeF() * pp.TEXT_FONT:.1f}pt" if base.pointSizeF() > 0
+                else f"{round(base.pixelSize() * pp.TEXT_FONT)}px")
+        self.text_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; "
+                                      f"font-size: {size};")
+        self.close_button.adjustSize()
+        top, right, bottom, left = (self.px(v) for v in pp.TEXT_PAD)
+        x = self.separator_x() + 1 + self.px(pp.SEPARATOR_GAP) + left
+        bottom_edge = self.height() - bottom
+        if self.ended:
+            button = self.close_button.sizeHint()
+            self.close_button.setGeometry(self.width() - right - button.width(),
+                                          bottom_edge - button.height(),
+                                          button.width(), button.height())
+            bottom_edge -= button.height() + self.px(12)
+        self.text_view.setGeometry(x, top, max(1, self.width() - right - x),
+                                   max(1, bottom_edge - top))
+        self.text_view.setVisible(self.split)
 
     def changeEvent(self, event) -> None:   # noqa: N802 (Qt)
         """Ελαχιστοποίηση όσο παίζει η ανακοίνωση (Linux: το κουμπί το βάζει ο window manager)
@@ -257,7 +361,7 @@ class AnnouncementPopup(QWidget):
     def dismiss(self) -> None:
         """✕: κρύβεται μέχρι την επόμενη ανακοίνωση· ο ήχος δεν σταματά."""
         self.dismissed = True
-        self.finish()
+        self.finish("x")
 
     # --- animation -----------------------------------------------------------------------
     def tick(self) -> None:
@@ -278,20 +382,29 @@ class AnnouncementPopup(QWidget):
         # Μόνο η περιοχή του animation ξαναζωγραφίζεται (τίτλος/κείμενο μένουν).
         self.update(self.stage_rect())
         if self.presence.should_close():
-            self.finish()
+            if self.text_data is not None:
+                self._end_with_text()       # Α4: με κείμενο δεν κλείνει ποτέ μόνο του
+            else:
+                self.finish()
 
     # --- σχεδίαση ------------------------------------------------------------------------
     def stage_rect(self) -> QRect:
         half = self.apx(pp.RADIUS + pp.WAVE_HEIGHT + 6)
         center_y = self.px(pp.CENTER_Y)
-        return QRect(self.width() // 2 - half, center_y - half, 2 * half, 2 * half)
+        center_x = int(self.anim_center_x())
+        return QRect(center_x - half, center_y - half, 2 * half, 2 * half)
 
     def paintEvent(self, _event) -> None:   # noqa: N802 (Qt)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         width = self.width()
         painter.fillRect(self.rect(), QColor(theme.CARD_BG))
-        center = QPointF(width / 2, self.px(pp.CENTER_Y))
+        center = QPointF(self.anim_center_x(), self.px(pp.CENTER_Y))
+        if self.split:
+            line = self.separator_x()
+            painter.fillRect(QRectF(line, self.px(pp.SEPARATOR_MARGIN), 1,
+                                    self.height() - 2 * self.px(pp.SEPARATOR_MARGIN)),
+                             QColor(theme.CARD_BORDER))
         if self.mode == pp.SIMPLE:
             self._paint_simple(painter, center)
         elif self.stage is None:
@@ -299,8 +412,10 @@ class AnnouncementPopup(QWidget):
         caption = QFont(QApplication.font())
         painter.setFont(caption)
         painter.setPen(QColor(theme.TEXT_MUTED))
-        painter.drawText(QRectF(0, self.px(pp.CAPTION_Y) - self.px(15), width, self.px(30)),
-                         Qt.AlignmentFlag.AlignCenter, pp.CAPTION)
+        column = self.separator_x() if self.split else width
+        caption_text = pp.done_caption(self.ended_at) if self.ended else pp.CAPTION
+        painter.drawText(QRectF(0, self.px(pp.CAPTION_Y) - self.px(15), column, self.px(30)),
+                         Qt.AlignmentFlag.AlignCenter, caption_text)
         painter.end()
 
     def _paint_simple(self, painter: QPainter, center: QPointF) -> None:
@@ -396,7 +511,13 @@ class AnnouncementPopup(QWidget):
                 "gl_frames": getattr(self.stage, "frames", None),
                 "usage": getattr(self, "usage", None),
                 "width": self.width(), "height": self.height(), "scale": round(self.scale, 3),
-                "screen": _screen_size()}
+                "screen": _screen_size(),
+                # Α4
+                "text_mode": (self.text_data or {}).get("mode"),
+                "text_chars": len((self.text_data or {}).get("text", "")),
+                "text_shown": self.isVisible() and self.text_view.isVisible(),
+                "ended": self.ended, "close_button": self.close_button.isVisible(),
+                "close_reason": self.close_reason}
 
 
 def _screen_size() -> list[int] | None:
@@ -516,12 +637,13 @@ class PopupController:
         self.popup = popup
         self._shown_for: float | None = None
 
-    def update(self, live_since: float | None) -> None:
+    def update(self, live_since: float | None, text: dict | None = None) -> None:
         if live_since is None or live_since == self._shown_for:
             return
         self._shown_for = live_since
-        if not self.popup.isVisible():
-            self.popup.begin()
+        # Α4: παράθυρο που έμεινε ανοιχτό με κείμενο από την προηγούμενη → νέα εμφάνιση.
+        if not self.popup.isVisible() or self.popup.ended:
+            self.popup.begin(text)
 
 
 __all__ = ["AnnouncementPopup", "PopupController", "preview_pixmap"]

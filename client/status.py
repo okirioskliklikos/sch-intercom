@@ -72,7 +72,9 @@ class ClientStatus:
               # 5C3: κλώνος που περιμένει όνομα {origin_room, origin_name, room, name, deadline}.
               "naming",
               # Α3: animation του παραθύρου ανακοίνωσης {mode, auto}.
-              "animation")
+              "animation",
+              # Α4: κείμενο της τρέχουσας ανακοίνωσης {id, mode, text} ή None.
+              "live_text")
 
     def __init__(self, *, clock: Callable[[], float] = time.time, **initial):
         self.clock = clock
@@ -101,6 +103,8 @@ class ClientStatus:
             data["naming"] = dict(data["naming"])
         if data["animation"] is not None:
             data["animation"] = dict(data["animation"])
+        if data["live_text"] is not None:
+            data["live_text"] = dict(data["live_text"])
         return data
 
     def update(self, **fields) -> bool:
@@ -561,10 +565,13 @@ class History:
         except OSError:
             pass
 
-    def begin(self, kind: str = KIND_LIVE) -> None:
+    def begin(self, kind: str = KIND_LIVE, *, text: str = "") -> None:
+        """``text``: Α4, το κείμενο της ανακοίνωσης (δείχνεται στη θέση του τίτλου)."""
         with self._lock:
             if self.current is None:
                 self.current = {"v": HISTORY_VERSION, "kind": kind, "start": self.clock()}
+                if text:
+                    self.current["text"] = text
 
     def end(self) -> dict | None:
         with self._lock:

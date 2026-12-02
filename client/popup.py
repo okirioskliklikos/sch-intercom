@@ -51,6 +51,30 @@ CLOSE_AFTER_SECONDS = 1.0     # μετά το τέλος του ήχου λήξ�
 TITLE = "Ανακοίνωση από τη Διεύθυνση"
 CAPTION = "Μετάδοση ανακοίνωσης…"
 
+# --- Κείμενο ανακοίνωσης (Α4, mockup #c-with / #c-end-done) ----------------------------------
+#: Πλάτος της στήλης του animation όταν υπάρχει κείμενο (η αναλογία που ενέκρινε ο χρήστης).
+SPLIT_ANIM = 0.35
+SEPARATOR_MARGIN = 26         # πάνω/κάτω από τη διαχωριστική γραμμή
+SEPARATOR_GAP = 22            # γραμμή → κείμενο (+ TEXT_PAD_LEFT)
+TEXT_PAD = (28, 30, 20, 6)    # πάνω, δεξιά, κάτω, αριστερά
+#: Γράμματα του κειμένου × γράμματα της εφαρμογής (21 px στο mockup έναντι 14).
+TEXT_FONT = 1.5
+CLOSE = "Κλείσιμο"
+DONE = "Ολοκληρώθηκε · {time}"
+TEXT_WITH = "with"
+TEXT_END = "end"
+
+
+def text_visible(text: dict | None, ended: bool) -> bool:
+    """Α4: «Μαζί» από την αρχή, «Στο τέλος» μόλις τελειώσει η ανακοίνωση."""
+    if not text or not text.get("text"):
+        return False
+    return text.get("mode") == TEXT_WITH or ended
+
+
+def done_caption(when: float | None = None) -> str:
+    return DONE.format(time=time.strftime("%H:%M", time.localtime(when)))
+
 # --- Ρύθμιση ---------------------------------------------------------------------------
 SPECTRUM = st.ANIMATION_SPECTRUM
 SIMPLE = st.ANIMATION_SIMPLE

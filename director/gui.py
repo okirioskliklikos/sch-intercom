@@ -171,13 +171,14 @@ class DirectorMicrophone:
     def __init__(self, stream_microphone, broadcaster, *,
                  controls: AnnouncementControls | None = None,
                  clock: Callable[[], float] = time.monotonic, chimes=None,
-                 timer=None, **stream_kwargs):
+                 timer=None, log=None, **stream_kwargs):
         from director.chimes import AnnouncementSequence
         self._stream = stream_microphone
         self.controls = controls or AnnouncementControls(broadcaster)
         self.gate = VoiceGate(broadcaster)
         #: Α2: ήχος έναρξης → φωνή → ήχος λήξης (director.chimes).
         self.sequence = AnnouncementSequence(self.controls, self.gate, chimes, clock=clock,
+                                             log=log,
                                              **({} if timer is None else {"timer": timer}))
         self._stream_kwargs = stream_kwargs
         self._clock = clock
@@ -230,13 +231,15 @@ class DirectorMicrophone:
         return value
 
     # --- ενέργειες ---------------------------------------------------------
-    def start_announcement(self, rooms: set[str] | None) -> None:
+    def start_announcement(self, rooms: set[str] | None, text: dict | None = None) -> None:
+        """``text``: Α4, {"text", "mode"} ή None."""
         if self.live:
             return
         if self.muted:
             raise ValueError("Η σίγαση είναι ενεργή. Άρση σίγασης για έναρξη.")
         self.sequence.set_voice(True)
-        self.sequence.start(rooms)   # ValueError: τίποτα δεν άλλαξε· η φωνή μετά τον ήχο έναρξης
+        # ValueError: τίποτα δεν άλλαξε· η φωνή μετά τον ήχο έναρξης
+        self.sequence.start(rooms, text)
         self.preview = False         # η έναρξη σταματά την προεπισκόπηση
         self._sync()
 

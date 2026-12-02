@@ -44,6 +44,9 @@ MESSAGE_SOUNDS = 7
 #: Α2 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): «παίξε τοπικά τον ήχο», JSON {role, sha256}.
 #: Πηγαίνει μόνο στους επιλεγμένους, στην ίδια FIFO ουρά με τα PCM και το STREAM_STOP.
 MESSAGE_CHIME = 8
+#: Α4 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): κείμενο ανακοίνωσης σε κομμάτια ≤ MAX_SETTINGS_BYTES
+#: (shared.announcement_text), πριν από τον ήχο έναρξης, μόνο στους επιλεγμένους.
+MESSAGE_TEXT = 9
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
@@ -205,6 +208,13 @@ def encode_chime(role: str, sha256: str) -> bytes:
     decode_chime(payload)
     return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
                         MESSAGE_CHIME, len(payload), 0, 0) + payload
+
+
+def encode_text_frames(text: str, mode: str, ident: str | None = None) -> list[bytes]:
+    """Director → Client (Α4): το κείμενο της ανακοίνωσης σε frames MESSAGE_TEXT."""
+    from shared.announcement_text import encode_parts
+    return [_HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, MESSAGE_TEXT, len(payload), 0, 0)
+            + payload for payload in encode_parts(text, mode, ident)]
 
 
 def decode_chime(payload: bytes) -> dict:

@@ -63,7 +63,7 @@ JSON_SECTIONS = {"enrollment_pending", "last_seen", "gui_settings"}
 LAST_BACKUP = "last-backup.json"
 LAST_RESTORE = "last-restore.json"
 SECTION_NAMES = frozenset({"tls_identity", "client_registry", *FILES, "media_manifest",
-                           "updates_manifest", "sounds"})
+                           "updates_manifest", "sounds", "logs"})
 #: 5B3: ρύθμιση ενημερώσεων Client (auto, τρέχον/προηγούμενο πακέτο). Τα .sicu ΔΕΝ μπαίνουν
 #: στο κρυπτογραφημένο backup (16 MiB όριο)· προαιρετικό αντίγραφο στον φάκελο «<όνομα>-updates».
 UPDATES_LABELS = ("current", "previous")
@@ -235,6 +235,30 @@ def _sounds_section(base: Path) -> dict | None:
     return {"schema": 1, "config": config, "files": files}
 
 
+def _logs_section(base: Path) -> dict | None:
+    """Α4: οι Καταγραφές (logs/announcements.jsonl). Χωρίς αρχείο δεν γράφεται ενότητα."""
+    from director.announcement_log import FILE, log_path
+    try:
+        data = log_path(base).read_bytes()
+    except OSError:
+        return None
+    if not data:
+        return None
+    return {"schema": 1, "files": {FILE: _b64(data)}}
+
+
+def _valid_logs(section: dict) -> bool:
+    from director.announcement_log import FILE
+    files = section.get("files")
+    if not isinstance(files, dict) or set(files) != {FILE}:
+        return False
+    try:
+        _un64(files[FILE]).decode("utf-8")
+    except (ValueError, TypeError, UnicodeError):
+        return False
+    return True
+
+
 def _valid_sounds(section: dict) -> bool:
     from director.sounds import valid_entry
     from shared.default_sounds import ROLES
@@ -301,6 +325,9 @@ def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
         elif name == "sounds":
             if not _valid_sounds(section):
                 raise BackupError("Μη έγκυρη ενότητα ήχων.")
+        elif name == "logs":
+            if not _valid_logs(section):
+                raise BackupError("Μη έγκυρη ενότητα καταγραφών.")
         elif name == "updates_manifest":
             config = section.get("config")
             if (not isinstance(config, dict) or not isinstance(config.get("auto"), bool)
@@ -371,6 +398,9 @@ def create(out: Path, password: str, *, registry_file: Path, tls_cert: Path,
     sounds = _sounds_section(registry_file.parent)
     if sounds is not None:
         sections["sounds"] = sounds
+    logs = _logs_section(registry_file.parent)
+    if logs is not None:
+        sections["logs"] = logs
     created = _now()
     manifest = {
         "backup_format": FORMAT, "created_at": created, "app_version": _app_version(),
@@ -534,7 +564,15 @@ def _summary(manifest: dict, sections: dict, warnings: list[str]) -> dict:
             "mp3": len(sections.get("media_manifest", {}).get("files", [])),
             "updates": [e["version"] for e in update_packages(sections.get("updates_manifest"))],
             "sounds": sorted(sections.get("sounds", {}).get("config", {}).get("sounds", {})),
+            "logs": _logs_count(sections.get("logs")),
             "warnings": warnings}
+
+
+def _logs_count(section: dict | None) -> int:
+    if not section:
+        return 0
+    data = _un64(next(iter(section["files"].values()))).decode("utf-8")
+    return sum(1 for line in data.splitlines() if line.strip())
 
 
 def inspect(path: Path, password: str | None = None) -> dict:
@@ -755,6 +793,18 @@ def restore(path: Path, password: str, *, registry_file: Path, tls_cert: Path,
                               "stage": None if stage is None else str(stage.resolve()),
                               "previous": str((previous_dir / "sounds" / filename).resolve()),
                               "had_previous": target.exists()})
+            # Α4: Καταγραφές. Backup χωρίς ενότητα = καμία καταγραφή (το αρχείο φεύγει).
+            from director.announcement_log import FILE as LOG_FILE, log_path
+            log_target = log_path(base)
+            log_stage = None
+            if sections.get("logs"):
+                log_stage = staging / "logs" / LOG_FILE
+                _write_exclusive(log_stage, _un64(sections["logs"]["files"][LOG_FILE]))
+            if log_stage is not None or log_target.exists():
+                moves.append({"target": str(log_target.resolve()),
+                              "stage": None if log_stage is None else str(log_stage.resolve()),
+                              "previous": str((previous_dir / "logs" / LOG_FILE).resolve()),
+                              "had_previous": log_target.exists()})
             # 4.2D1: τοπικός ρόλος ΔΕΝ μεταφέρεται στο backup. Με κάθε restore,
             # ο νέος υπολογιστής γίνεται Εφεδρικός χωρίς εξυπηρέτηση.
             # Συμμετέχει στο ίδιο journal, ώστε το rollback να επαναφέρει την

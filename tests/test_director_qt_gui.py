@@ -253,7 +253,7 @@ class DirectorWindowTests(TestCase):
 
     def test_third_column_opens_and_announcement_narrows(self):
         m = current_metrics()
-        window = self.sized(30, m.px(1350), m.px(640))
+        window = self.sized(36, m.px(1350), m.px(640))   # Α4: ψηλότερη κάρτα με «Κείμενο»
         self.assertFalse(window.stacked)
         self.assertGreaterEqual(window._room_columns, 3)
         bar = window.room_scroll.verticalScrollBar()

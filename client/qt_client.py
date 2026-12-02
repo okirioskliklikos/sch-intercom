@@ -322,6 +322,9 @@ class _HistoryView(QScrollArea):
         self.setStyleSheet("QScrollArea { background: transparent; }")
         self.signature = None
         self.rows: list[dict] = []
+        #: Α4: ποιες γραμμές με κείμενο είναι ανοιχτές (κλικ).
+        self.opened: set = set()
+        self._groups: list[dict] = []
         self.render([])
 
     def render(self, groups: list[dict]) -> None:
@@ -329,6 +332,8 @@ class _HistoryView(QScrollArea):
         if signature == self.signature:
             return
         self.signature = signature
+        self._groups = groups
+        position = self.verticalScrollBar().value()
         holder = QWidget()
         holder.setObjectName("page")
         outer = QVBoxLayout(holder)
@@ -350,11 +355,14 @@ class _HistoryView(QScrollArea):
             day.setContentsMargins(0, px(10) if index else 0, 0, px(4))
             layout.addWidget(day)
             for row in group["rows"]:
-                layout.addWidget(self._row(row))
-                self.rows.append({"day": group["day"], **row})
+                layout.addWidget(self._row({"day": group["day"], **row}))
+                key = (row["time"], group["day"], (row.get("text") or "")[:40])
+                self.rows.append({"day": group["day"], **row,
+                                  "open": bool(row.get("text")) and key in self.opened})
         outer.addWidget(card)
         outer.addStretch(1)
         self.setWidget(holder)
+        self.verticalScrollBar().setValue(position)
 
     def _row(self, row: dict) -> QWidget:
         widget = QWidget()
@@ -367,10 +375,18 @@ class _HistoryView(QScrollArea):
         color = theme.LIVE if row["live"] else theme.TEXT_MUTED
         icon.setPixmap(icons.pixmap("announcements" if row["known"] else "info", color,
                                     px(theme.ICON)))
-        kind = QLabel(row["kind"])
+        text = row.get("text") or ""
+        if text:
+            # Α4 (απόφαση χρήστη 2/12/2026): το κείμενο στη θέση του τίτλου, έως 2 γραμμές
+            # με «…»· κλικ → ολόκληρο (και ξανά κλικ → 2 γραμμές).
+            key = (row["time"], row.get("day", ""), text[:40])
+            kind = _ClampLabel(text, expanded=key in self.opened,
+                               on_toggle=lambda k=key: self._toggle(k))
+        else:
+            kind = QLabel(row["kind"])
         kind.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        line.addWidget(when)
-        line.addWidget(icon)
+        line.addWidget(when, 0, Qt.AlignmentFlag.AlignTop)
+        line.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         line.addWidget(kind, 1)
         if row["live"]:
             right = QLabel("● σε εξέλιξη")
@@ -378,21 +394,84 @@ class _HistoryView(QScrollArea):
         else:
             right = QLabel(row["duration"])
             right.setObjectName("muted")
-        line.addWidget(right, 0, Qt.AlignmentFlag.AlignRight)
-        if not row.get("text"):
-            return widget
-        # Μελλοντικά γεγονότα με κείμενο (phase5.md §6.3): δεύτερη γραμμή κάτω από το είδος.
-        box = QWidget()
-        column = QVBoxLayout(box)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        column.addWidget(widget)
-        text = QLabel(row["text"])
-        text.setObjectName("historyText")
-        text.setWordWrap(True)
-        text.setContentsMargins(px(46) + px(12) * 2 + px(theme.ICON), 0, 0, px(4))
-        column.addWidget(text)
-        return box
+        line.addWidget(right, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        return widget
+
+    def _toggle(self, key) -> None:
+        if key in self.opened:
+            self.opened.discard(key)
+        else:
+            self.opened.add(key)
+        groups, self.signature = self._groups, None
+        self.render(groups)
+
+
+class _ClampLabel(QLabel):
+    """Κείμενο έως ``LINES`` γραμμές με «…» στο τέλος· κλικ → ολόκληρο."""
+
+    LINES = 2
+
+    def __init__(self, text: str, *, expanded: bool = False,
+                 on_toggle: Callable[[], None] | None = None, parent=None):
+        super().__init__(parent)
+        self.full_text = text
+        self.expanded = expanded
+        self.on_toggle = on_toggle
+        self.setWordWrap(True)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumWidth(1)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(text if expanded else " ".join(text.split()))
+
+    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if event.button() == Qt.MouseButton.LeftButton and self.on_toggle is not None:
+            self.on_toggle()
+            return
+        super().mousePressEvent(event)
+
+    def resizeEvent(self, event) -> None:   # noqa: N802 (Qt)
+        super().resizeEvent(event)
+        if not self.expanded:
+            self._clamp()
+
+    def _clamp(self) -> None:
+        width = self.contentsRect().width()
+        if width <= 1:
+            return
+        clamped = clamp_lines(" ".join(self.full_text.split()), self.fontMetrics(), width,
+                              self.LINES)
+        if clamped != self.text():
+            self.setText(clamped)
+
+    @property
+    def clamped(self) -> bool:
+        return not self.expanded and self.text() != " ".join(self.full_text.split())
+
+
+def clamp_lines(text: str, metrics, width: int, lines: int) -> str:
+    """Λέξεις σε ``lines`` γραμμές πλάτους ``width``· αν περισσεύουν, «…» στην τελευταία."""
+    words = text.split()
+    result: list[str] = []
+    current = ""
+    index = 0
+    while index < len(words) and len(result) < lines:
+        candidate = f"{current} {words[index]}".strip()
+        if metrics.horizontalAdvance(candidate) <= width or not current:
+            current = candidate
+            index += 1
+            continue
+        result.append(current)
+        current = ""
+    if current and len(result) < lines:
+        result.append(current)
+        current = ""
+    if index >= len(words) and not current:
+        return "\n".join(result)
+    last = result[-1] if result else ""
+    result[-1:] = [metrics.elidedText(last + " " + " ".join(words[index:]),
+                                      Qt.TextElideMode.ElideRight, width)]
+    return "\n".join(result)
 
 
 class _InfoView(QWidget):
@@ -1064,7 +1143,7 @@ class ClientTray(QObject):
         self.menu_state.setText(second)
         self.window.render(snap, self.history.all())
         if self.popup_controller is not None and not self.popup_parts.get("no_window"):
-            self.popup_controller.update(snap.get("live_since"))
+            self.popup_controller.update(snap.get("live_since"), snap.get("live_text"))
         # Πρώτη εγκατάσταση: το παράθυρο ανοίγει μόνο του μία φορά ανά νέο κωδικό.
         enrollment = snap.get("enrollment")
         if snap["state"] == st.PENDING and enrollment and \
