@@ -67,6 +67,8 @@ Type: filesandordirs; Name: "{app}"
 [Code]
 const
   EM_SETCUEBANNER = $1501;
+  EM_SETMARGINS = $00D3;
+  EC_LEFTMARGIN = 1;
   { Αποτελέσματα του install-check.ps1 }
   CHECK_OK = 0;
   CHECK_NOT_FOUND = 1;
@@ -121,6 +123,8 @@ begin
 end;
 
 function SendMessageText(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: String): Longint;
+  external 'SendMessageW@user32.dll stdcall';
+function SendMessageInt(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: Longint): Longint;
   external 'SendMessageW@user32.dll stdcall';
 
 { Γκρι ένδειξη μέσα στο κενό πεδίο (μένει και με τον κέρσορα μέσα, σβήνει όταν γράψετε). }
@@ -255,6 +259,16 @@ begin
       CodeBoxes[I].Color := clWindow;
 end;
 
+{ Βήμα 2: ο Manager που βρέθηκε στο Βήμα 1 (mockup setup-2). }
+procedure ShowFound;
+begin
+  if FoundHost <> '' then
+    ShowStatus(1, 'ok', 'Βρέθηκε Manager.',
+      FoundHost + '. Γράψτε τον κωδικό εγκατάστασής του.')
+  else
+    ShowStatus(1, '', '', '');
+end;
+
 procedure FocusBox(Index: Integer);
 begin
   if WizardForm.CurPageID = CodePage.ID then
@@ -270,7 +284,7 @@ begin
   if Filling then
     exit;
   SetCodeError(False);
-  ShowStatus(1, '', '', '');
+  ShowFound;
   All := Uppercase(CodeBoxes[0].Text + CodeBoxes[1].Text + CodeBoxes[2].Text);
   Letters := '';
   for I := 1 to Length(All) do
@@ -309,8 +323,8 @@ end;
 
 procedure CreateCodePage;
 var
-  Title, Hint, Dash: TNewStaticText;
-  I, BoxWidth, Gap, Left: Integer;
+  Title, Hint, Dash, Measure: TNewStaticText;
+  I, BoxWidth, Gap, Left, Margin: Integer;
 begin
   CodePage := CreateCustomPage(ManagerPage.ID, 'Βήμα 2: Κωδικός εγκατάστασης',
     'Με τον σωστό κωδικό ο υπολογιστής εγκρίνεται αυτόματα.');
@@ -336,6 +350,18 @@ begin
     CodeBoxes[I].Top := Title.Top + Title.Height + ScaleY(14);
     CodeBoxes[I].OnChange := @CodeChange;
     CodeBoxes[I].OnKeyPress := @CodeKeyPress;
+    { Στο κέντρο του κουτιού: το Consolas έχει σταθερό πλάτος, οπότε 4 χαρακτήρες πιάνουν
+      πάντα το ίδιο· το αριστερό περιθώριο είναι το μισό του χώρου που περισσεύει. }
+    Measure := TNewStaticText.Create(CodePage);
+    Measure.Parent := CodePage.Surface;
+    Measure.AutoSize := True;
+    Measure.Font.Name := 'Consolas';
+    Measure.Font.Size := 18;
+    Measure.Caption := 'MMMM';
+    Margin := (CodeBoxes[I].ClientWidth - Measure.Width) div 2 - 1;
+    Measure.Free;
+    if Margin > 0 then
+      SendMessageInt(CodeBoxes[I].Handle, EM_SETMARGINS, EC_LEFTMARGIN, Margin);
     if I > 0 then
     begin
       Dash := TNewStaticText.Create(CodePage);
@@ -506,7 +532,10 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = CodePage.ID then
+  begin
+    ShowFound;
     WizardForm.ActiveControl := CodeBoxes[0];
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
