@@ -133,6 +133,32 @@ def _unprotect(data: bytes) -> bytes:
     return data
 
 
+def state_data(state: dict) -> dict:
+    """Ελέγχει την κατάσταση του ``export_state`` (π.χ. από backup)· ``InstallCodeError``."""
+    try:
+        last_use = state.get("last_use")
+        if last_use is not None and not isinstance(last_use, dict):
+            raise ValueError("last_use")
+        data = {"code": normalize(state["code"]), "salt": unb64(state["salt"]),
+                "iterations": int(state["iterations"]), "created": float(state["created"]),
+                "uses": int(state.get("uses", 0)), "last_use": last_use}
+        if len(data["salt"]) < 8 or not 10_000 <= data["iterations"] <= 10_000_000:
+            raise ValueError("παράμετροι")
+        return data
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise InstallCodeError("Μη έγκυρος κωδικός εγκατάστασης στο backup") from exc
+
+
+def file_bytes(data: dict) -> bytes:
+    """Το ``install-code.json`` γι' αυτόν τον υπολογιστή (DPAPI στα Windows)."""
+    payload = {"version": FILE_VERSION,
+               "code": b64(_protect(data["code"].encode("ascii"))),
+               "salt": b64(data["salt"]), "iterations": data["iterations"],
+               "created": data["created"], "uses": data["uses"],
+               "last_use": data["last_use"]}
+    return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
+
+
 class InstallCodeStore:
     """Ο κωδικός του Manager στο ``install-code.json`` δίπλα στο μητρώο.
 
@@ -173,18 +199,13 @@ class InstallCodeStore:
                 f"Ο κωδικός εγκατάστασης δεν ανοίγει ({exc}). Δημιουργήστε νέο κωδικό.") from exc
 
     def _write(self, data: dict) -> None:
-        payload = {"version": FILE_VERSION,
-                   "code": b64(_protect(data["code"].encode("ascii"))),
-                   "salt": b64(data["salt"]), "iterations": data["iterations"],
-                   "created": data["created"], "uses": data["uses"],
-                   "last_use": data["last_use"]}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=self.path.name + ".", dir=self.path.parent)
         try:
             if os.name != "nt":
                 os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(payload, stream, ensure_ascii=False, indent=1)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(file_bytes(data))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
@@ -257,8 +278,6 @@ class InstallCodeStore:
 
     def import_state(self, state: dict) -> None:
         with self._lock:
-            data = {"code": normalize(state["code"]), "salt": unb64(state["salt"]),
-                    "iterations": int(state["iterations"]), "created": float(state["created"]),
-                    "uses": int(state.get("uses", 0)), "last_use": state.get("last_use")}
+            data = state_data(state)
             self._write(data)
             self._data, self._key = data, None

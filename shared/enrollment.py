@@ -1,29 +1,31 @@
-"""Explicit, TLS-protected first enrollment (Phase 4.2A2).
+"""Εγγραφή Client με τον κωδικό εγκατάστασης (απόφαση χρήστη 2/12/2026, πρωτόκολλο v3).
 
-This protocol is NOT an audio endpoint. Only the existing Director certificate
-may authenticate the server. Client proves possession of its private key before
-its request can be displayed. Only the Client shows the six-digit SAS; the
-administrator types it at the Manager, which never displays it (no copy-paste approval).
+Η θύρα εγγραφής (TLS, χωριστή από τη θύρα ήχου) δεν κρατά πια εκκρεμή αιτήματα ούτε
+εξαψήφιους κωδικούς. Δύο τρόποι έγκρισης, και οι δύο αυτόματοι:
 
-Offline approval (user decision 21/11/2026): the Client submits its request with the
-desired room/name, shows the code and exits. Requests are kept on disk for one day,
-so the administrator can collect codes on paper and approve each listed request
-later, whether the Client is running or not and even with the enrollment port closed.
+* **κωδικός εγκατάστασης** (``shared.install_code``): ο Client δεν έχει ακόμη το
+  πιστοποιητικό του Manager, οπότε η TLS σύνδεση δεν ελέγχεται. Ο Manager αποδεικνύει
+  πρώτος ότι ξέρει τον κωδικό, δεμένα με το αποτύπωμα του πιστοποιητικού που έδειξε στη
+  σύνδεση· μόνο τότε ο Client αποδεικνύει κι αυτός (``check`` για τον έλεγχο του
+  εγκαταστάτη ή ``enroll`` μαζί με το υπογεγραμμένο αίτημα). Με επιτυχία ο Client κρατά
+  το πιστοποιητικό του Manager (pin) και ο Manager τον εγκρίνει αμέσως.
+* **σύσταση** (κλώνος ή «Νέα ταυτότητα στο <IP>»): ο Client έχει ήδη το πιστοποιητικό
+  (κανονική TLS επαλήθευση) και η παλιά, εγκεκριμένη ταυτότητα υπογράφει το νέο αίτημα.
+
+Κάθε αυτόματη έγκριση καταγράφεται (``on_approved``) για τις κάρτες «Εγκρίθηκε αυτόματα».
+Μόνο ο Κύριος σε εξυπηρέτηση έχει ανοιχτή αυτή τη θύρα (``director/serving.py``).
 """
 from __future__ import annotations
 
 import base64
 from collections import deque
 import hashlib
-import hmac
 import json
-import os
 from pathlib import Path
 import secrets
 import socket
 import ssl
 import struct
-import tempfile
 import threading
 import time
 import uuid
@@ -34,44 +36,49 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from shared import install_code as ic
 from shared.client_registry import canonical
 from shared.identity import validate_identity
-from shared.transport_security import server_context, client_context, connect_tls
+from shared.transport_security import (DEFAULT_SERVER_NAME, MINIMUM_TLS_VERSION, client_context,
+                                       connect_tls, server_context)
 
 ENROLL_PORT = 50559
-PROTOCOL = 2  # v2: ο Client δεν περιμένει την έγκριση (εγγραφή χωρίς αναμονή)
+PROTOCOL = 3  # v3: κωδικός εγκατάστασης και αυτόματη έγκριση (χωρίς εκκρεμή αιτήματα)
 MAX_MESSAGE = 8192
 MAX_CONNECTIONS = 16  # ταυτόχρονες συνδέσεις στη θύρα εγγραφής
-MAX_PENDING = 50  # απόφαση χρήστη 22/11/2026: έως 50 εκκρεμή αιτήματα
-#: Μήνυμα στον Client όταν ο κατάλογος αιτημάτων είναι γεμάτος.
-TEXT_FULL = "Πάρα πολλά αιτήματα εγγραφής σε αναμονή. Δοκιμάστε αργότερα."
-MAX_ATTEMPTS_PER_MINUTE = 8
-REQUEST_TTL = 24 * 3600  # απόφαση χρήστη: τα αιτήματα ισχύουν μία ημέρα
+MAX_ATTEMPTS_PER_MINUTE = 8  # συνδέσεις ανά IP το λεπτό
+#: Λάθος αποδείξεις κωδικού σε όλη τη θύρα το λεπτό· μετά «busy» μέχρι να περάσει το λεπτό.
+MAX_WRONG_PER_MINUTE = 10
 NETWORK_TIMEOUT = 8
-PENDING_FILE_VERSION = 1
-MAX_CODE_ATTEMPTS = 3  # απόφαση χρήστη: 3 προσπάθειες κωδικού ανά αίτημα
-#: 5C3: αίτημα με σύσταση της παλιάς ταυτότητας (phase5.md §6.6, §6.7). Εγκρίνεται χωρίς
-#: κωδικό όσο η παλιά ταυτότητα είναι εγκεκριμένη· αλλιώς κανονικά, με κωδικό.
+MAX_HOSTNAME = 64
+#: 5C3: αίτημα με σύσταση της παλιάς ταυτότητας (phase5.md §6.6, §6.7).
 SPONSOR_CLONE = "clone"   # ο Client κατάλαβε μόνος του ότι είναι αντίγραφο (4.3C1)
-SPONSOR_RESET = "reset"   # «Νέα ταυτότητα στο <IP>» από τον Director (με token)
+SPONSOR_RESET = "reset"   # «Νέα ταυτότητα στο <IP>» από τον Manager (με token)
 SPONSOR_KINDS = (SPONSOR_CLONE, SPONSOR_RESET)
+#: Τρόπος αυτόματης έγκρισης (για τις κάρτες «Εγκρίθηκε αυτόματα»).
+VIA_CODE = "code"
+VIA_KINDS = (VIA_CODE, *SPONSOR_KINDS)
+
+TEXT_WRONG = "Ο κωδικός δεν έγινε δεκτός."
+TEXT_BUSY = "Πολλές λάθος προσπάθειες. Δοκιμάστε ξανά σε ένα λεπτό."
 
 
 class EnrollmentError(ValueError):
     pass
 
 
-class RequestsFullError(EnrollmentError):
-    """Ο Manager έχει ήδη ``MAX_PENDING`` αιτήματα σε αναμονή."""
+class WrongCodeError(EnrollmentError):
+    """Λάθος κωδικός εγκατάστασης (ή ψεύτικος Manager, που δεν ξέρει τον κωδικό)."""
+
+    def __init__(self, message: str = TEXT_WRONG):
+        super().__init__(message)
 
 
-class IncorrectCodeError(EnrollmentError):
-    """Λάθος κωδικός· ``remaining`` = προσπάθειες που μένουν (0: το αίτημα απορρίφθηκε)."""
+class BusyError(EnrollmentError):
+    """Ο Manager δεν δέχεται για λίγο προσπάθειες (πολλές λάθος στο τελευταίο λεπτό)."""
 
-    def __init__(self, remaining: int):
-        super().__init__("Incorrect SAS; enrollment denied" if remaining == 0
-                         else f"Incorrect SAS; {remaining} attempts left")
-        self.remaining = remaining
+    def __init__(self, message: str = TEXT_BUSY):
+        super().__init__(message)
 
 
 def send_message(stream, message: dict) -> None:
@@ -112,18 +119,34 @@ def _name(value: str) -> str:
     return value
 
 
+def _hostname(value) -> str:
+    """Όνομα Windows του υπολογιστή (μόνο για εμφάνιση στον Manager)· κενό επιτρέπεται."""
+    if not isinstance(value, str) or len(value) > MAX_HOSTNAME or value != value.strip() \
+            or any(ord(ch) < 32 for ch in value):
+        raise EnrollmentError("Invalid hostname")
+    return value
+
+
+def local_hostname() -> str:
+    return "".join(ch for ch in socket.gethostname() if ord(ch) >= 32).strip()[:MAX_HOSTNAME]
+
+
+REQUEST_FIELDS = {"type", "version", "request_id", "client_id", "room", "name", "hostname",
+                  "cert_pem", "client_nonce"}
+
+
 def _unsigned_request(request: dict) -> dict:
-    expected = {"type", "version", "request_id", "client_id", "room", "name",
-                "cert_pem", "client_nonce"}
-    if not isinstance(request, dict) or set(request) - {"sponsor"} != expected | {"proof"}:
+    if not isinstance(request, dict) or set(request) - {"sponsor"} != REQUEST_FIELDS | {"proof"}:
         raise EnrollmentError("Invalid enrollment fields")
-    if request["type"] != "enroll" or type(request["version"]) is not int or request["version"] != PROTOCOL:
+    if request["type"] != "enroll" or type(request["version"]) is not int or \
+            request["version"] != PROTOCOL:
         raise EnrollmentError("Unsupported enrollment version")
     try:
         if str(uuid.UUID(request["request_id"])) != request["request_id"]:
             raise ValueError
         validate_identity(request["client_id"], request["room"])
         _name(request["name"])
+        _hostname(request["hostname"])
         nonce = base64.b64decode(request["client_nonce"], validate=True)
         cert = x509.load_pem_x509_certificate(request["cert_pem"].encode("ascii"))
         signature = base64.b64decode(request["proof"], validate=True)
@@ -134,10 +157,9 @@ def _unsigned_request(request: dict) -> dict:
             raise ValueError
         if not isinstance(cert.public_key(), ec.EllipticCurvePublicKey):
             raise ValueError
-        unsigned = {k: request[k] for k in expected}
+        unsigned = {k: request[k] for k in REQUEST_FIELDS}
         cert.public_key().verify(signature, canonical(unsigned), ec.ECDSA(hashes.SHA256()))
-        # Proof of possession alone is insufficient if the certificate envelope
-        # was not actually signed by the advertised key.
+        # Η απόδειξη κατοχής δεν αρκεί αν το πιστοποιητικό δεν υπογράφηκε με το ίδιο κλειδί.
         cert.public_key().verify(cert.signature, cert.tbs_certificate_bytes,
                                  ec.ECDSA(cert.signature_hash_algorithm))
         return unsigned
@@ -145,20 +167,31 @@ def _unsigned_request(request: dict) -> dict:
         raise EnrollmentError("Invalid Client identity or key-possession proof") from exc
 
 
+def _private_key(encrypted_key: bytes, password: bytes):
+    key = serialization.load_pem_private_key(encrypted_key, password=password)
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise EnrollmentError("Expected ECDSA Client key")
+    return key
+
+
 def make_request(client_id: str, room: str, name: str, cert: bytes,
-                 encrypted_key: bytes, password: bytes) -> dict:
+                 encrypted_key: bytes, password: bytes, *, hostname: str | None = None) -> dict:
     validate_identity(client_id, room)
     _name(name)
     unsigned = {
         "type": "enroll", "version": PROTOCOL,
         "request_id": str(uuid.uuid4()), "client_id": client_id, "room": room,
-        "name": name, "cert_pem": cert.decode("ascii"),
+        "name": name, "hostname": _hostname(local_hostname() if hostname is None else hostname),
+        "cert_pem": cert.decode("ascii"),
         "client_nonce": base64.b64encode(secrets.token_bytes(32)).decode("ascii")}
-    key = serialization.load_pem_private_key(encrypted_key, password=password)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise EnrollmentError("Expected ECDSA Client key")
+    key = _private_key(encrypted_key, password)
     return {**unsigned, "proof": base64.b64encode(
         key.sign(canonical(unsigned), ec.ECDSA(hashes.SHA256()))).decode("ascii")}
+
+
+def request_digest(request: dict) -> bytes:
+    """SHA-256 του υπογεγραμμένου αιτήματος· δένει την απόδειξη κωδικού με αυτό το αίτημα."""
+    return hashlib.sha256(canonical(request)).digest()
 
 
 def _sponsor_payload(unsigned: dict, kind: str, origin: str, token: str) -> bytes:
@@ -176,9 +209,7 @@ def make_sponsor(request: dict, kind: str, origin: str, token: str,
     if kind not in SPONSOR_KINDS:
         raise EnrollmentError("Unknown sponsor kind")
     unsigned = {k: v for k, v in request.items() if k not in ("proof", "sponsor")}
-    key = serialization.load_pem_private_key(encrypted_key, password=password)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise EnrollmentError("Expected ECDSA Client key")
+    key = _private_key(encrypted_key, password)
     proof = key.sign(_sponsor_payload(unsigned, kind, origin, token), ec.ECDSA(hashes.SHA256()))
     return {**request, "sponsor": {"kind": kind, "origin": origin, "token": token,
                                    "proof": base64.b64encode(proof).decode("ascii")}}
@@ -204,98 +235,55 @@ def check_sponsor(request: dict, unsigned: dict, origin_cert_pem: str) -> dict:
     return {"kind": kind, "origin": origin, "token": token}
 
 
-def sas_code(unsigned: dict, director_nonce: str) -> str:
-    nonce = base64.b64decode(director_nonce, validate=True)
-    if len(nonce) != 32:
-        raise EnrollmentError("Invalid Manager nonce")
-    payload = canonical({"request": unsigned, "director_nonce": director_nonce})
-    return f"{int.from_bytes(hashlib.sha256(payload).digest(), 'big') % 1000000:06d}"
+# ======================================================================== Manager
+class WrongCodeLimiter:
+    """Όριο λάθος αποδείξεων σε όλη τη θύρα (όχι ανά IP: οι επιτιθέμενοι αλλάζουν IP)."""
 
+    def __init__(self, limit: int = MAX_WRONG_PER_MINUTE, clock=time.monotonic):
+        self.limit = limit
+        self.clock = clock
+        self._wrong: deque[float] = deque()
+        self._lock = threading.Lock()
 
-class Pending:
-    def __init__(self, request: dict, code: str, created: float, attempts: int = 0,
-                 edit: dict | None = None, amend_seq: int = 0, sponsor: dict | None = None):
-        self.request = request  # υπογεγραμμένο αίτημα (μαζί με proof)
-        self.code = code
-        self.created = created  # wall clock: τα αιτήματα επιβιώνουν επανεκκίνηση
-        self.attempts = attempts  # λάθος κωδικοί μέχρι τώρα (σώζονται στο αρχείο)
-        #: 5C2: διορθωμένη αίθουσα/όνομα (από τον Client με «Αλλαγή…» ή από τον Manager
-        #: στην κάρτα). Το υπογεγραμμένο αίτημα και ο κωδικός μένουν ίδια.
-        self.edit = edit
-        self.amend_seq = amend_seq  # τελευταία διόρθωση από τον Client (όχι επανάληψη)
-        #: 5C3: ελεγμένη σύσταση {kind, origin, origin_room, origin_name} ή None.
-        self.sponsor = sponsor
+    def _trim(self, now: float) -> None:
+        while self._wrong and now - self._wrong[0] >= 60:
+            self._wrong.popleft()
 
-    @property
-    def expires(self) -> float:
-        return self.created + REQUEST_TTL
+    def blocked(self) -> bool:
+        with self._lock:
+            self._trim(self.clock())
+            return len(self._wrong) >= self.limit
 
-    @property
-    def room(self) -> str:
-        return (self.edit or {}).get("room") or self.request["room"]
-
-    @property
-    def name(self) -> str:
-        return (self.edit or {}).get("name") or self.request["name"]
-
-
-def make_amend(request_id: str, client_id: str, room: str, name: str, seq: int,
-               encrypted_key: bytes, password: bytes) -> dict:
-    """5C2: διόρθωση αίθουσας/ονόματος αιτήματος που περιμένει, υπογεγραμμένη με το
-    κλειδί του αιτήματος· ο κωδικός μένει ο ίδιος."""
-    validate_identity(client_id, room)
-    _name(name)
-    unsigned = {"type": "amend", "version": PROTOCOL, "request_id": request_id,
-                "client_id": client_id, "room": room, "name": name, "seq": int(seq)}
-    key = serialization.load_pem_private_key(encrypted_key, password=password)
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise EnrollmentError("Expected ECDSA Client key")
-    return {**unsigned, "proof": base64.b64encode(
-        key.sign(canonical(unsigned), ec.ECDSA(hashes.SHA256()))).decode("ascii")}
-
-
-def _check_amend(message: dict, pending: "Pending") -> dict:
-    expected = {"type", "version", "request_id", "client_id", "room", "name", "seq", "proof"}
-    if set(message) != expected or message["type"] != "amend" or message["version"] != PROTOCOL:
-        raise EnrollmentError("Invalid amend fields")
-    try:
-        validate_identity(message["client_id"], message["room"])
-        _name(message["name"])
-        if type(message["seq"]) is not int or message["seq"] <= pending.amend_seq:
-            raise ValueError
-        if message["client_id"] != pending.request["client_id"]:
-            raise ValueError
-        cert = x509.load_pem_x509_certificate(pending.request["cert_pem"].encode("ascii"))
-        unsigned = {k: message[k] for k in expected - {"proof"}}
-        signature = base64.b64decode(message["proof"], validate=True)
-        cert.public_key().verify(signature, canonical(unsigned), ec.ECDSA(hashes.SHA256()))
-    except (ValueError, KeyError, TypeError, InvalidSignature) as exc:
-        raise EnrollmentError("Invalid amend proof") from exc
-    return message
+    def wrong(self) -> None:
+        with self._lock:
+            now = self.clock()
+            self._trim(now)
+            self._wrong.append(now)
 
 
 class EnrollmentServer:
-    """Registration socket, independent from the authenticated audio port.
+    """Θύρα εγγραφής: έλεγχος κωδικού εγκατάστασης και αυτόματη έγκριση.
 
-    Η θύρα ανοίγει μαζί με τον Director και μένει ανοιχτή (απόφαση χρήστη 22/11/2026)·
-    προστασία: έως ``MAX_PENDING`` αιτήματα, κωδικός 6 ψηφίων με 3 προσπάθειες, λήξη
-    σε μία ημέρα, όριο συνδέσεων ανά IP. Ο κατάλογος αιτημάτων (``pending_file``)
-    υπάρχει ανεξάρτητα από τη θύρα: η έγκριση γίνεται και με κλειστό Client.
+    ``trust`` δίνει ``registry`` (``approved_entry``), ``approve(...)`` και προαιρετικά
+    ``sponsor_entry(kind, origin, token)``. ``codes`` είναι το ``InstallCodeStore``.
+    ``on_approved(record)`` καλείται μετά από κάθε αυτόματη έγκριση με
+    {via, client_id, room, name, hostname, ip, origin?, origin_room?, origin_name?}.
     """
 
-    def __init__(self, certfile: Path, keyfile: Path, trust, *,
-                 host: str = "0.0.0.0", port: int = ENROLL_PORT,
-                 pending_file: Path | None = None, log=print, clock=time.time,
-                 max_pending: int | None = None):
+    def __init__(self, certfile: Path, keyfile: Path, trust, codes, *,
+                 host: str = "0.0.0.0", port: int = ENROLL_PORT, log=print,
+                 on_approved=None, limiter: WrongCodeLimiter | None = None):
         self.host, self.port = host, port
         self.trust = trust
+        self.codes = codes
         self.log = log
-        self.clock = clock
-        self.pending_file = Path(pending_file) if pending_file is not None else None
-        self._max_pending = max_pending  # μόνο για αυτόματες δοκιμές· αλλιώς MAX_PENDING
+        self.on_approved = on_approved
+        self.limiter = limiter or WrongCodeLimiter()
+        self.certfile, self.keyfile = Path(certfile), Path(keyfile)
         self.context = server_context(certfile, keyfile)
+        self.cert_fp = ic.fingerprint(ssl.PEM_cert_to_DER_cert(
+            self.certfile.read_text(encoding="ascii")))
         self._lock = threading.RLock()
-        self._pending: dict[str, Pending] = {}
         self._listener = None
         self._thread = None
         self._stop = threading.Event()
@@ -303,88 +291,6 @@ class EnrollmentServer:
         self._attempts: dict[str, deque[float]] = {}
         #: Γιατί δεν άνοιξε η θύρα στο ``open`` (π.χ. κατειλημμένη), αλλιώς None.
         self.start_error: str | None = None
-        self._load()
-
-    # ------------------------------------------------------------ αποθήκευση
-    def _load(self) -> None:
-        if self.pending_file is None:
-            return
-        try:
-            data = json.loads(self.pending_file.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return
-        except (OSError, UnicodeError, ValueError) as exc:
-            self.log(f"[Εγγραφή] Αγνοήθηκε αρχείο εκκρεμών αιτημάτων: {exc}")
-            return
-        if not isinstance(data, dict) or data.get("version") != PENDING_FILE_VERSION:
-            self.log("[Εγγραφή] Αγνοήθηκε αρχείο εκκρεμών αιτημάτων άγνωστης μορφής")
-            return
-        now = self.clock()
-        for item in data.get("requests", [])[:self.max_pending]:
-            try:
-                request, code, created = item["request"], item["code"], float(item["created"])
-                attempts = item.get("attempts", 0)
-                edit = item.get("edit")
-                sponsor = item.get("sponsor")
-                if sponsor is not None:
-                    if not isinstance(sponsor, dict) or set(sponsor) != {
-                            "kind", "origin", "origin_room", "origin_name"} or \
-                            sponsor["kind"] not in SPONSOR_KINDS:
-                        raise ValueError
-                amend_seq = item.get("amend_seq", 0)
-                if edit is not None:
-                    if not isinstance(edit, dict) or set(edit) != {"room", "name"}:
-                        raise ValueError
-                    validate_identity(request["client_id"], edit["room"])
-                    _name(edit["name"])
-                if type(amend_seq) is not int:
-                    raise ValueError
-                unsigned = _unsigned_request(request)  # ξαναελέγχεται η υπογραφή
-                if not (isinstance(code, str) and len(code) == 6 and code.isdigit()):
-                    raise ValueError
-                if type(attempts) is not int or not 0 <= attempts < MAX_CODE_ATTEMPTS:
-                    raise ValueError
-            except (EnrollmentError, KeyError, TypeError, ValueError):
-                continue
-            if created <= now < created + REQUEST_TTL:
-                self._pending[unsigned["request_id"]] = Pending(request, code, created,
-                                                                attempts, edit, amend_seq,
-                                                                sponsor)
-
-    def _save(self) -> None:
-        """Ατομική εγγραφή· καλείται με κρατημένο το lock."""
-        if self.pending_file is None:
-            return
-        data = {"version": PENDING_FILE_VERSION, "requests": [
-            {"request": p.request, "code": p.code, "created": p.created,
-             "attempts": p.attempts,
-             **({"edit": p.edit} if p.edit else {}),
-             **({"amend_seq": p.amend_seq} if p.amend_seq else {}),
-             **({"sponsor": p.sponsor} if p.sponsor else {})}
-            for p in self._pending.values()]}
-        path = self.pending_file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
-        try:
-            if os.name != "nt":
-                os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(data, stream, ensure_ascii=False)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, path)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
-
-    def _purge(self) -> None:
-        """Αφαιρεί ληγμένα αιτήματα· καλείται με κρατημένο το lock."""
-        now = self.clock()
-        expired = [rid for rid, p in self._pending.items() if now >= p.expires]
-        for rid in expired:
-            del self._pending[rid]
-        if expired:
-            self._save()
 
     # ------------------------------------------------------------ θύρα εγγραφής
     def start(self):
@@ -406,18 +312,10 @@ class EnrollmentServer:
             self._thread = threading.Thread(target=self._serve, daemon=True,
                                              name="enroll-listener")
             self._thread.start()
-            self.log(f"[Εγγραφή] Ενεργή TLS θύρα {self.port} (μόνο εγγραφή).")
-
-    @property
-    def max_pending(self) -> int:
-        return self._max_pending if self._max_pending is not None else MAX_PENDING
+            self.log(f"[Εγγραφή] Ενεργή TLS θύρα {self.port} (κωδικός εγκατάστασης).")
 
     def open(self) -> bool:
-        """Ανοίγει τη θύρα με την εκκίνηση του Director (πάντα ανοιχτή, απόφαση 22/11/2026).
-
-        Αποτυχία (π.χ. κατειλημμένη θύρα) δεν σταματά τον Director: καταγράφεται και
-        φαίνεται στη σελίδα «Ασφάλεια»· η έγκριση αιτημάτων συνεχίζει να λειτουργεί.
-        """
+        """Ανοίγει τη θύρα· αποτυχία (π.χ. κατειλημμένη) δεν σταματά τον Manager."""
         try:
             self.start()
         except OSError as exc:
@@ -428,20 +326,11 @@ class EnrollmentServer:
         return True
 
     @property
-    def is_full(self) -> bool:
-        """Αν συμπληρώθηκε το όριο ``MAX_PENDING`` εκκρεμών αιτημάτων."""
-        with self._lock:
-            self._purge()
-            return len(self._pending) >= self.max_pending
-
-    @property
     def is_open(self) -> bool:
-        """Αν η θύρα εγγραφής δέχεται αυτή τη στιγμή νέα αιτήματα."""
         with self._lock:
             return self._listener is not None
 
     def stop(self):
-        """Κλείνει μόνο τη θύρα· τα αποθηκευμένα αιτήματα παραμένουν για έγκριση."""
         with self._lock:
             self._stop.set()
             listener, self._listener = self._listener, None
@@ -481,239 +370,242 @@ class EnrollmentServer:
             threading.Thread(target=self._handle, args=(raw, address),
                              daemon=True).start()
 
+    # ------------------------------------------------------------ πρωτόκολλο
     def _handle(self, raw, address):
+        ip = address[0]
         try:
             with raw:
                 raw.settimeout(NETWORK_TIMEOUT)
                 with self.context.wrap_socket(raw, server_side=True) as stream:
-                    request = read_message(stream)
-                    if request.get("type") == "amend":
-                        self._amend(stream, request)
-                        return
-                    unsigned = _unsigned_request(request)
-                    request_id = unsigned["request_id"]
-                    sponsor = self._sponsor(request, unsigned) if "sponsor" in request else None
-                    nonce = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-                    code = sas_code(unsigned, nonce)
-                    with self._lock:
-                        self._purge()
-                        if self._stop.is_set():
-                            raise EnrollmentError("Registration closed")
-                        if request_id in self._pending:
-                            raise EnrollmentError("Duplicate request")
-                        if self.trust.registry.approved_entry(unsigned["client_id"]):
-                            raise EnrollmentError("Client already approved")
-                        # Νέο αίτημα της ίδιας συσκευής αντικαθιστά το παλιό (νέος κωδικός).
-                        for rid, old in list(self._pending.items()):
-                            if old.request["client_id"] == unsigned["client_id"]:
-                                del self._pending[rid]
-                        full = len(self._pending) >= self.max_pending
-                        if not full:
-                            pending = Pending(request, code, self.clock(), sponsor=sponsor)
-                            self._pending[request_id] = pending
-                        self._save()
-                    if full:
-                        # Ο Client μαθαίνει γιατί απορρίφθηκε (όριο 50, απόφαση χρήστη).
-                        send_message(stream, {"type": "rejected", "reason": "full"})
-                        raise RequestsFullError("Too many pending requests")
-                    send_message(stream, {"type": "queued", "request_id": request_id,
-                                          "director_nonce": nonce,
-                                          "expires_at": int(pending.expires),
-                                          "sponsored": sponsor is not None})
-                    # Ο SAS δεν εμφανίζεται ποτέ στον Manager: ο διαχειριστής πληκτρολογεί
-                    # αυτόν που έγραψε από την οθόνη του Client.
-                    kind = {SPONSOR_CLONE: " (κλώνος του ", SPONSOR_RESET: " (νέα ταυτότητα του "
-                            }.get((sponsor or {}).get("kind"), "")
-                    if kind:
-                        kind += f"{sponsor['origin_room']} · {sponsor['origin_name']})"
-                    self.log(f"[Εγγραφή] Νέο αίτημα {request_id[:8]} | {unsigned['room']} | "
-                             f"{unsigned['name']}{kind}")
+                    message = read_message(stream)
+                    kind = message.get("type")
+                    if kind == "hello":
+                        self._code_session(stream, message, ip)
+                    elif kind == "sponsored":
+                        self._sponsored(stream, message, ip)
+                    else:
+                        raise EnrollmentError("Unknown enrollment message")
         except (OSError, ssl.SSLError, EOFError, EnrollmentError, ValueError) as exc:
-            self.log(f"[Εγγραφή] Απόρριψη {address[0]}: {exc}")
+            self.log(f"[Εγγραφή] Απόρριψη {ip}: {exc}")
         finally:
             self._slots.release()
 
-    def _sponsor(self, request: dict, unsigned: dict) -> dict | None:
-        """5C3: ελεγμένη σύσταση ή None (τότε κανονικό αίτημα με κωδικό, όχι απόρριψη).
+    def _code_session(self, stream, hello: dict, ip: str) -> None:
+        if set(hello) != {"type", "version", "client_nonce"} or hello["version"] != PROTOCOL:
+            send_message(stream, {"type": "rejected", "reason": "version"})
+            raise EnrollmentError("Unsupported enrollment version")
+        client_nonce = ic.unb64(hello["client_nonce"], ic.NONCE_BYTES)
+        if self.limiter.blocked():
+            send_message(stream, {"type": "rejected", "reason": "busy"})
+            raise EnrollmentError("Too many wrong install codes; waiting")
+        key, salt, iterations = self.codes.params()
+        manager_nonce = secrets.token_bytes(ic.NONCE_BYTES)
+        send_message(stream, {
+            "type": "manager", "salt": ic.b64(salt), "iterations": iterations,
+            "manager_nonce": ic.b64(manager_nonce),
+            "proof": ic.b64(ic.manager_proof(key, self.cert_fp, client_nonce, manager_nonce))})
+        message = read_message(stream)
+        args = (key, self.cert_fp, client_nonce, manager_nonce)
+        if message.get("type") == "check" and set(message) == {"type", "proof"}:
+            if not ic.equal(ic.unb64(message["proof"], 32), ic.client_proof(*args)):
+                self._wrong(stream, ip)
+            send_message(stream, {"type": "ok"})
+            self.log(f"[Εγγραφή] Σωστός κωδικός εγκατάστασης από {ip} (έλεγχος).")
+            return
+        if message.get("type") != "enroll" or set(message) != {"type", "request", "proof"}:
+            raise EnrollmentError("Unexpected enrollment message")
+        request = message["request"]
+        unsigned = _unsigned_request(request)
+        expected = ic.enroll_proof(*args, request_digest(request))
+        if not ic.equal(ic.unb64(message["proof"], 32), expected):
+            self._wrong(stream, ip)
+        record = self._approve(unsigned, ip, via=VIA_CODE)
+        self.codes.record_use(record["room"], record["name"])
+        send_message(stream, {"type": "approved", "room": record["room"],
+                              "name": record["name"]})
 
-        Ο ``trust.sponsor_entry`` δίνει την εγκεκριμένη εγγραφή της παλιάς ταυτότητας
-        (και ελέγχει το token της «Νέας ταυτότητας»)· ανακληθείσα δεν γίνεται δεκτή.
-        """
+    def _wrong(self, stream, ip: str) -> None:
+        self.limiter.wrong()
+        send_message(stream, {"type": "rejected", "reason": "code"})
+        raise EnrollmentError(f"Λάθος κωδικός εγκατάστασης από {ip}")
+
+    def _sponsored(self, stream, message: dict, ip: str) -> None:
+        if set(message) != {"type", "request"}:
+            raise EnrollmentError("Invalid sponsored message")
+        request = message["request"]
+        unsigned = _unsigned_request(request)
         sponsor = request.get("sponsor")
         try:
-            kind = sponsor["kind"]
-            origin = sponsor["origin"]
+            kind, origin = sponsor["kind"], sponsor["origin"]
             lookup = getattr(self.trust, "sponsor_entry", None)
-            if lookup is not None:
-                entry = lookup(kind, origin, sponsor.get("token", ""))
-            else:
-                entry = self.trust.registry.approved_entry(origin)
+            entry = (lookup(kind, origin, sponsor.get("token", "")) if lookup is not None
+                     else self.trust.registry.approved_entry(origin))
             if entry is None:
                 raise EnrollmentError("Sponsor is not an approved Client")
             check_sponsor(request, unsigned, entry["cert_pem"])
         except (EnrollmentError, KeyError, TypeError, ValueError) as exc:
-            self.log(f"[Εγγραφή] Αίτημα {unsigned['request_id'][:8]}: η σύσταση δεν "
-                     f"έγινε δεκτή ({exc})· χρειάζεται κωδικός.")
-            return None
-        return {"kind": kind, "origin": origin, "origin_room": entry["room"],
-                "origin_name": entry.get("name") or ""}
+            send_message(stream, {"type": "rejected", "reason": "sponsor"})
+            raise EnrollmentError(f"Η σύσταση δεν έγινε δεκτή ({exc})") from exc
+        record = self._approve(unsigned, ip, via=kind, origin=origin,
+                               origin_room=entry["room"], origin_name=entry.get("name") or "")
+        send_message(stream, {"type": "approved", "room": record["room"],
+                              "name": record["name"]})
 
-    def sponsor_valid(self, pending: Pending) -> bool:
-        """Η σύσταση ισχύει ακόμη: η παλιά ταυτότητα είναι εγκεκριμένη (όχι ανακληθείσα)."""
-        if not pending.sponsor:
-            return False
-        return self.trust.registry.approved_entry(pending.sponsor["origin"]) is not None
-
-    def _amend(self, stream, message: dict) -> None:
-        """5C2: ο Client διορθώνει αίθουσα/όνομα του αιτήματος που περιμένει (ίδιος κωδικός)."""
+    def _approve(self, unsigned: dict, ip: str, *, via: str, origin: str | None = None,
+                 origin_room: str = "", origin_name: str = "") -> dict:
+        client_id = unsigned["client_id"]
         with self._lock:
-            self._purge()
-            pending = self._pending.get(message.get("request_id"))
-            if pending is None:
-                send_message(stream, {"type": "rejected", "reason": "unknown"})
-                raise EnrollmentError("Amend for unknown request")
-            _check_amend(message, pending)
-            pending.edit = {"room": message["room"], "name": message["name"]}
-            pending.amend_seq = message["seq"]
-            self._save()
-        send_message(stream, {"type": "amended", "request_id": message["request_id"]})
-        self.log(f"[Εγγραφή] Διόρθωση αιτήματος {message['request_id'][:8]} | "
-                 f"{message['room']} | {message['name']}")
-
-    def edit(self, request_id: str, room: str, name: str) -> None:
-        """5C2: ο Manager διορθώνει αίθουσα/όνομα στην κάρτα πριν από την έγκριση."""
-        with self._lock:
-            self._purge()
-            pending = self._pending.get(request_id)
-            if pending is None:
-                raise EnrollmentError("No active enrollment request")
-            validate_identity(pending.request["client_id"], room)
-            _name(name)
-            pending.edit = {"room": room, "name": name}
-            self._save()
-
-    # ------------------------------------------------------------ απόφαση
-    def pending_details(self) -> list[dict]:
-        """Όπως ``pending()`` και με τη σύσταση (5C3): {request_id, room, name, expires,
-        sponsor (ή None), sponsored (ισχύει ακόμη)}."""
-        with self._lock:
-            self._purge()
-            items = sorted(self._pending.items(),
-                           key=lambda item: (item[1].room, item[1].name))
-            return [{"request_id": rid, "room": p.room, "name": p.name, "expires": p.expires,
-                     "sponsor": dict(p.sponsor) if p.sponsor else None,
-                     "sponsored": self.sponsor_valid(p)} for rid, p in items]
-
-    def pending(self) -> list[tuple[str, str, str, float]]:
-        """Εκκρεμή αιτήματα (ID, αίθουσα, όνομα, λήξη) χωρίς τον SAS.
-
-        Αίθουσα/όνομα με τις διορθώσεις (5C2) αν υπάρχουν.
-        """
-        with self._lock:
-            self._purge()
-            items = sorted(self._pending.items(),
-                           key=lambda item: (item[1].room, item[1].name))
-            return [(rid, p.room, p.name, p.expires) for rid, p in items]
-
-    def resolve(self, prefix: str) -> str:
-        """Πλήρες ID από μοναδικό πρόθεμα (≥ 4 χαρακτήρες), για ευκολία στο CLI."""
-        with self._lock:
-            if prefix in self._pending:
-                return prefix
-            matches = [rid for rid in self._pending if rid.startswith(prefix)]
-        if len(prefix) < 4 or len(matches) != 1:
-            raise EnrollmentError("Unknown or ambiguous enrollment request ID")
-        return matches[0]
-
-    def decide(self, request_id: str, code: str | None = None, *,
-               approve: bool = False, room: str | None = None,
-               name: str | None = None) -> dict:
-        """Έγκριση με τον κωδικό του συγκεκριμένου αιτήματος ή απόρριψη.
-
-        Λάθος κωδικός μετρά προσπάθεια· μετά από ``MAX_CODE_ATTEMPTS`` λάθη το αίτημα
-        απορρίπτεται (η συσκευή ζητά ξανά εγγραφή). Επιστρέφει αίθουσα/όνομα του
-        αιτήματος για επιβεβαίωση στον διαχειριστή.
-        5C3: αίτημα με σύσταση εγκεκριμένης ταυτότητας εγκρίνεται χωρίς κωδικό και το
-        μητρώο κρατά από ποια ταυτότητα προήλθε (``origin``).
-        """
-        with self._lock:
-            self._purge()
-            pending = self._pending.get(request_id)
-            if pending is None:
-                raise EnrollmentError("No active enrollment request")
-            req = pending.request
-            # 5C2: διορθώσεις από την κάρτα του Manager τη στιγμή της έγκρισης.
-            if room is not None:
-                validate_identity(req["client_id"], room)
-            if name is not None:
-                _name(name)
-            info = {"client_id": req["client_id"], "room": room or pending.room,
-                    "name": name or pending.name}
-            sponsored = self.sponsor_valid(pending)
+            if self._stop.is_set():
+                raise EnrollmentError("Registration closed")
+            if self.trust.registry.approved_entry(client_id):
+                raise EnrollmentError("Client already approved")
+            self.trust.approve(client_id, unsigned["room"], unsigned["cert_pem"].encode("ascii"),
+                               name=unsigned["name"], origin=origin,
+                               hostname=unsigned["hostname"])
+        record = {"via": via, "client_id": client_id, "room": unsigned["room"],
+                  "name": unsigned["name"], "hostname": unsigned["hostname"], "ip": ip}
+        if origin is not None:
+            record.update(origin=origin, origin_room=origin_room, origin_name=origin_name)
+        how = {VIA_CODE: "κωδικός εγκατάστασης", SPONSOR_CLONE: "κλώνος",
+               SPONSOR_RESET: "νέα ταυτότητα"}[via]
+        self.log(f"[Εγγραφή] Εγκρίθηκε αυτόματα ({how}): {unsigned['room']} · "
+                 f"{unsigned['name']} ({unsigned['hostname'] or '—'}, {ip})")
+        if self.on_approved is not None:
             try:
-                if approve and not sponsored and not (
-                        isinstance(code, str) and hmac.compare_digest(code, pending.code)):
-                    pending.attempts += 1
-                    remaining = MAX_CODE_ATTEMPTS - pending.attempts
-                    if remaining <= 0:
-                        del self._pending[request_id]
-                    raise IncorrectCodeError(max(remaining, 0))
-                del self._pending[request_id]
-                if approve:
-                    extra = {"origin": pending.sponsor["origin"]} if sponsored else {}
-                    self.trust.approve(req["client_id"], info["room"],
-                                       req["cert_pem"].encode("ascii"), name=info["name"],
-                                       **extra)
-                    if sponsored:
-                        info["origin"] = pending.sponsor["origin"]
-                return info
-            finally:
-                self._save()
+                self.on_approved(record)
+            except Exception as exc:  # η καταγραφή δεν ακυρώνει την έγκριση
+                self.log(f"[Εγγραφή] Δεν καταγράφηκε η έγκριση: {exc}")
+        return record
 
 
-def amend_enrollment(host: str, port: int, cafile: Path, server_name: str,
-                     message: dict) -> None:
-    """5C2: στέλνει τη διόρθωση (``make_amend``) στη θύρα εγγραφής του Manager."""
-    ctx = client_context(cafile)
-    raw = socket.create_connection((host, port), timeout=NETWORK_TIMEOUT)
-    try:
-        with connect_tls(raw, ctx, server_name) as conn:
-            conn.settimeout(NETWORK_TIMEOUT)
-            send_message(conn, message)
-            reply = read_message(conn)
-            if reply.get("type") == "rejected":
-                raise EnrollmentError("Το αίτημα εγγραφής δεν υπάρχει πια στον Manager")
-            if reply.get("type") != "amended" or reply.get("request_id") != message["request_id"]:
-                raise EnrollmentError("Unexpected amend reply")
-    finally:
-        raw.close()
+# ======================================================================== Client
+def _unverified_context() -> ssl.SSLContext:
+    """Πρώτη επαφή: ο Client δεν έχει ακόμη το πιστοποιητικό του Manager.
 
-
-def enroll_client(host: str, port: int, cafile: Path, server_name: str,
-                  request: dict) -> dict:
-    """Validate the pinned Manager TLS cert, submit the request, return SAS and expiry.
-
-    Ο Client δεν περιμένει την απόφαση: συνδέεται μόνος του μετά την έγκριση.
+    Η TLS σύνδεση δεν αυθεντικοποιείται εδώ· αυτό το κάνει η απόδειξη του Manager, που
+    είναι δεμένη με το αποτύπωμα του πιστοποιητικού που είδαμε σε αυτή τη σύνδεση.
     """
-    ctx = client_context(cafile)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = MINIMUM_TLS_VERSION
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+class _CodeSession:
+    """Μία σύνδεση κωδικού: hello → απόδειξη Manager (ελέγχεται) → απόδειξη Client."""
+
+    def __init__(self, host: str, port: int, code: str, server_name: str):
+        self.code = ic.normalize(code)
+        self.raw = socket.create_connection((host, port), timeout=NETWORK_TIMEOUT)
+        try:
+            self.conn = connect_tls(self.raw, _unverified_context(), server_name)
+            self.conn.settimeout(NETWORK_TIMEOUT)
+            self.cert_der = self.conn.getpeercert(binary_form=True)
+            if not self.cert_der:
+                raise EnrollmentError("Ο Manager δεν έδειξε πιστοποιητικό")
+            self.cert_fp = ic.fingerprint(self.cert_der)
+            self.client_nonce = secrets.token_bytes(ic.NONCE_BYTES)
+            send_message(self.conn, {"type": "hello", "version": PROTOCOL,
+                                     "client_nonce": ic.b64(self.client_nonce)})
+            reply = read_message(self.conn)
+            _raise_rejected(reply)
+            if reply.get("type") != "manager" or set(reply) != {
+                    "type", "salt", "iterations", "manager_nonce", "proof"}:
+                raise EnrollmentError("Unexpected enrollment reply")
+            self.manager_nonce = ic.unb64(reply["manager_nonce"], ic.NONCE_BYTES)
+            try:
+                key = ic.derive_key(self.code, ic.unb64(reply["salt"]), reply["iterations"])
+            except (TypeError, ValueError) as exc:
+                raise EnrollmentError("Invalid install code parameters") from exc
+            expected = ic.manager_proof(key, self.cert_fp, self.client_nonce, self.manager_nonce)
+            if not ic.equal(ic.unb64(reply["proof"], 32), expected):
+                # Λάθος κωδικός ή ψεύτικος Manager: δεν στέλνουμε τίποτα δικό μας.
+                raise WrongCodeError()
+            self.key = key
+        except BaseException:
+            if hasattr(self, "conn"):
+                self.close()
+            else:
+                self.raw.close()
+            raise
+
+    @property
+    def args(self) -> tuple:
+        return self.key, self.cert_fp, self.client_nonce, self.manager_nonce
+
+    def cert_pem(self) -> str:
+        return ssl.DER_cert_to_PEM_cert(self.cert_der)
+
+    def finish(self, message: dict, expected: str) -> dict:
+        try:
+            send_message(self.conn, message)
+            reply = read_message(self.conn)
+            _raise_rejected(reply)
+            if reply.get("type") != expected:
+                raise EnrollmentError("Unexpected enrollment reply")
+            return reply
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except OSError:
+            pass
+        self.raw.close()
+
+
+def _raise_rejected(reply: dict) -> None:
+    if reply.get("type") != "rejected":
+        return
+    reason = reply.get("reason")
+    if reason == "code":
+        raise WrongCodeError()
+    if reason == "busy":
+        raise BusyError()
+    if reason == "sponsor":
+        raise EnrollmentError("Ο Manager δεν δέχτηκε τη σύσταση της παλιάς ταυτότητας")
+    if reason == "version":
+        raise EnrollmentError("Ο Manager έχει άλλη έκδοση πρωτοκόλλου εγγραφής")
+    raise EnrollmentError("Η εγγραφή απορρίφθηκε")
+
+
+def check_install_code(host: str, port: int, code: str, *,
+                       server_name: str = DEFAULT_SERVER_NAME) -> dict:
+    """Έλεγχος κωδικού (εγκαταστάτης, «Επανεγγραφή»): {cert_pem, fingerprint}."""
+    session = _CodeSession(host, port, code, server_name)
+    session.finish({"type": "check", "proof": ic.b64(ic.client_proof(*session.args))}, "ok")
+    return {"cert_pem": session.cert_pem(), "fingerprint": session.cert_fp.hex()}
+
+
+def enroll_with_code(host: str, port: int, code: str, request: dict, *,
+                     server_name: str = DEFAULT_SERVER_NAME) -> dict:
+    """Εγγραφή με κωδικό: {cert_pem, fingerprint, room, name}· εγκρίνεται αμέσως."""
+    session = _CodeSession(host, port, code, server_name)
+    proof = ic.enroll_proof(*session.args, request_digest(request))
+    reply = session.finish({"type": "enroll", "request": request, "proof": ic.b64(proof)},
+                           "approved")
+    return {"cert_pem": session.cert_pem(), "fingerprint": session.cert_fp.hex(),
+            "room": reply.get("room") or request["room"],
+            "name": reply.get("name") or request["name"]}
+
+
+def enroll_sponsored(host: str, port: int, cafile: Path, request: dict, *,
+                     server_name: str = DEFAULT_SERVER_NAME) -> dict:
+    """Κλώνος / «Νέα ταυτότητα»: αίτημα με σύσταση, με έλεγχο του γνωστού Manager."""
+    if "sponsor" not in request:
+        raise EnrollmentError("Sponsored request without sponsor")
     raw = socket.create_connection((host, port), timeout=NETWORK_TIMEOUT)
     try:
-        with connect_tls(raw, ctx, server_name) as conn:
+        with connect_tls(raw, client_context(cafile), server_name) as conn:
             conn.settimeout(NETWORK_TIMEOUT)
-            send_message(conn, request)
+            send_message(conn, {"type": "sponsored", "request": request})
             reply = read_message(conn)
-            if reply.get("type") == "rejected" and reply.get("reason") == "full":
-                raise RequestsFullError(TEXT_FULL)
-            if reply.get("type") != "queued" or (
-                reply.get("request_id") != request["request_id"]):
+            _raise_rejected(reply)
+            if reply.get("type") != "approved":
                 raise EnrollmentError("Unexpected enrollment reply")
-            expires = reply.get("expires_at")
-            if type(expires) is not int:
-                raise EnrollmentError("Invalid enrollment expiry")
-            unsigned = {k: v for k, v in request.items() if k != "proof"}
-            unsigned.pop("sponsor", None)
-            return {"code": sas_code(unsigned, reply["director_nonce"]),
-                    "request_id": request["request_id"], "expires_at": expires,
-                    "sponsored": reply.get("sponsored") is True}
+            return {"room": reply.get("room") or request["room"],
+                    "name": reply.get("name") or request["name"]}
     finally:
         raw.close()

@@ -1,24 +1,27 @@
-"""Enrollment TLS/SAS and Manager-authoritative metadata tests (no physical devices)."""
-import json
+"""Εγγραφή με κωδικό εγκατάστασης (πρωτόκολλο v3) και μεταδεδομένα του Manager."""
 import socket
-import ssl
-import time
-from pathlib import Path
 import tempfile
+import ssl
+from pathlib import Path
 import unittest
 import uuid
 
 from director.main import RegistryTrust
 from director.broadcast import AudioBroadcaster
+from shared import install_code as ic
 from shared.audio import (ControlMessage, MESSAGE_CLIENT_SETTINGS,
                           decode_client_settings, encode_client_settings,
                           receive_message)
 from shared.client_hints import load_hints, save_hints
 from shared.client_registry import SignedClientRegistry
 from shared.device_identity import create_device_identity
-from shared.enrollment import (EnrollmentError, EnrollmentServer, IncorrectCodeError,
-                               REQUEST_TTL, _unsigned_request, enroll_client, make_request)
+from shared.enrollment import (BusyError, EnrollmentError, EnrollmentServer, SPONSOR_CLONE,
+                               VIA_CODE, WrongCodeError, WrongCodeLimiter, _unsigned_request,
+                               check_install_code, enroll_sponsored, enroll_with_code,
+                               make_request, make_sponsor)
 from tests.tls_support import LocalTLSFixture
+
+CODE = "K7QF-M2XP-9ARD"
 
 
 class EnrollmentProtocolTests(LocalTLSFixture, unittest.TestCase):
@@ -31,186 +34,143 @@ class EnrollmentProtocolTests(LocalTLSFixture, unittest.TestCase):
         self.registry = SignedClientRegistry(root / "registry.json",
                                              self.manager_cert, self.manager_key)
         self.trust = RegistryTrust(self.registry, self.manager_cert, self.manager_key)
-        self.messages = []
-        self.now = [1_800_000_000.0]
-        self.pending_file = root / "enrollment-pending.json"
-        self.server = self._server()
+        self.codes = ic.InstallCodeStore(root / "install-code.json", iterations=10_000)
+        self.codes.regenerate(CODE)
+        self.messages, self.approved = [], []
+        self.now = [1000.0]
+        self.server = EnrollmentServer(
+            self.manager_cert, self.manager_key, self.trust, self.codes, host="127.0.0.1",
+            port=0, log=self.messages.append, on_approved=self.approved.append,
+            limiter=WrongCodeLimiter(limit=3, clock=lambda: self.now[0]))
         self.server.start()
         self.addCleanup(self.server.stop)
         self.client_id = str(uuid.uuid4())
-        self.client_dir = root / "client"
         self.cert, self.key, self.password = create_device_identity(
-            self.client_dir, self.client_id)
+            root / "client", self.client_id)
         self.request = self._request()
 
-    def _server(self):
-        server = EnrollmentServer(self.manager_cert, self.manager_key, self.trust,
-                                  host="127.0.0.1", port=0, pending_file=self.pending_file,
-                                  log=self.messages.append, clock=lambda: self.now[0])
-        self.addCleanup(server.stop)
-        return server
+    def _request(self, room="C2627-Γ1", name="Board1", client=None):
+        cert, key, password, cid = client or (self.cert, self.key, self.password,
+                                              self.client_id)
+        return make_request(cid, room, name, cert.read_bytes(), key.read_bytes(), password,
+                            hostname="DESKTOP-7F3K2")
 
-    def _request(self, room="C2627-Γ1", name="Board1"):
-        return make_request(self.client_id, room, name, self.cert.read_bytes(),
-                            self.key.read_bytes(), self.password)
+    def _enroll(self, code=CODE, request=None):
+        return enroll_with_code("127.0.0.1", self.server.port, code, request or self.request)
 
-    def _enroll(self, request=None):
-        """Ο Client υποβάλλει και επιστρέφει αμέσως (δεν περιμένει έγκριση)."""
-        return enroll_client("127.0.0.1", self.server.port, self.manager_cert,
-                             "school-intercom-director", request or self.request)
+    def test_check_with_correct_code_returns_manager_certificate(self):
+        result = check_install_code("127.0.0.1", self.server.port, "k7qf m2xp 9ard")
+        expected = ssl.PEM_cert_to_DER_cert(self.manager_cert.read_text())
+        self.assertEqual(ssl.PEM_cert_to_DER_cert(result["cert_pem"]), expected)
+        self.assertEqual(result["fingerprint"], ic.fingerprint(expected).hex())
+        self.assertIsNone(self.registry.approved_entry(self.client_id))
+        self.assertEqual(self.codes.info()["uses"], 0)  # ο έλεγχος δεν είναι χρήση
 
-    def test_wrong_manager_hostname_cannot_enroll(self):
-        with self.assertRaises((ssl.SSLError, OSError)):
-            enroll_client("127.0.0.1", self.server.port, self.manager_cert,
-                          "untrusted-manager", self.request)
-        self.assertFalse(self.server.pending())
+    def test_wrong_code_is_detected_by_client_before_it_proves_anything(self):
+        with self.assertRaises(WrongCodeError):
+            check_install_code("127.0.0.1", self.server.port, "K7QF-M2XP-9ARB")
+        with self.assertRaises(WrongCodeError):
+            self._enroll("AAAA-BBBB-CCCC")
         self.assertIsNone(self.registry.approved_entry(self.client_id))
 
-    def test_signed_request_cannot_change_room_or_name(self):
+    def test_correct_code_approves_immediately_with_hostname_and_log(self):
+        result = self._enroll()
+        self.assertEqual((result["room"], result["name"]), ("C2627-Γ1", "Board1"))
+        entry = self.registry.approved_entry(self.client_id)
+        self.assertEqual((entry["room"], entry["name"], entry["hostname"]),
+                         ("C2627-Γ1", "Board1", "DESKTOP-7F3K2"))
+        [record] = self.approved
+        self.assertEqual((record["via"], record["hostname"], record["ip"]),
+                         (VIA_CODE, "DESKTOP-7F3K2", "127.0.0.1"))
+        info = self.codes.info()
+        self.assertEqual((info["uses"], info["last_use"]["name"]), (1, "Board1"))
+
+    def test_already_approved_client_is_rejected(self):
+        self._enroll()
+        with self.assertRaises((EnrollmentError, EOFError, OSError)):
+            self._enroll(request=self._request(name="Other"))
+        self.assertEqual(self.registry.approved_entry(self.client_id)["name"], "Board1")
+
+    def test_regenerated_code_stops_old_one_immediately(self):
+        self.codes.regenerate("ZZZZ-YYYY-XXXX")
+        with self.assertRaises(WrongCodeError):
+            self._enroll()
+        self._enroll("ZZZZ-YYYY-XXXX")
+        self.assertIsNotNone(self.registry.approved_entry(self.client_id))
+
+    def test_wrong_client_proof_counts_and_blocks_for_a_minute(self):
+        """Επιτιθέμενος που στέλνει τυχαίες αποδείξεις (δεν ξέρει τον κωδικό)."""
+        from shared.enrollment import NETWORK_TIMEOUT, read_message, send_message
+        from shared.transport_security import connect_tls
+        from shared.enrollment import _unverified_context
+
+        def attack():
+            raw = socket.create_connection(("127.0.0.1", self.server.port), NETWORK_TIMEOUT)
+            with raw, connect_tls(raw, _unverified_context()) as conn:
+                send_message(conn, {"type": "hello", "version": 3,
+                                    "client_nonce": ic.b64(bytes(32))})
+                reply = read_message(conn)
+                if reply["type"] == "rejected":
+                    return reply["reason"]
+                send_message(conn, {"type": "check", "proof": ic.b64(bytes(32))})
+                return read_message(conn)["reason"]
+
+        self.assertEqual([attack() for _ in range(3)], ["code"] * 3)
+        self.assertEqual(attack(), "busy")
+        with self.assertRaises(BusyError):
+            self._enroll()
+        self.now[0] += 61
+        self._enroll()
+
+    def test_signed_request_cannot_change_room_name_or_hostname(self):
         self.assertEqual(_unsigned_request(self.request)["client_id"], self.client_id)
-        for field, value in (("room", "C2627-Γ2"), ("name", "Attacker")):
+        for field, value in (("room", "C2627-Γ2"), ("name", "Attacker"),
+                             ("hostname", "OTHER")):
             altered = dict(self.request)
             altered[field] = value
             with self.subTest(field=field), self.assertRaises(EnrollmentError):
                 _unsigned_request(altered)
 
-    def test_client_returns_immediately_and_approval_works_offline(self):
-        started = time.monotonic()
-        queued = self._enroll()
-        self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual(queued["expires_at"], int(self.now[0] + REQUEST_TTL))
-        self.assertEqual(REQUEST_TTL, 24 * 3600)
-        [(request_id, room, name, expires)] = self.server.pending()
-        self.assertEqual((request_id, room, name), (self.request["request_id"],
-                                                     "C2627-Γ1", "Board1"))
-        # Θύρα κλειστή και Client εκτός: η έγκριση γίνεται κανονικά.
-        self.server.stop()
-        info = self.server.decide(request_id, queued["code"], approve=True)
-        self.assertEqual((info["room"], info["name"]), ("C2627-Γ1", "Board1"))
-        record = self.registry.approved_entry(self.client_id)
-        self.assertEqual((record["room"], record["name"]), ("C2627-Γ1", "Board1"))
-        self.assertEqual(self.trust.context().cert_store_stats()["x509"], 1)
-        self.assertFalse(self.server.pending())
-
-    def _wrong(self, code, offset=1):
-        return f"{(int(code) + offset) % 1000000:06d}"
-
-    def test_wrong_code_allows_three_attempts_then_denies(self):
-        queued = self._enroll()
-        rid = self.request["request_id"]
-        for attempt, left in ((1, 2), (2, 1)):
-            with self.assertRaises(IncorrectCodeError) as caught:
-                self.server.decide(rid, self._wrong(queued["code"], attempt), approve=True)
-            self.assertEqual(caught.exception.remaining, left)
-            self.assertEqual(len(self.server.pending()), 1)  # το αίτημα μένει
-        with self.assertRaises(IncorrectCodeError) as caught:
-            self.server.decide(rid, self._wrong(queued["code"], 3), approve=True)
-        self.assertEqual(caught.exception.remaining, 0)
-        self.assertFalse(self.server.pending())
+    def test_enroll_proof_is_bound_to_request(self):
+        """Η απόδειξη ενός αιτήματος δεν περνά με άλλο αίτημα στην ίδια σύνδεση."""
+        from shared.enrollment import _CodeSession, request_digest
+        session = _CodeSession("127.0.0.1", self.server.port, CODE, "school-intercom-director")
+        other = self._request(name="Swapped")
+        proof = ic.enroll_proof(*session.args, request_digest(other))
+        with self.assertRaises(WrongCodeError):
+            session.finish({"type": "enroll", "request": self.request, "proof": ic.b64(proof)},
+                           "approved")
         self.assertIsNone(self.registry.approved_entry(self.client_id))
-        with self.assertRaises(EnrollmentError):  # ο σωστός κωδικός δεν σώζει πια το αίτημα
-            self.server.decide(rid, queued["code"], approve=True)
 
-    def test_correct_code_after_typo_approves(self):
-        queued = self._enroll()
-        rid = self.request["request_id"]
-        with self.assertRaises(IncorrectCodeError):
-            self.server.decide(rid, self._wrong(queued["code"]), approve=True)
-        self.server.decide(rid, queued["code"], approve=True)
-        self.assertIsNotNone(self.registry.approved_entry(self.client_id))
-
-    def test_attempt_counter_survives_manager_restart(self):
-        queued = self._enroll()
-        rid = self.request["request_id"]
-        for attempt in (1, 2):
-            with self.assertRaises(IncorrectCodeError):
-                self.server.decide(rid, self._wrong(queued["code"], attempt), approve=True)
-        self.server.stop()
-        restarted = self._server()
-        with self.assertRaises(IncorrectCodeError) as caught:
-            restarted.decide(rid, self._wrong(queued["code"], 3), approve=True)
-        self.assertEqual(caught.exception.remaining, 0)
-        self.assertFalse(restarted.pending())
-        self.assertFalse(self._server().pending())
-
-    def test_deny_removes_request(self):
+    def test_sponsored_clone_is_auto_approved_with_origin(self):
         self._enroll()
-        info = self.server.decide(self.request["request_id"], approve=False)
-        self.assertEqual(info["name"], "Board1")
-        self.assertFalse(self.server.pending())
-        self.assertIsNone(self.registry.approved_entry(self.client_id))
+        clone_id = str(uuid.uuid4())
+        cert, key, password = create_device_identity(self.root / "clone", clone_id)
+        request = make_sponsor(self._request("C2627-Γ1", "PC05", (cert, key, password, clone_id)),
+                               SPONSOR_CLONE, self.client_id, "", self.key.read_bytes(),
+                               self.password)
+        enroll_sponsored("127.0.0.1", self.server.port, self.manager_cert, request)
+        entry = self.registry.approved_entry(clone_id)
+        self.assertEqual((entry["origin"], entry["hostname"]), (self.client_id, "DESKTOP-7F3K2"))
+        self.assertEqual([r["via"] for r in self.approved], [VIA_CODE, SPONSOR_CLONE])
+        self.assertEqual(self.approved[1]["origin_name"], "Board1")
 
-    def test_requests_survive_manager_restart(self):
-        queued = self._enroll()
-        self.server.stop()
-        restarted = self._server()  # νέος Manager από το αρχείο, χωρίς άνοιγμα θύρας
-        self.assertEqual([item[0] for item in restarted.pending()],
-                         [self.request["request_id"]])
-        restarted.decide(self.request["request_id"], queued["code"], approve=True)
-        self.assertIsNotNone(self.registry.approved_entry(self.client_id))
-        self.assertFalse(self._server().pending())  # η απόφαση γράφτηκε στο αρχείο
-
-    def test_request_expires_after_one_day(self):
-        queued = self._enroll()
-        self.now[0] += REQUEST_TTL - 1
-        self.assertEqual(len(self.server.pending()), 1)
-        self.now[0] += 1
-        self.assertFalse(self.server.pending())
-        with self.assertRaises(EnrollmentError):
-            self.server.decide(self.request["request_id"], queued["code"], approve=True)
-        self.assertIsNone(self.registry.approved_entry(self.client_id))
-        self.assertFalse(self._server().pending())  # ούτε μετά από επανεκκίνηση
-
-    def test_new_request_from_same_client_replaces_old(self):
-        first = self._enroll()
-        second_request = self._request(room="C2627-Γ2", name="Board2")
-        second = self._enroll(second_request)
-        [(request_id, room, name, _)] = self.server.pending()
-        self.assertEqual((request_id, room, name),
-                         (second_request["request_id"], "C2627-Γ2", "Board2"))
-        with self.assertRaises(EnrollmentError):
-            self.server.decide(self.request["request_id"], first["code"], approve=True)
-        self.server.decide(request_id, second["code"], approve=True)
-        self.assertEqual(self.registry.approved_entry(self.client_id)["room"], "C2627-Γ2")
-
-    def test_already_approved_client_is_rejected_at_submit(self):
-        queued = self._enroll()
-        self.server.decide(self.request["request_id"], queued["code"], approve=True)
-        with self.assertRaises((EOFError, OSError, EnrollmentError)):
-            self._enroll(self._request())
-        self.assertFalse(self.server.pending())
-
-    def test_tampered_pending_file_entries_are_ignored(self):
+    def test_sponsor_from_revoked_identity_is_rejected(self):
         self._enroll()
-        self.server.stop()
-        data = json.loads(self.pending_file.read_text(encoding="utf-8"))
-        data["requests"][0]["request"]["room"] = "C2627-Γ9"  # σπάει την υπογραφή
-        self.pending_file.write_text(json.dumps(data), encoding="utf-8")
-        self.assertFalse(self._server().pending())
-
-    def test_manager_never_displays_sas(self):
-        queued = self._enroll()
-        request_id = self.request["request_id"]
-        self.assertTrue(any(request_id[:8] in message for message in self.messages))
-        self.assertNotIn(queued["code"], " ".join(self.messages))
-        self.assertNotIn(queued["code"], repr(self.server.pending()))
-        self.assertEqual(self.server._pending[request_id].code, queued["code"])
-
-    def test_resolve_accepts_unique_prefix(self):
-        queued = self._enroll()
-        request_id = self.request["request_id"]
-        self.assertEqual(self.server.resolve(request_id[:8]), request_id)
+        self.registry.revoke(self.client_id)
+        clone_id = str(uuid.uuid4())
+        cert, key, password = create_device_identity(self.root / "clone", clone_id)
+        request = make_sponsor(self._request("C2627-Γ1", "PC05", (cert, key, password, clone_id)),
+                               SPONSOR_CLONE, self.client_id, "", self.key.read_bytes(),
+                               self.password)
         with self.assertRaises(EnrollmentError):
-            self.server.resolve(request_id[:3])
-        with self.assertRaises(EnrollmentError):
-            self.server.resolve("zzzz")
-        self.server.decide(self.server.resolve(request_id[:6]), queued["code"], approve=True)
-        self.assertIsNotNone(self.registry.approved_entry(self.client_id))
+            enroll_sponsored("127.0.0.1", self.server.port, self.manager_cert, request)
+        self.assertIsNone(self.registry.approved_entry(clone_id))
 
-    def test_port_closed_until_explicit_enrollment(self):
+    def test_closed_port_refuses(self):
         self.server.stop()
         with self.assertRaises(OSError):
-            socket.create_connection(("127.0.0.1", self.server.port), timeout=1)
+            check_install_code("127.0.0.1", self.server.port, CODE)
 
 
 class ClientSettingsTests(unittest.TestCase):

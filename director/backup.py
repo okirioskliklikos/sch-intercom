@@ -54,16 +54,17 @@ def _app_version() -> str:
 
 
 FILES = {
-    "enrollment_pending": "enrollment-pending.json",
     "last_seen": "clients-last-seen.json",
     "director_id": "director.id",
     "gui_settings": "director-gui.json",
 }
-JSON_SECTIONS = {"enrollment_pending", "last_seen", "gui_settings"}
+JSON_SECTIONS = {"last_seen", "gui_settings"}
+#: Δ: ενότητα παλιών backup (εκκρεμή αιτήματα του εξαψήφιου κωδικού)· αγνοείται σιωπηλά.
+LEGACY_SECTIONS = {"enrollment_pending"}
 LAST_BACKUP = "last-backup.json"
 LAST_RESTORE = "last-restore.json"
 SECTION_NAMES = frozenset({"tls_identity", "client_registry", *FILES, "media_manifest",
-                           "updates_manifest", "sounds", "logs"})
+                           "updates_manifest", "sounds", "logs", "install_code"})
 #: 5B3: ρύθμιση ενημερώσεων Client (auto, τρέχον/προηγούμενο πακέτο). Τα .sicu ΔΕΝ μπαίνουν
 #: στο κρυπτογραφημένο backup (16 MiB όριο)· προαιρετικό αντίγραφο στον φάκελο «<όνομα>-updates».
 UPDATES_LABELS = ("current", "previous")
@@ -298,6 +299,8 @@ def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
     warnings = []
     validated = {}
     for name, section in sections.items():
+        if name in LEGACY_SECTIONS:
+            continue
         if name not in SECTION_NAMES:
             warnings.append("Αγνοήθηκε: " + name)
             continue
@@ -328,6 +331,12 @@ def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
         elif name == "logs":
             if not _valid_logs(section):
                 raise BackupError("Μη έγκυρη ενότητα καταγραφών.")
+        elif name == "install_code":
+            from shared.install_code import InstallCodeError, state_data
+            try:
+                state_data(section.get("state") if isinstance(section.get("state"), dict) else {})
+            except InstallCodeError as exc:
+                raise BackupError("Μη έγκυρη ενότητα κωδικού εγκατάστασης.") from exc
         elif name == "updates_manifest":
             config = section.get("config")
             if (not isinstance(config, dict) or not isinstance(config.get("auto"), bool)
@@ -401,6 +410,12 @@ def create(out: Path, password: str, *, registry_file: Path, tls_cert: Path,
     logs = _logs_section(registry_file.parent)
     if logs is not None:
         sections["logs"] = logs
+    # Δ: ο κωδικός εγκατάστασης ακρυπτογράφητος μόνο μέσα στο κρυπτογραφημένο payload
+    # (το DPAPI δεν μεταφέρεται σε άλλο υπολογιστή).
+    from shared.install_code import InstallCodeStore, store_path as install_code_path
+    if install_code_path(registry_file).exists():
+        sections["install_code"] = {
+            "schema": 1, "state": InstallCodeStore(install_code_path(registry_file)).export_state()}
     created = _now()
     manifest = {
         "backup_format": FORMAT, "created_at": created, "app_version": _app_version(),
@@ -549,16 +564,12 @@ def _read_backup(path: Path, password: str | None = None) -> tuple[dict, dict | 
 
 def _summary(manifest: dict, sections: dict, warnings: list[str]) -> dict:
     registry = _json(_un64(sections["client_registry"]["files"]["clients-registry.json"]))["registry"]
-    pending = 0
-    if "enrollment_pending" in sections:
-        pending = len(_json(_un64(sections["enrollment_pending"]["files"][
-            FILES["enrollment_pending"]])).get("requests", []))
     return {"created_at": manifest["created_at"],
             "source_computer": manifest["source_computer"],
             "registry_version": manifest["registry_version"],
             "clients": len(registry["clients"]),
             "approved": sum(1 for c in registry["clients"] if c.get("status") == "approved"),
-            "pending": pending,
+            "install_code": "install_code" in sections,
             "tls_fingerprint": manifest["tls_fingerprint"],
             "sections": sorted(sections),
             "mp3": len(sections.get("media_manifest", {}).get("files", [])),
@@ -805,6 +816,19 @@ def restore(path: Path, password: str, *, registry_file: Path, tls_cert: Path,
                               "stage": None if log_stage is None else str(log_stage.resolve()),
                               "previous": str((previous_dir / "logs" / LOG_FILE).resolve()),
                               "had_previous": log_target.exists()})
+            # Δ: κωδικός εγκατάστασης, κρυπτογραφημένος για ΑΥΤΟΝ τον υπολογιστή (DPAPI).
+            # Παλιό backup χωρίς ενότητα: το αρχείο φεύγει και ο Manager φτιάχνει νέο κωδικό.
+            from shared.install_code import file_bytes, state_data, store_path as install_code_path
+            code_target = install_code_path(registry_file)
+            code_stage = None
+            if sections.get("install_code"):
+                code_stage = staging / "install_code" / code_target.name
+                _write_exclusive(code_stage, file_bytes(state_data(sections["install_code"]["state"])))
+            if code_stage is not None or code_target.exists():
+                moves.append({"target": str(code_target.resolve()),
+                              "stage": None if code_stage is None else str(code_stage.resolve()),
+                              "previous": str((previous_dir / "install_code" / code_target.name).resolve()),
+                              "had_previous": code_target.exists()})
             # 4.2D1: τοπικός ρόλος ΔΕΝ μεταφέρεται στο backup. Με κάθε restore,
             # ο νέος υπολογιστής γίνεται Εφεδρικός χωρίς εξυπηρέτηση.
             # Συμμετέχει στο ίδιο journal, ώστε το rollback να επαναφέρει την
