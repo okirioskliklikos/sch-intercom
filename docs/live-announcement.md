@@ -212,5 +212,5 @@ Mockup: [live-announcement-a4.html](mockups/live-announcement-a4.html), στυλ
 ### 6.4 Δοκιμές
 
 - **Unit tests:** `tests/test_announcement_text.py` (κομμάτια ≤ 512, 5.000 ελληνικά, emoji, παλιός Client, σειρά κείμενο → ήχος έναρξης, γεμάτη ουρά, καταγραφές/διαγραφή/12 μήνες/απότομο κλείσιμο, backup, πλαίσιο «Κείμενο», σελίδα «Καταγραφές», παράθυρο με κείμενο, Ιστορικό).
-- **Demo:** `python -m tools.security_demo --page home --text none|with|end|live|closed`, `--page logs --logs list|open|confirm`· `python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]`, `--state history-text`.
+- **Demo:** `python -m tools.security_demo --page home --text none|with|end|live|closed`, `--page logs --logs list|open|rooms|confirm`· `python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]`, `--state history-text`.
 - **Πραγματική δοκιμή:** `tools\text_live_test.ps1` (Windows) / `tools/text_live_test.sh` (Linux), 10 βήματα σε loopback με Manager με δοκιμαστικό τόνο και δύο Clients σε δύο αίθουσες: κείμενο «μαζί» πριν από τον ήχο έναρξης και στο Ιστορικό, «στο τέλος» μόνο στην επιλεγμένη αίθουσα, 5.000 χαρακτήρες ολόκληροι, άρνηση πάνω από 5.000, χωρίς κείμενο, αρχείο καταγραφών, απότομο κλείσιμο του Manager, σταθερότητα.

@@ -479,6 +479,9 @@ def show_logs(window, scenario: str) -> None:
     page = window.logs_page
     if scenario in ("open", "confirm"):
         page.toggle("demo0")
+    if scenario == "rooms":                     # πολλές αίθουσες, χωρίς κείμενο, ανοιχτή
+        page.opened.add("demo3")
+        page.refresh(force=True)
     if scenario == "confirm":
         from director import qt_logs
         from PySide6.QtCore import QTimer
@@ -511,7 +514,7 @@ def main() -> None:
                         default="security")
     parser.add_argument("--text", choices=("none", "with", "end", "live", "closed"),
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
-    parser.add_argument("--logs", choices=("list", "open", "confirm"), default="list",
+    parser.add_argument("--logs", choices=("list", "open", "rooms", "confirm"), default="list",
                         help="Α4: σελίδα «Καταγραφές»")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")

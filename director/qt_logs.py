@@ -112,7 +112,7 @@ class LogRow(QFrame):
         self.setObjectName("logRow")
         self.page = page
         self.row = row
-        self.opened = opened and bool(row["text"])
+        self.opened = opened
         self.setProperty("open", "true" if self.opened else "false")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(_px(8), _px(6), _px(4), _px(6))
@@ -127,21 +127,27 @@ class LogRow(QFrame):
         icon.setPixmap(icons.pixmap("announcements", theme.LIVE if row["live"]
                                     else theme.TEXT_MUTED, _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
-        from director.qt_gui import ElidedLabel
-        rooms = ElidedLabel(row["rooms"])
-        rooms.setFixedWidth(_px(ROOMS_W))
+        # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
+        # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).
         has_text = bool(row["text"])
-        toggle = (lambda: page.toggle(row["id"])) if has_text else None
         if self.opened:
-            self.text = _Clickable(row["text"], toggle)
-            self.text.setWordWrap(True)
+            # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
+            self.rooms = _Clickable(row["rooms"].replace("-", "\u2011"), None)
+            self.rooms.setWordWrap(True)
+            self.text = _Clickable(row["text"] if has_text else row["preview"], None)
+            self.text.setWordWrap(has_text)
             self.text.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
             self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            if not has_text:
+                self.text.setObjectName("muted")
         else:
-            self.text = _ElidedClickable(row["preview"], toggle)
+            self.rooms = _ElidedClickable(row["rooms"], None)
+            self.rooms.setToolTip(row["rooms"])
+            self.text = _ElidedClickable(row["preview"], None)
             self.text.setObjectName("muted")
-            if has_text:
-                self.text.setToolTip("Κλικ για όλο το κείμενο")
+        self.rooms.setFixedWidth(_px(ROOMS_W))
+        self.rooms.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        rooms = self.rooms
         duration = QLabel(LIVE if row["live"] else row["duration"])
         duration.setObjectName("historyLive" if row["live"] else "muted")
         duration.setFixedWidth(_px(DURATION_W))
@@ -170,7 +176,7 @@ class LogRow(QFrame):
             line.addWidget(widget, stretch, top)
         outer.addLayout(line)
         self.copy = None
-        if self.opened:
+        if self.opened and has_text:
             actions = QHBoxLayout()
             actions.setContentsMargins(0, 0, 0, 0)
             actions.addStretch(1)
@@ -186,7 +192,23 @@ class LogRow(QFrame):
         self.copy.setText(COPIED)
         self.page.copied = self.row["id"]
 
+    @property
+    def expandable(self) -> bool:
+        """Ανοιχτή γραμμή, κείμενο, ή αίθουσες/κείμενο κομμένα με «…»."""
+        if self.opened or self.row["text"]:
+            return True
+        return any(isinstance(label, _ElidedClickable) and label.elided
+                   for label in (self.rooms, self.text))
+
+    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if event.button() == Qt.MouseButton.LeftButton and self.expandable:
+            self.page.toggle(self.row["id"])
+            return
+        super().mousePressEvent(event)
+
     def enterEvent(self, event) -> None:   # noqa: N802 (Qt)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if self.expandable
+                       else Qt.CursorShape.ArrowCursor)
         if self.more is not None:
             self.more.setVisible(True)
         super().enterEvent(event)
@@ -268,6 +290,9 @@ class LogsPage(QWidget):
         self.scroll.verticalScrollBar().setValue(position)
 
     def toggle(self, ident: str) -> None:
+        widget = self.row_widgets.get(ident)
+        if ident not in self.opened and widget is not None and not widget.expandable:
+            return                              # όλα φαίνονται ήδη ολόκληρα
         if ident in self.opened:
             self.opened.discard(ident)
         else:

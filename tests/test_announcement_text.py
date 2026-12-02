@@ -381,6 +381,29 @@ class DirectorQtTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(row.height(), height)
         page.row_widgets[with_text["id"]].copy.click()
+        # Πολλές αίθουσες κομμένες με «…»: κλικ στη γραμμή → όλες, ακόμη και χωρίς κείμενο.
+        now[0] += 60
+        many = log.begin({f"C2627-Γ{i}" for i in range(1, 9)}, all_rooms=False)
+        log.end()
+        page.refresh()
+        self.app.processEvents()
+        row = page.row_widgets[many["id"]]
+        self.assertTrue(row.rooms.elided)
+        self.assertGreater(row.text.geometry().left(), row.rooms.geometry().right())
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtCore import QEvent
+        click = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                            Qt.KeyboardModifier.NoModifier)
+        row.mousePressEvent(click)
+        row = page.row_widgets[many["id"]]
+        self.assertTrue(row.opened)
+        self.assertTrue(row.rooms.wordWrap())
+        self.assertEqual(row.rooms.text().replace("\u2011", "-"), al.rooms_text(log.all()[-1]))
+        self.assertIsNone(row.copy)                     # χωρίς κείμενο: καμία αντιγραφή
+        page.toggle(many["id"])
+        self.assertFalse(page.row_widgets[many["id"]].opened)
         self.assertEqual(page.dump()["copied"], with_text["id"])
         from PySide6.QtGui import QGuiApplication
         self.assertEqual(QGuiApplication.clipboard().text(), "Α\nΒ")
@@ -388,9 +411,9 @@ class DirectorQtTests(unittest.TestCase):
         self.assertFalse(page.ask_delete(with_text["id"]))
         answers.append(True)
         self.assertTrue(page.ask_delete(with_text["id"]))
-        self.assertEqual([r["id"] for r in page.dump()["rows"]], [plain["id"]])
+        self.assertEqual([r["id"] for r in page.dump()["rows"]], [many["id"], plain["id"]])
         self.assertEqual([e["id"] for e in al.AnnouncementLog(log.path).load().all()],
-                         [plain["id"]])
+                         [plain["id"], many["id"]])
 
 
 @unittest.skipIf(QT_ERROR is not None, f"PySide6 μη διαθέσιμο: {QT_ERROR}")
