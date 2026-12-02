@@ -5,7 +5,8 @@
 ;   /ROOM=<αίθουσα> /PC=<όνομα> [/MANAGERHOST=<IP>] [/MANAGERCERT=<αρχείο.pem>]
 ;   /DEFENDER (εξαίρεση Defender, ζητά διαχειριστή) /NOENROLL /NOSTART
 ;   /DIR=, /DATADIR=, /RUNNAME= μόνο για τις αυτόματες δοκιμές.
-; Χωρίς /MANAGERCERT χρησιμοποιείται το manager-ca.pem δίπλα στο setup.exe.
+; Χωρίς /MANAGERCERT: το πιστοποιητικό μέσα στο setup.exe (build-client, ISCC /DManagerCert=...)
+; ή αλλιώς το manager-ca.pem δίπλα στο setup.exe.
 ; Απεγκατάσταση: ρωτά για «Πλήρη αφαίρεση» (προεπιλογή Όχι)· αθόρυβα μόνο με /PURGE.
 
 #ifndef AppVersion
@@ -48,6 +49,10 @@ Name: "defender"; Description: "Εξαίρεση του φακέλου στο Wi
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef ManagerCert
+; Πιστοποιητικό Manager μέσα στο setup.exe· βγαίνει στο {tmp} με ExtractTemporaryFile.
+Source: "{#ManagerCert}"; DestName: "manager-ca.pem"; Flags: dontcopy
+#endif
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{code:RunName}"; ValueData: """{app}\versions\{#AppVersion}\python\pythonw.exe"" -m client.supervisor --home ""{app}"""; Flags: uninsdeletevalue
@@ -88,11 +93,56 @@ begin
   Result := ExpandConstant('{param:RUNNAME|SchoolIntercomClient}');
 end;
 
+function EmbeddedCert: String;
+begin
+  Result := '';
+#ifdef ManagerCert
+  if not FileExists(ExpandConstant('{tmp}\manager-ca.pem')) then
+    ExtractTemporaryFile('manager-ca.pem');
+  Result := ExpandConstant('{tmp}\manager-ca.pem');
+#endif
+end;
+
+{ Σειρά: /MANAGERCERT=, μετά το πιστοποιητικό μέσα στο setup.exe, μετά manager-ca.pem δίπλα του. }
 function ManagerCert: String;
 begin
   Result := ExpandConstant('{param:MANAGERCERT|}');
   if Result = '' then
+    Result := EmbeddedCert;
+  if Result = '' then
     Result := ExpandConstant('{src}\manager-ca.pem');
+end;
+
+function SendMessageText(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: String): Longint;
+  external 'SendMessageW@user32.dll stdcall';
+
+const
+  EM_SETCUEBANNER = $1501;
+
+{ Γκρι ένδειξη μέσα στο κενό πεδίο (μένει και με τον κέρσορα μέσα, σβήνει όταν γράψετε). }
+procedure SetHint(Edit: TPasswordEdit; const Text: String);
+begin
+  SendMessageText(Edit.Handle, EM_SETCUEBANNER, 1, Text);
+end;
+
+{ Υποχρεωτικό πεδίο: bold ετικέτα και ένα κόκκινο * δίπλα της. }
+procedure MarkRequired(Index: Integer);
+var
+  Lbl: TNewStaticText;
+  Star: TNewStaticText;
+begin
+  Lbl := InfoPage.PromptLabels[Index];
+  Lbl.Font.Style := [fsBold];
+  { Οι ετικέτες της σελίδας έχουν όλο το πλάτος· στενεύει στο κείμενο για να μπει το * δίπλα. }
+  Lbl.WordWrap := False;
+  Lbl.AutoSize := True;
+  Star := TNewStaticText.Create(InfoPage);
+  Star.Parent := Lbl.Parent;
+  Star.Caption := '*';
+  Star.Font.Style := [fsBold];
+  Star.Font.Color := clRed;
+  Star.Top := Lbl.Top;
+  Star.Left := Lbl.Left + Lbl.Width + ScaleX(3);
 end;
 
 function Python(Windowed: Boolean): String;
@@ -129,10 +179,15 @@ begin
   NewIdentity := not FileExists(DataDir + '\client.json');
   InfoPage := CreateInputQueryPage(wpWelcome, 'Στοιχεία υπολογιστή',
     'Πού βρίσκεται αυτός ο υπολογιστής;',
-    'Ο Manager μπορεί να τα αλλάξει αργότερα. Αφήστε κενή τη διεύθυνση Manager για αυτόματο εντοπισμό στο δίκτυο.');
-  InfoPage.Add('Αίθουσα (π.χ. C2627-Γ1):', False);
-  InfoPage.Add('Όνομα υπολογιστή (π.χ. Board1):', False);
-  InfoPage.Add('Διεύθυνση Manager (προαιρετικά):', False);
+    'Ο Manager μπορεί να τα αλλάξει αργότερα.');
+  InfoPage.Add('Αίθουσα', False);
+  InfoPage.Add('Όνομα υπολογιστή', False);
+  InfoPage.Add('Διεύθυνση Manager', False);
+  MarkRequired(0);
+  MarkRequired(1);
+  SetHint(InfoPage.Edits[0], 'π.χ. C2627-Γ1');
+  SetHint(InfoPage.Edits[1], 'π.χ. Board1');
+  SetHint(InfoPage.Edits[2], 'Προαιρετικό: κενό για αυτόματο εντοπισμό');
   InfoPage.Values[0] := ExpandConstant('{param:ROOM|}');
   InfoPage.Values[1] := ExpandConstant('{param:PC|}');
   InfoPage.Values[2] := ExpandConstant('{param:MANAGERHOST|}');
@@ -168,14 +223,26 @@ begin
     Exec(ExpandConstant('{cmd}'), '/C ""' + Cli + '" ' + Args + '"', '', Show, ewWaitUntilTerminated, Code);
 end;
 
+function CertSource: String;
+begin
+  if ExpandConstant('{param:MANAGERCERT|}') <> '' then
+    Result := 'param'
+  else if EmbeddedCert <> '' then
+    Result := 'embedded'
+  else
+    Result := 'src';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
+  { Για τις αυτόματες δοκιμές (tools/build_client_live_test.py): από πού ήρθε το πιστοποιητικό. }
+  Log('ManagerCert=' + CertSource + ' ' + ManagerCert);
   if not FileExists(ManagerCert) and not FileExists(DataDir + '\manager-ca.pem') then
   begin
-    Result := 'Λείπει το πιστοποιητικό του Manager. Βάλτε το manager-ca.pem δίπλα στο setup.exe ή δώστε /MANAGERCERT=<αρχείο>.';
+    Result := 'Λείπει το πιστοποιητικό του Manager. Φτιάξτε το setup.exe με build-client <manager-ca.pem> <έκδοση>, ή βάλτε το manager-ca.pem δίπλα στο setup.exe.';
     exit;
   end;
   if NeedsDetails and ((Room = '') or (ComputerName = '')) then

@@ -70,8 +70,15 @@
   μία φορά στο PC του συντηρητή) και, από το 5B1, το υπογεγραμμένο `dist\sch-intercom-client-<έκδοση>.sicu`.
 - `tools\client_build_check.ps1` (2/12/2026): το ίδιο build, αλλά πριν από το `setup.exe` ελέγχει με την **Python
   του πακέτου** ότι φορτώνουν όλες οι εξαρτήσεις (miniaudio, numpy, sounddevice/PortAudio, PySide6 με OpenGL,
-  pycaw, winrt) και όλα τα modules `client/`/`shared/`, και ότι ξεκινά το `client.main --help`· 8 βήματα PASS/FAIL.
+  pycaw, winrt) και όλα τα modules `client/`/`shared/`, και ότι ξεκινά το `client.main --help`· 9 βήματα PASS/FAIL
+  (το πρώτο: πιστοποιητικό Manager, SKIP χωρίς `--manager-cert`).
   Αν αποτύχει έλεγχος, δεν βγαίνει `setup.exe`. Τυπώνει και τον οδηγό OpenGL του υπολογιστή (πληροφορία).
+- **`build-client <manager-ca.pem> <έκδοση>`** (2/12/2026, αρχείο `build-client.cmd` στη ρίζα του repo· στο
+  PowerShell `.\build-client ...`): ο συνήθης τρόπος. Ελέγχει ότι το pem είναι **ένα** πιστοποιητικό χωρίς ιδιωτικό
+  κλειδί, τυπώνει το SHA-256 αποτύπωμα (για σύγκριση με Ασφάλεια → Πιστοποιητικά) και τρέχει το
+  `client_build_check` με `--manager-cert`: το πιστοποιητικό μπαίνει **μέσα** στο `setup.exe` (ISCC
+  `/DManagerCert=`). Σειρά στον εγκαταστάτη: `/MANAGERCERT=`, μετά το ενσωματωμένο, μετά `manager-ca.pem` δίπλα στο
+  `setup.exe`. Δοκιμή: `tools\build_client_live_test.ps1` (9 βήματα).
 - Μία έκδοση εφαρμογής για όλο το repo: `shared/version.py` (`APP_VERSION = "1.0.0"`, μορφή X.Y.Z).
 - Το `setup.exe` δεν έχει Authenticode (κοστίζει)· το SmartScreen θα ρωτήσει στη χειροκίνητη εγκατάσταση.
   Οι αυτόματες ενημερώσεις ελέγχονται με τη δική μας υπογραφή (§5).
@@ -79,8 +86,11 @@
 ### 4.2 Εγκατάσταση
 - `PrivilegesRequired=lowest`, φάκελος `%LOCALAPPDATA%\sch-intercom`. Ελληνικά μηνύματα.
 - Σελίδες: Αίθουσα, Όνομα υπολογιστή (προτείνονται από `client-hints.json` αν υπάρχουν), προαιρετική
-  διεύθυνση Manager (κενό = discovery). Το πιστοποιητικό Manager λαμβάνεται από αρχείο `manager-ca.pem`
-  δίπλα στο `setup.exe` ή από `/MANAGERCERT=<αρχείο>`.
+  διεύθυνση Manager (κενό = discovery). Το πιστοποιητικό Manager: `/MANAGERCERT=<αρχείο>`, αλλιώς το ενσωματωμένο
+  στο `setup.exe` (`build-client`, §4.1), αλλιώς `manager-ca.pem` δίπλα στο `setup.exe`.
+- Σελίδα «Στοιχεία υπολογιστή» (Michail 2/12/2026): «Αίθουσα» και «Όνομα υπολογιστή» bold με κόκκινο `*`
+  (υποχρεωτικά)· τα παραδείγματα (π.χ. C2627-Γ1 / Board1) και «Προαιρετικό: κενό για αυτόματο εντοπισμό» στη
+  Διεύθυνση Manager είναι γκρι ένδειξη μέσα στο κενό πεδίο (EM_SETCUEBANNER).
 - Μαζική/αθόρυβη εγκατάσταση: `/VERYSILENT /ROOM=… /PC=… [/MANAGERHOST=…] [/DEFENDER]`.
 - **Εξαίρεση Defender** (επιλογή, μία φορά): ξεχωριστό βήμα που ζητά ανύψωση (`runas`) μόνο για
   `Add-MpPreference -ExclusionPath %LOCALAPPDATA%\sch-intercom`. Αν δεν δοθεί admin, η εγκατάσταση
@@ -113,6 +123,8 @@
 | `installer/sch-intercom-client.iss` | Inno Setup (UTF-8 με BOM) |
 | `tools/build_release.{py,ps1}` | δέντρο έκδοσης + `setup.exe` |
 | `tools/client_build_check.{py,ps1}` | build + έλεγχος πακέτου (PASS/FAIL) + `setup.exe` |
+| `build-client.cmd`, `tools/build_client.{py,ps1}` | `build-client <pem> <έκδοση>`: setup.exe με πιστοποιητικό μέσα |
+| `tools/build_client_live_test.{py,ps1}` | δοκιμή build-client στα Windows, 9 βήματα |
 | `tools/install_live_test.{py,ps1}` | πραγματική δοκιμή στα Windows, 15 βήματα |
 
 **Πραγματική δοκιμή Windows 27/11/2026 (χρήστης): `tools\install_live_test.ps1` 15/15 PASS** με Inno Setup 7
