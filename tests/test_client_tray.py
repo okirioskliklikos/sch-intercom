@@ -441,7 +441,7 @@ class ChangeWindowTests(TestCase):
             button = tray.window.info.action_button(action)
             self.assertFalse(button.isHidden())
             self.assertEqual(button.text(), "Αλλαγή…")
-        self.assertFalse(any("Manager" in str(row) for row in tray.window.dump()["info_rows"]))
+        self.assertFalse(any("Director" in str(row) for row in tray.window.dump()["info_rows"]))
 
     def test_tray_menu_opens_tabs(self):
         status, _history, tray = self.make(room="C2627-Γ1", name="Board1")
