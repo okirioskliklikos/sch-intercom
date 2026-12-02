@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.build_client import check_manager_cert  # noqa: E402
+from tools.build_client import NO_REMEMBER_ENV, check_manager_cert  # noqa: E402
 
-TOTAL = 9
+TOTAL = 10
 WINDOWS = os.name == "nt"
 VERSION = "0.0.99"
 RUN_NAME = "SchIntercomBuildClientTest"
@@ -87,13 +87,14 @@ class LiveTest:
             command = ["cmd", "/c", str(ROOT / "build-client.cmd"), *args]
         else:
             command = [sys.executable, str(ROOT / "tools" / "build_client.py"), *args]
+        env = dict(os.environ, **{NO_REMEMBER_ENV: "1"})   # η δοκιμή δεν αλλάζει την τελευταία έκδοση
         return subprocess.run(command, capture_output=True, timeout=timeout, encoding="utf-8",
-                               errors="replace", cwd=str(ROOT))
+                               errors="replace", cwd=str(ROOT), env=env)
 
     def rejected(self, *args: str, expect: str):
         process = self.build_client(*args, timeout=120)
         text = process.stdout + process.stderr
-        ok = process.returncode == 2 and "build-client <manager-ca.pem> <έκδοση>" in text \
+        ok = process.returncode == 2 and "build-client <manager-ca.pem> [έκδοση]" in text \
             and expect in text
         return ok, f"κωδικός {process.returncode}: {text.strip().splitlines()[0] if text.strip() else ''}"
 
@@ -125,7 +126,7 @@ class LiveTest:
 
     # -------------------------------------------------------------- βήματα
     def s01_no_args(self):
-        return self.rejected(expect="δύο παράμετροι")
+        return self.rejected(expect="Δώστε το αρχείο pem")
 
     def s02_bad_version(self):
         return self.rejected(str(self.cert), "1.0", expect="x.y.z")
@@ -153,6 +154,9 @@ class LiveTest:
             problems.append("οι έλεγχοι του πακέτου δεν πέρασαν όλοι")
         if not setup.exists():
             problems.append("λείπει το setup.exe")
+        stamped = self.dist / "release" / VERSION / "app" / "shared" / "version.py"
+        if f'APP_VERSION = "{VERSION}"' not in stamped.read_text(encoding="utf-8"):
+            problems.append("το shared/version.py του πακέτου δεν έχει την έκδοση")
         if problems:
             return False, "; ".join(problems)
         # Σε άλλο φάκελο, χωρίς manager-ca.pem δίπλα.
@@ -181,8 +185,12 @@ class LiveTest:
         self.installed = (self.home / "unins000.exe").exists()
         installed = self.data / "manager-ca.pem"
         same = installed.exists() and installed.read_bytes() == self.cert.read_bytes()
-        return code == 0 and same and "ManagerCert=embedded" in log, \
-            f"κωδικός {code}, manager-ca.pem {'ίδιο με το δοκιμαστικό' if same else 'ΔΙΑΦΟΡΕΤΙΚΟ/λείπει'}"
+        version_py = self.home / "versions" / VERSION / "app" / "shared" / "version.py"
+        stamped = version_py.exists() and f'APP_VERSION = "{VERSION}"' in version_py.read_text(
+            encoding="utf-8")
+        return code == 0 and same and stamped and "ManagerCert=embedded" in log, \
+            (f"κωδικός {code}, manager-ca.pem {'ίδιο με το δοκιμαστικό' if same else 'ΔΙΑΦΟΡΕΤΙΚΟ/λείπει'}, "
+             f"έκδοση στο πακέτο {'σωστή' if stamped else 'ΛΑΘΟΣ'}")
 
     def s08_param_wins(self):
         early = self.need_install()
@@ -210,6 +218,16 @@ class LiveTest:
         self.installed = not gone
         return gone, "φάκελος και HKCU\\Run καθαρά" if gone else "έμειναν υπολείμματα"
 
+    def s10_run_director(self):
+        """Το run-director ξεκινά τον Director (εδώ μόνο --help, με δοσμένα αρχεία TLS)."""
+        script = ["cmd", "/c", str(ROOT / "run-director.cmd")] if WINDOWS else \
+            ["sh", str(ROOT / "run-director.sh")]
+        process = subprocess.run([*script, "--tls-cert", str(self.cert), "--tls-key", str(self.cert),
+                                  "--help"], capture_output=True, timeout=120, encoding="utf-8",
+                                 errors="replace", cwd=str(self.base))
+        ok = process.returncode == 0 and "--tls-cert" in process.stdout and "--gui" in process.stdout
+        return ok, f"κωδικός {process.returncode}" + ("" if ok else ": " + (process.stderr or "")[-300:])
+
     def cleanup(self) -> None:
         if self.installed:
             uninstaller = self.home / "unins000.exe"
@@ -234,9 +252,10 @@ class LiveTest:
             ("pem με ιδιωτικό κλειδί: σταματά, δεν μπαίνει ποτέ σε setup.exe", self.s04_private_key),
             (f"build-client <pem> {VERSION}: έλεγχοι πακέτου, αποτύπωμα, setup.exe", self.s05_build),
             ("setup.exe χωρίς manager-ca.pem δίπλα: βρίσκει το ενσωματωμένο", self.s06_embedded_without_install),
-            ("Αθόρυβη εγκατάσταση: το manager-ca.pem είναι το ενσωματωμένο", self.s07_install),
+            ("Αθόρυβη εγκατάσταση: ενσωματωμένο manager-ca.pem, σωστή έκδοση στο πακέτο", self.s07_install),
             ("Επανεγκατάσταση με /MANAGERCERT=: υπερισχύει", self.s08_param_wins),
             ("Απεγκατάσταση με /PURGE", self.s09_uninstall),
+            ("run-director: ξεκινά τον Director από άλλο φάκελο (--help)", self.s10_run_director),
         ]
         try:
             for name, action in steps:

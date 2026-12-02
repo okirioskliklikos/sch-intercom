@@ -37,13 +37,67 @@ class BuildClientTests(unittest.TestCase):
         make_certificate(with_key, "k", with_key=True)
         double = self.base / "double.pem"
         double.write_bytes(self.cert.read_bytes() * 2)
-        for argv in ([], [str(self.cert)], [str(self.cert), "1.0.1", "x"], [str(self.cert), "1.0"],
+        for argv in ([], [str(self.cert), "1.0.1", "x"], [str(self.cert), "1.0"],
                      ["1.0.1", str(self.cert)], [str(self.base / "missing.pem"), "1.0.1"],
                      [str(bad_cert), "1.0.1"], [str(with_key), "1.0.1"], [str(double), "1.0.1"]):
             with self.subTest(argv=argv):
                 code, calls = self.run_main(*argv)
                 self.assertEqual(code, 2)
                 self.assertEqual(calls, [])
+
+    def test_without_version_builds_next_and_remembers_it(self):
+        state = self.base / ".build-client-version"
+        dist = self.base / "dist"
+        dist.mkdir()
+        calls = []
+        build = lambda args: calls.append(args) or 0
+        # Πρώτη φορά, χωρίς αρχείο και χωρίς setup.exe: από την APP_VERSION.
+        self.assertEqual(bc.main([str(self.cert)], build=build, state_file=state, dist=dist), 0)
+        self.assertEqual(calls[-1][1], bc.next_version(None))
+        self.assertEqual(state.read_text().strip(), calls[-1][1])
+        # Μετά: η επόμενη από την αποθηκευμένη.
+        state.write_text("1.0.7\n")
+        bc.main([str(self.cert)], build=build, state_file=state, dist=dist)
+        self.assertEqual(calls[-1][1], "1.0.8")
+        self.assertEqual(state.read_text().strip(), "1.0.8")
+        # Ρητή μικρότερη: φτιάχνεται, αλλά η μέτρηση δεν γυρίζει πίσω.
+        bc.main([str(self.cert), "1.0.2"], build=build, state_file=state, dist=dist)
+        self.assertEqual(calls[-1][1], "1.0.2")
+        self.assertEqual(state.read_text().strip(), "1.0.8")
+        # Αποτυχημένο build: δεν αποθηκεύεται.
+        bc.main([str(self.cert), "2.0.0"], build=lambda args: 1, state_file=state, dist=dist)
+        self.assertEqual(state.read_text().strip(), "1.0.8")
+
+    def test_first_time_uses_largest_setup_in_dist(self):
+        dist = self.base / "dist"
+        dist.mkdir()
+        for name in ("sch-intercom-client-1.0.3-setup.exe", "sch-intercom-client-1.0.10-setup.exe",
+                     "sch-intercom-client-1.0.3.sicu", "other.exe"):
+            (dist / name).write_bytes(b"")
+        self.assertEqual(bc.last_version(self.base / "none", dist), "1.0.10")
+        self.assertEqual(bc.next_version("1.0.10"), "1.0.11")
+
+    def test_no_remember_env(self):
+        import os
+        from unittest import mock
+        state = self.base / "state"
+        with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: "1"}):
+            bc.main([str(self.cert), "3.0.0"], build=lambda args: 0, state_file=state,
+                    dist=self.base)
+        self.assertFalse(state.exists())
+
+    def test_state_file_is_gitignored(self):
+        self.assertIn(".build-client-version", (ROOT / ".gitignore").read_text().splitlines())
+
+    def test_stamp_version_in_package_copy(self):
+        target = self.base / "version.py"
+        original = (ROOT / "shared" / "version.py").read_text(encoding="utf-8")
+        target.write_text(original, encoding="utf-8")
+        build_release.stamp_version(target, "1.2.3")
+        text = target.read_text(encoding="utf-8")
+        self.assertIn('APP_VERSION = "1.2.3"', text)
+        self.assertEqual(text.count("APP_VERSION = "), 1)
+        self.assertEqual((ROOT / "shared" / "version.py").read_text(encoding="utf-8"), original)
 
     def test_private_key_message(self):
         with_key = self.base / "with-key.pem"

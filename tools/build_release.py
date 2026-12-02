@@ -19,6 +19,7 @@ import argparse
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -92,8 +93,22 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
         destination = tree / "app" / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / relative, destination)
+    stamp_version(tree / "app" / "shared" / "version.py", version)
     (tree / "VERSION").write_text(version + "\n", encoding="ascii")
     return tree
+
+
+def stamp_version(path: Path, version: str) -> None:
+    """Η έκδοση του build και στο αντίγραφο του shared/version.py μέσα στο πακέτο
+    (το αρχείο του repository δεν αλλάζει)."""
+    if not path.exists():
+        return
+    text = path.read_text(encoding="utf-8")
+    new, count = re.subn(r'^APP_VERSION = "[^"]*"$', f'APP_VERSION = "{version}"', text, count=1,
+                         flags=re.MULTILINE)
+    if count != 1:
+        raise RuntimeError(f"Δεν βρέθηκε APP_VERSION στο {path}")
+    path.write_text(new, encoding="utf-8")
 
 
 def find_iscc(explicit: str | None = None) -> Path | None:

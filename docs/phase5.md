@@ -73,12 +73,16 @@
   pycaw, winrt) και όλα τα modules `client/`/`shared/`, και ότι ξεκινά το `client.main --help`· 9 βήματα PASS/FAIL
   (το πρώτο: πιστοποιητικό Manager, SKIP χωρίς `--manager-cert`).
   Αν αποτύχει έλεγχος, δεν βγαίνει `setup.exe`. Τυπώνει και τον οδηγό OpenGL του υπολογιστή (πληροφορία).
-- **`build-client <manager-ca.pem> <έκδοση>`** (2/12/2026, αρχείο `build-client.cmd` στη ρίζα του repo· στο
+- **`build-client <manager-ca.pem> [έκδοση]`** (2/12/2026, αρχείο `build-client.cmd` στη ρίζα του repo· στο
   PowerShell `.\build-client ...`): ο συνήθης τρόπος. Ελέγχει ότι το pem είναι **ένα** πιστοποιητικό χωρίς ιδιωτικό
   κλειδί, τυπώνει το SHA-256 αποτύπωμα (για σύγκριση με Ασφάλεια → Πιστοποιητικά) και τρέχει το
   `client_build_check` με `--manager-cert`: το πιστοποιητικό μπαίνει **μέσα** στο `setup.exe` (ISCC
   `/DManagerCert=`). Σειρά στον εγκαταστάτη: `/MANAGERCERT=`, μετά το ενσωματωμένο, μετά `manager-ca.pem` δίπλα στο
-  `setup.exe`. Δοκιμή: `tools\build_client_live_test.ps1` (9 βήματα).
+  `setup.exe`. Χωρίς έκδοση: η επόμενη (+1 στο τελευταίο ψηφίο) από την τελευταία επιτυχημένη, που κρατιέται στο
+  `.build-client-version` στη ρίζα (εκτός git)· την πρώτη φορά από το μεγαλύτερο `setup.exe` στο `dist`, αλλιώς από
+  την `APP_VERSION`. Ρητή έκδοση ίση/μικρότερη: προειδοποίηση, η μέτρηση δεν γυρίζει πίσω. Το build γράφει την έκδοση
+  και στο αντίγραφο του `shared/version.py` μέσα στο πακέτο (το αρχείο του repo δεν αλλάζει).
+  Δοκιμή: `tools\build_client_live_test.ps1` (10 βήματα, το 10ο: `run-director`).
 - Μία έκδοση εφαρμογής για όλο το repo: `shared/version.py` (`APP_VERSION = "1.0.0"`, μορφή X.Y.Z).
 - Το `setup.exe` δεν έχει Authenticode (κοστίζει)· το SmartScreen θα ρωτήσει στη χειροκίνητη εγκατάσταση.
   Οι αυτόματες ενημερώσεις ελέγχονται με τη δική μας υπογραφή (§5).
@@ -124,7 +128,8 @@
 | `tools/build_release.{py,ps1}` | δέντρο έκδοσης + `setup.exe` |
 | `tools/client_build_check.{py,ps1}` | build + έλεγχος πακέτου (PASS/FAIL) + `setup.exe` |
 | `build-client.cmd`, `tools/build_client.{py,ps1}` | `build-client <pem> <έκδοση>`: setup.exe με πιστοποιητικό μέσα |
-| `tools/build_client_live_test.{py,ps1}` | δοκιμή build-client στα Windows, 9 βήματα |
+| `tools/build_client_live_test.{py,ps1}` | δοκιμή build-client στα Windows, 10 βήματα |
+| `run-director.{cmd,sh}`, `tools/run_director.py` | Director με GUI από τη ρίζα, TLS από `~/.school-intercom/tls/` |
 | `tools/install_live_test.{py,ps1}` | πραγματική δοκιμή στα Windows, 15 βήματα |
 
 **Πραγματική δοκιμή Windows 27/11/2026 (χρήστης): `tools\install_live_test.ps1` 15/15 PASS** με Inno Setup 7
