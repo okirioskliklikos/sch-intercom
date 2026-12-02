@@ -319,12 +319,9 @@ class AnnouncementPopup(QWidget):
         if self.stage is not None:
             self.stage.scale = self.ascale
             self.stage.setGeometry(self.stage_rect())
-        # Ίδια αναλογία με το mockup σε κάθε οθόνη: 20px σε παράθυρο 760, × κλίμακα παραθύρου
-        # (στα Windows το ×1,5 της γραμματοσειράς του Client έβγαινε πολύ μεγάλο). Μέσω QSS,
-        # γιατί το stylesheet της εφαρμογής υπερισχύει του setFont.
-        size = f"{self.px(pp.TEXT_PX)}px"
-        self.text_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; "
-                                      f"font-size: {size};")
+        # Το κείμενο έχει το μέγεθος γραμμάτων του Client (μόνο η «Κλίμακα» της εφαρμογής το
+        # ορίζει· δεν μεγαλώνει ποτέ με την οθόνη ή το παράθυρο, απόφαση χρήστη 2/12/2026).
+        self.text_label.setFont(QApplication.font())
         self.close_button.adjustSize()
         top, right, bottom, left = (self.px(v) for v in pp.TEXT_PAD)
         x = self.separator_x() + 1 + self.px(pp.SEPARATOR_GAP) + left

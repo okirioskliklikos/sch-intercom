@@ -450,8 +450,13 @@ class ClientQtTests(unittest.TestCase):
         self.end_audio(popup)
         self.assertTrue(popup.text_view.isVisibleTo(popup))
         self.assertEqual(popup.text_label.text(), "Στο τέλος")
-        # Κείμενο ανάλογο του παραθύρου (mockup: 20px σε 760), όχι της γραμματοσειράς.
-        self.assertIn(f"font-size: {popup.px(pp.TEXT_PX)}px", popup.text_label.styleSheet())
+        # Μέγεθος γραμμάτων του Client (μόνο η κλίμακα της εφαρμογής), ποτέ μεγαλύτερο.
+        from PySide6.QtWidgets import QApplication
+        self.assertNotIn("font-size", popup.text_label.styleSheet())
+        self.assertAlmostEqual(popup.text_label.font().pointSizeF(),
+                               QApplication.font().pointSizeF())
+        self.assertEqual(popup.text_label.fontInfo().pointSizeF(),
+                         popup.fontInfo().pointSizeF())
 
     def test_history_row_clamps_and_expands(self):
         from client.qt_client import ClientTray
