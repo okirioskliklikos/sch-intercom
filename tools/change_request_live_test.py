@@ -185,7 +185,7 @@ class LiveTest:
               and actions["Υπολογιστής"] == st.ACTION_CHANGE
               and actions["Κλίμακα"] == st.ACTION_SCALE
               and "Αποτύπωμα Manager" in labels
-              and not any("Manager" in label for label in labels))
+              and not any("Director" in label for label in labels))
         return ok, f"γραμμές {labels[:6]}"
 
     def s07(self):
@@ -292,7 +292,7 @@ class LiveTest:
             ("Client σε αναμονή έγκρισης", self.s03),
             ("Πριν από την έγκριση: διόρθωση αιτήματος, ίδιος κωδικός", self.s04),
             ("Έγκριση με τον ίδιο κωδικό: νέες τιμές, τίτλος παραθύρου", self.s05),
-            ("Πληροφορίες: Υπολογιστής/Κλίμακα με «Αλλαγή…», Manager αντί για Manager",
+            ("Πληροφορίες: Υπολογιστής/Κλίμακα με «Αλλαγή…», Manager αντί για Director",
              self.s06),
             ("Εγκεκριμένος: αίτημα αλλαγής χωρίς κωδικό, μπλε μπάρα", self.s07),
             ("Manager: η εντολή changes δείχνει το αίτημα", self.s08),
