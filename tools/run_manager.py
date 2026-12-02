@@ -39,10 +39,17 @@ def classify(path: Path) -> str | None:
     return None
 
 
+def _venv_python() -> str:
+    """Η εντολή python του .venv, όπως τη γράφει ο χρήστης στο τερματικό."""
+    if sys.platform == "win32":
+        return r".\.venv\Scripts\python"
+    return ".venv/bin/python"
+
+
 def find_tls(folder: Path = TLS_DIR) -> tuple[Path, Path]:
     if not folder.is_dir():
         raise SetupError(f"Δεν υπάρχει ο φάκελος {folder}. Φτιάξτε ταυτότητα TLS με:\n"
-                         f"  python -m director.tls_identity --cert {folder / 'director.crt'} "
+                         f"  {_venv_python()} -m director.tls_identity --cert {folder / 'director.crt'} "
                          f"--key {folder / 'director.key'}")
     found: dict[str, list[Path]] = {"cert": [], "key": []}
     for path in sorted(folder.iterdir()):
