@@ -45,11 +45,9 @@ class BuildClientTests(unittest.TestCase):
         calls = []
         extra = ["--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
                  "--dist", str(self.dist)]
-        if key:
-            extra += ["--key", str(self.key)]
+        head = [str(self.key)] if key else []
         with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: ""}):
-            result = bc.main([*argv, *extra], build=fake_build(self.dist, calls, code),
-                             ask=lambda prompt: str(self.key))
+            result = bc.main([*head, *argv, *extra], build=fake_build(self.dist, calls, code))
         return result, calls
 
     def test_one_file_with_setup_and_package(self):
@@ -66,33 +64,29 @@ class BuildClientTests(unittest.TestCase):
         extracted = self.base / "x.sicu"
         pkg.extract_bundled_package(out, extracted)
         self.assertEqual(extracted.read_bytes(), b"PK-sicu-1.0.4")
-        self.assertNotIn(PASS, self.state.read_text())          # ο κωδικός δεν αποθηκεύεται
+        state = self.state.read_text()
+        self.assertNotIn(PASS, state)                             # ο κωδικός δεν αποθηκεύεται
+        self.assertNotIn("sign_key", state)                       # ούτε η διαδρομή του κλειδιού
         self.assertIsNone(os.environ.get(bc.PASSPHRASE_ENV))
 
     def test_without_version_builds_next_and_remembers(self):
         self.assertEqual(self.run_main()[1][0][1], bc.next_version(None))
-        self.state.write_text('{"last_version": "1.0.7", "sign_key": "%s"}' % self.key.as_posix())
+        self.state.write_text('{"last_version": "1.0.7", "sign_key": "old"}')
         _, calls = self.run_main()
         self.assertEqual(calls[0][1], "1.0.8")
-        self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
+        self.assertEqual(bc.load_state(self.state), {"last_version": "1.0.8"})
         _, calls = self.run_main("1.0.2")                         # παλιότερη: δεν γυρίζει πίσω
         self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
         self.run_main("2.0.0", code=1)                            # αποτυχία: δεν αποθηκεύεται
         self.assertEqual(bc.load_state(self.state)["last_version"], "1.0.8")
         self.assertFalse((self.dist / "sch-intercom-client-2.0.0.exe").exists())
 
-    def test_key_asked_first_time_then_remembered(self):
-        asked = []
+    def test_quoted_key_path(self):
         calls = []
-        code = bc.main(["1.0.1", "--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
-                        "--dist", str(self.dist)], build=fake_build(self.dist, calls),
-                       ask=lambda prompt: asked.append(prompt) or f'"{self.key}"')
-        self.assertEqual(code, 0)
-        self.assertEqual(len(asked), 1)
-        self.assertEqual(bc.load_state(self.state)["sign_key"], str(self.key.resolve()))
-        code = bc.main(["1.0.2", "--passphrase-env", "TEST_BC_PASS", "--state-file", str(self.state),
-                        "--dist", str(self.dist)], build=fake_build(self.dist, calls),
-                       ask=lambda prompt: self.fail("δεν έπρεπε να ρωτήσει"))
+        with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: "1"}):
+            code = bc.main([f'"{self.key}"', "1.0.1", "--passphrase-env", "TEST_BC_PASS",
+                            "--state-file", str(self.state), "--dist", str(self.dist)],
+                           build=fake_build(self.dist, calls))
         self.assertEqual(code, 0)
 
     def test_wrong_passphrase_stops_before_build(self):
@@ -101,9 +95,21 @@ class BuildClientTests(unittest.TestCase):
         self.assertEqual((code, calls), (2, []))
 
     def test_wrong_usage(self):
-        for argv in (["1.0"], ["x.pem", "1.0.1"], ["1.0.1", "2.0.0"], ["manager-ca.pem"]):
+        cert = self.base / "manager-ca.pem"
+        cert.write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+        cases = [
+            [],                                       # χωρίς κλειδί
+            ["1.0.1"],                                # μόνο έκδοση
+            ["1.0.1", str(self.key)],                 # ανάποδη σειρά
+            [str(self.base / "missing.pem")],         # δεν υπάρχει
+            [str(cert)],                              # πιστοποιητικό, όχι κλειδί
+            [str(cert), "1.0.1"],
+            [str(self.key), "1.0"],                   # λάθος έκδοση
+            [str(self.key), "1.0.1", "2.0.0"],        # περιττή
+        ]
+        for argv in cases:
             with self.subTest(argv=argv):
-                code, calls = self.run_main(*argv)
+                code, calls = self.run_main(*argv, key=False)
                 self.assertEqual((code, calls), (2, []))
 
     def test_first_time_uses_largest_build_in_dist(self):
@@ -116,7 +122,7 @@ class BuildClientTests(unittest.TestCase):
     def test_no_remember_env(self):
         calls = []
         with mock.patch.dict(os.environ, {bc.NO_REMEMBER_ENV: "1"}):
-            bc.main(["3.0.0", "--key", str(self.key), "--passphrase-env", "TEST_BC_PASS",
+            bc.main([str(self.key), "3.0.0", "--passphrase-env", "TEST_BC_PASS",
                      "--state-file", str(self.state), "--dist", str(self.dist)],
                     build=fake_build(self.dist, calls))
         self.assertFalse(self.state.exists())

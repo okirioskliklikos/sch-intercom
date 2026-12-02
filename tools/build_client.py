@@ -3,16 +3,18 @@
 
 Στα Windows, από τον φάκελο του repository:
 
-    build-release            (στο PowerShell: .\\build-release)      επόμενη έκδοση αυτόματα
-    build-release 1.1.0                                          ακριβώς αυτή
+    build-release <κλειδί.pem>           (στο PowerShell: .\\build-release ...)  επόμενη έκδοση αυτόματα
+    build-release <κλειδί.pem> 1.1.0                                            ακριβώς αυτή
+
+Το <κλειδί.pem> είναι το ιδιωτικό κλειδί υπογραφής εκδόσεων (tools/release_keygen.py).
 
 Βγάζει το dist\\sch-intercom-client-<έκδοση>.exe: setup.exe (Inno Setup) με κολλημένο στο
 τέλος το υπογεγραμμένο πακέτο ενημέρωσης (.sicu). Σε νέο υπολογιστή το τρέχετε· στον Manager
 το βάζετε από Ρυθμίσεις → Ενημερώσεις → «Εισαγωγή…» (κρατιέται μόνο το .sicu).
 
 Πριν φτιαχτεί, τρέχουν οι έλεγχοι του πακέτου (tools/client_build_check.py). Η τελευταία
-έκδοση και η διαδρομή του κλειδιού υπογραφής κρατιούνται στο .build-release.json στη ρίζα
-(εκτός git). Ο κωδικός του κλειδιού ζητείται κάθε φορά και δεν αποθηκεύεται.
+έκδοση κρατιέται στο .build-release.json στη ρίζα (εκτός git). Ο κωδικός του κλειδιού
+ζητείται κάθε φορά και δεν αποθηκεύεται.
 """
 from __future__ import annotations
 
@@ -30,11 +32,12 @@ if str(ROOT) not in sys.path:
 
 from shared.version import APP_VERSION, parse_version  # noqa: E402
 
-USAGE = ("Σύνταξη: build-release [έκδοση]\n"
-         "  π.χ.    build-release            (επόμενη έκδοση αυτόματα)\n"
-         "          build-release 1.1.0      (ακριβώς αυτή)\n"
+USAGE = ("Σύνταξη: build-release <κλειδί.pem> [έκδοση]\n"
+         "  π.χ.    build-release release-key.pem            (επόμενη έκδοση αυτόματα)\n"
+         "          build-release release-key.pem 1.1.0      (ακριβώς αυτή)\n"
+         "  <κλειδί.pem> = το ιδιωτικό κλειδί υπογραφής εκδόσεων\n"
          "  (στο PowerShell: .\\build-release ...)")
-#: Τελευταία επιτυχημένη έκδοση και κλειδί υπογραφής (εκτός git, .gitignore).
+#: Τελευταία επιτυχημένη έκδοση (εκτός git, .gitignore).
 STATE_FILE = ROOT / ".build-release.json"
 DIST = ROOT / "dist"
 #: Οι αυτόματες δοκιμές δεν αλλάζουν την αποθηκευμένη κατάσταση.
@@ -91,48 +94,44 @@ def next_version(last: str | None) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def remember(state: dict, version: str, key: Path, state_file: Path = STATE_FILE) -> None:
+def remember(state: dict, version: str, state_file: Path = STATE_FILE) -> None:
     """Κρατά τη μεγαλύτερη έκδοση (μια παλιότερη ρητή έκδοση δεν γυρίζει πίσω τη μέτρηση)."""
     last = state.get("last_version")
     if not _valid(last) or parse_version(version) > parse_version(str(last)):
         state["last_version"] = version
-    state["sign_key"] = str(Path(key).resolve())
+    state.pop("sign_key", None)
     save_state(state, state_file)
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="build-release", add_help=False)
+    parser.add_argument("key", nargs="?")
     parser.add_argument("version", nargs="?")
     # Μόνο για τις αυτόματες δοκιμές.
-    parser.add_argument("--key", type=Path, default=None)
     parser.add_argument("--passphrase-env", default=None)
     parser.add_argument("--state-file", type=Path, default=None)
     parser.add_argument("--dist", type=Path, default=None)
     args, extra = parser.parse_known_args(argv)
     if extra:
-        if any(item.lower().endswith(".pem") for item in [*extra, args.version or ""]):
-            raise UsageError("Το pem δεν χρειάζεται πια: δώστε μόνο την έκδοση (ή τίποτα).")
         raise UsageError(f"Περιττές παράμετροι: {' '.join(extra)}")
-    if args.version is not None:
-        if args.version.lower().endswith(".pem"):
-            raise UsageError("Το pem δεν χρειάζεται πια: δώστε μόνο την έκδοση (ή τίποτα).")
-        if _valid(args.version) is None:
-            raise UsageError(f"Μη έγκυρη έκδοση «{args.version}»· γράψτε τη ως x.y.z, π.χ. 1.0.1.")
-    return args
-
-
-def choose_key(explicit: Path | None, state: dict, ask=input) -> Path:
-    if explicit is not None:
-        key = Path(explicit)
-    elif state.get("sign_key") and Path(state["sign_key"]).is_file():
-        key = Path(state["sign_key"])
-        print(f"Κλειδί υπογραφής: {key}", flush=True)
-    else:
-        answer = ask("Πού είναι το κλειδί υπογραφής εκδόσεων (.pem); Διαδρομή: ").strip().strip('"')
-        key = Path(answer)
+    if args.key is None:
+        raise UsageError("Δώστε πρώτα το αρχείο του κλειδιού υπογραφής (.pem).")
+    if _valid(args.key) is not None:
+        raise UsageError("Πρώτα το κλειδί υπογραφής (.pem) και μετά η έκδοση.")
+    if args.version is not None and _valid(args.version) is None:
+        raise UsageError(f"Μη έγκυρη έκδοση «{args.version}»· γράψτε τη ως x.y.z, π.χ. 1.0.1.")
+    key = Path(args.key.strip().strip('"'))
     if not key.is_file():
         raise UsageError(f"Δεν βρέθηκε το κλειδί υπογραφής: {key}")
-    return key
+    try:
+        text = key.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise UsageError(f"Δεν διαβάζεται το {key}: {exc}") from None
+    if "PRIVATE KEY-----" not in text:
+        raise UsageError(f"Το {key.name} δεν είναι ιδιωτικό κλειδί υπογραφής (π.χ. είναι "
+                         "πιστοποιητικό του Manager). Δώστε το κλειδί εκδόσεων (release_keygen).")
+    args.key = key
+    return args
 
 
 def check_key(key: Path, passphrase: str) -> str:
@@ -160,7 +159,7 @@ def bundle(version: str, dist: Path) -> Path:
     return out
 
 
-def main(argv: list[str] | None = None, *, build=None, ask=input, ask_secret=None) -> int:
+def main(argv: list[str] | None = None, *, build=None, ask_secret=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("-h", "--help", "/?", "-?"):
         print(USAGE)
@@ -179,7 +178,8 @@ def main(argv: list[str] | None = None, *, build=None, ask=input, ask_secret=Non
             if last is not None and parse_version(version) <= parse_version(last):
                 print(f"ΠΡΟΣΟΧΗ: η {version} δεν είναι μεγαλύτερη από την τελευταία ({last}). "
                       "Οι ήδη εγκατεστημένοι Clients δεν θα την πάρουν ως ενημέρωση.", flush=True)
-        key = choose_key(args.key, state, ask)
+        key = args.key
+        print(f"Κλειδί υπογραφής: {key}", flush=True)
         if args.passphrase_env:
             passphrase = os.environ.get(args.passphrase_env, "")
         else:
@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None, *, build=None, ask=input, ask_secret=Non
         print(f"ΣΦΑΛΜΑ: ένωση setup.exe και πακέτου ενημέρωσης: {exc}", file=sys.stderr, flush=True)
         return 1
     if not os.environ.get(NO_REMEMBER_ENV):
-        remember(state, version, key, state_file)
+        remember(state, version, state_file)
     print(f"\nΈΤΟΙΜΟ: {out.resolve()} ({out.stat().st_size / 1e6:.0f} MB)\n"
           "  - Νέος υπολογιστής: τρέξτε το (χωρίς δικαιώματα διαχειριστή).\n"
           "  - Ενημέρωση: Manager → Ρυθμίσεις → Ενημερώσεις → «Εισαγωγή…» και επιλέξτε το.",

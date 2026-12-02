@@ -1,6 +1,6 @@
 ﻿# Ένα αρχείο Client για εγκατάσταση και ενημέρωση (tools/build_client.py).
 # Τρέχει μέσω του build-release.cmd στη ρίζα του repository:
-#   build-release [έκδοση]        (στο PowerShell: .\build-release [έκδοση])
+#   build-release <κλειδί.pem> [έκδοση]   (στο PowerShell: .\build-release <κλειδί.pem> [έκδοση])
 # Χρειάζεται internet και Inno Setup 7 ή 6.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path

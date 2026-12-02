@@ -117,13 +117,13 @@ class LiveTest:
                                errors="replace", cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL)
 
     def test_args(self) -> list[str]:
-        return ["--key", str(self.sign_key), "--passphrase-env", PASS_ENV,
+        return ["--passphrase-env", PASS_ENV,
                 "--state-file", str(self.base / "state.json")]
 
     def rejected(self, *args: str, expect: str):
         process = self.build_client(*args, *self.test_args(), timeout=120)
         text = process.stdout + process.stderr
-        ok = process.returncode == 2 and "build-release [έκδοση]" in text and expect in text
+        ok = process.returncode == 2 and "build-release <κλειδί.pem> [έκδοση]" in text and expect in text
         first = next((line for line in text.splitlines() if line.startswith("ΣΦΑΛΜΑ")), "")
         return ok, f"κωδικός {process.returncode}: {first}"
 
@@ -155,15 +155,15 @@ class LiveTest:
 
     # -------------------------------------------------------------- βήματα
     def s01_bad_version(self):
-        return self.rejected("1.0", expect="x.y.z")
+        return self.rejected(str(self.sign_key), "1.0", expect="x.y.z")
 
-    def s02_old_syntax(self):
-        return self.rejected(str(self.cert), "1.0.1", expect="Το pem δεν χρειάζεται")
+    def s02_not_a_key(self):
+        return self.rejected(str(self.cert), "1.0.1", expect="δεν είναι ιδιωτικό κλειδί")
 
     def s03_build(self):
         if not WINDOWS:
             return "SKIP", "το αρχείο Client φτιάχνεται μόνο στα Windows"
-        process = self.build_client(VERSION, *self.test_args())
+        process = self.build_client(str(self.sign_key), VERSION, *self.test_args())
         text = process.stdout + process.stderr
         print(text[-3000:], flush=True)
         exe = self.dist / output_name(VERSION)
@@ -290,7 +290,7 @@ class LiveTest:
         self.public = public_hex(key)
         steps = [
             ("Λάθος έκδοση «1.0»: σταματά και δείχνει τη σύνταξη", self.s01_bad_version),
-            ("Παλιά σύνταξη με pem: σταματά («δεν χρειάζεται πια»)", self.s02_old_syntax),
+            ("Πιστοποιητικό αντί για κλειδί: σταματά", self.s02_not_a_key),
             (f"build-release {VERSION}: έλεγχοι πακέτου, υπογραφή, ένα αρχείο .exe", self.s03_build),
             ("Το .exe περιέχει το υπογεγραμμένο πακέτο ενημέρωσης της ίδιας έκδοσης", self.s04_contains_package),
             ("Ο εγκαταστάτης ξεκινά από το ενιαίο .exe (Inno Setup δέχεται τα δεδομένα στο τέλος)",

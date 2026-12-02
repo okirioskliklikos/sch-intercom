@@ -73,7 +73,7 @@
   pycaw, winrt) και όλα τα modules `client/`/`shared/`, και ότι ξεκινά το `client.main --help`· 9 βήματα PASS/FAIL
   (το πρώτο: πιστοποιητικό Manager, SKIP χωρίς `--manager-cert`).
   Αν αποτύχει έλεγχος, δεν βγαίνει `setup.exe`. Τυπώνει και τον οδηγό OpenGL του υπολογιστή (πληροφορία).
-- **`build-release [έκδοση]`** (2/12/2026, αρχείο `build-release.cmd` στη ρίζα του repo· στο PowerShell
+- **`build-release <κλειδί.pem> [έκδοση]`** (2/12/2026, αρχείο `build-release.cmd` στη ρίζα του repo· στο PowerShell
   `.\build-release`): ο συνήθης τρόπος, μία εντολή για όλες τις εκδόσεις (απόφαση χρήστη: όταν γίνει εγκαταστάτης
   Manager, η ίδια εκτέλεση βγάζει και τον Manager με τον ίδιο αριθμό· αν αποτύχει ένα, δεν βγαίνει κανένα). Βγάζει **ένα** αρχείο `dist\sch-intercom-client-<έκδοση>.exe` για πρώτη
   εγκατάσταση ΚΑΙ ενημέρωση (απόφαση χρήστη): το `setup.exe` του Inno Setup με κολλημένο στο τέλος το υπογεγραμμένο
@@ -81,8 +81,9 @@
   δεδομένα στο τέλος· ο Manager στην «Εισαγωγή…» δέχεται και `.exe` και κρατά **μόνο** το `.sicu`, οπότε ο μηχανισμός
   ενημερώσεων (5B) δεν αλλάζει. Τα δύο μέρη μένουν στο `dist\parts\`. Τρέχει πρώτα το `client_build_check` (με
   `--sign`). Χωρίς έκδοση: η επόμενη (+1) από την τελευταία επιτυχημένη· την πρώτη φορά από το μεγαλύτερο αρχείο
-  Client στο `dist`, αλλιώς από την `APP_VERSION`. Η τελευταία έκδοση και η διαδρομή του κλειδιού υπογραφής κρατιούνται
-  στο `.build-release.json` (εκτός git)· ο κωδικός του κλειδιού ζητείται κάθε φορά και ελέγχεται πριν από το build.
+  Client στο `dist`, αλλιώς από την `APP_VERSION`. Πρώτη παράμετρος το ιδιωτικό κλειδί
+  υπογραφής εκδόσεων (απόφαση χρήστη 2/12/2026· πιστοποιητικό αντί για κλειδί απορρίπτεται). Η τελευταία έκδοση
+  κρατιέται στο `.build-release.json` (εκτός git)· ο κωδικός του κλειδιού ζητείται κάθε φορά και ελέγχεται πριν από το build.
   Ρητή έκδοση ίση/μικρότερη: προειδοποίηση, η μέτρηση δεν γυρίζει πίσω. Το build γράφει την έκδοση και στο αντίγραφο
   του `shared/version.py` μέσα στο πακέτο. Το πιστοποιητικό Manager ΔΕΝ μπαίνει στο αρχείο (απόφαση χρήστη: γενικό
   αρχείο για κάθε σχολείο)· μέχρι τον «κωδικό εγκατάστασης» δίνεται όπως πριν (δίπλα ή `/MANAGERCERT=`).
@@ -131,7 +132,7 @@
 | `installer/sch-intercom-client.iss` | Inno Setup (UTF-8 με BOM) |
 | `tools/build_release.{py,ps1}` | δέντρο έκδοσης + `setup.exe` |
 | `tools/client_build_check.{py,ps1}` | build + έλεγχος πακέτου (PASS/FAIL) + `setup.exe` |
-| `build-release.cmd`, `tools/build_client.{py,ps1}` | `build-release [έκδοση]`: ένα .exe για εγκατάσταση και ενημέρωση |
+| `build-release.cmd`, `tools/build_client.{py,ps1}` | `build-release <κλειδί.pem> [έκδοση]`: ένα .exe για εγκατάσταση και ενημέρωση |
 | `tools/build_client_live_test.{py,ps1}` | δοκιμή build-release στα Windows, 9 βήματα |
 | `run-manager.{cmd,sh}`, `tools/run_manager.py` | Manager με GUI από τη ρίζα, TLS από `~/.school-intercom/tls/` |
 | `tools/install_live_test.{py,ps1}` | πραγματική δοκιμή στα Windows, 15 βήματα |
