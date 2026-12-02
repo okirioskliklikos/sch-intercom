@@ -182,7 +182,7 @@ begin
     'Ο Manager μπορεί να τα αλλάξει αργότερα.');
   InfoPage.Add('Αίθουσα', False);
   InfoPage.Add('Όνομα υπολογιστή', False);
-  InfoPage.Add('Διεύθυνση Manager', False);
+  InfoPage.Add('Διεύθυνση IP του Manager', False);
   MarkRequired(0);
   MarkRequired(1);
   SetHint(InfoPage.Edits[0], 'π.χ. C2627-Γ1');

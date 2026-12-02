@@ -94,7 +94,7 @@
   στο `setup.exe` (`build-client`, §4.1), αλλιώς `manager-ca.pem` δίπλα στο `setup.exe`.
 - Σελίδα «Στοιχεία υπολογιστή» (Michail 2/12/2026): «Αίθουσα» και «Όνομα υπολογιστή» bold με κόκκινο `*`
   (υποχρεωτικά)· τα παραδείγματα (π.χ. C2627-Γ1 / Board1) και «Προαιρετικό: κενό για αυτόματο εντοπισμό» στη
-  Διεύθυνση Manager είναι γκρι ένδειξη μέσα στο κενό πεδίο (EM_SETCUEBANNER).
+  «Διεύθυνση IP του Manager» είναι γκρι ένδειξη μέσα στο κενό πεδίο (EM_SETCUEBANNER).
 - Μαζική/αθόρυβη εγκατάσταση: `/VERYSILENT /ROOM=… /PC=… [/MANAGERHOST=…] [/DEFENDER]`.
 - **Εξαίρεση Defender** (επιλογή, μία φορά): ξεχωριστό βήμα που ζητά ανύψωση (`runas`) μόνο για
   `Add-MpPreference -ExclusionPath %LOCALAPPDATA%\sch-intercom`. Αν δεν δοθεί admin, η εγκατάσταση
