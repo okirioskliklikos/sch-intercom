@@ -30,6 +30,9 @@ C2627-Γ2 · Board1, χωρίς κωδικό· ο κλώνος «PC05» του �
 η «Ανάκληση…» του PC01 να προτείνει και τον κλώνο). Με --notices duplicate το ⋮ του
 C2627-Γ1 · Board1 έχει «Νέα ταυτότητα στο <IP>…» για κάθε IP.
 
+Α4: --page home --text with | end | live | closed (πλαίσιο «Κείμενο» στην Κεντρική) και
+--page logs [--logs list | open | confirm] (Καταγραφές με ενδεικτικές ανακοινώσεις).
+
 Κλίμακα περιβάλλοντος: --scale 80 | 90 | 100 | 110 | 125 (προεπιλογή όπως η εφαρμογή).
 """
 from __future__ import annotations
@@ -419,6 +422,77 @@ class _ManualTimer:
         pass
 
 
+DEMO_TEXT = ("Λόγω της βροχής, το διάλειμμα των 11:00 θα γίνει μέσα στις αίθουσες.\n\n"
+             "Οι μαθητές παραμένουν στις τάξεις τους μέχρι νεωτέρας.")
+
+
+def build_log(root: Path):
+    """Α4: ενδεικτικές καταγραφές (σήμερα, χθες, πριν από 5 ημέρες)."""
+    import json
+    from director.announcement_log import AnnouncementLog, log_path
+    day = 86400
+    today = time.time() - time.time() % 60
+    base = time.mktime(time.localtime(today)[:3] + (0, 0, 0, 0, 0, -1))
+    entries = [
+        (base + 10 * 3600 + 58 * 60, 72, None, DEMO_TEXT, "end"),
+        (base + 9 * 3600 + 41 * 60, 38, ["C2627-Β1", "C2627-Β2"],
+         "Οι μαθητές της Β τάξης να κατέβουν στο προαύλιο για τη φωτογράφιση.", "with"),
+        (base + 8 * 3600 + 5 * 60, 45, None, "", ""),
+        (base - day + 13 * 3600 + 20 * 60, 125, ["C2627-Γ1", "C2627-Γ2", "C2627-Δ1",
+                                                  "C2627-Δ2"], "", ""),
+        (base - day + 11 * 3600, 52, None,
+         "Υπενθύμιση: αύριο η σχολική γιορτή ξεκινά στις 10:00.", "with"),
+        (base - 5 * day + 12 * 3600 + 15 * 60, 21, ["Εργαστήριο Πληροφορικής"], "", ""),
+    ]
+    path = log_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as stream:
+        for index, (start, seconds, rooms, text, mode) in enumerate(entries):
+            entry = {"v": 1, "id": f"demo{index}", "kind": "live", "start": start,
+                     "end": start + seconds, "rooms": sorted(rooms or list(ROOMS)),
+                     "all": rooms is None}
+            if text:
+                entry.update(text=text, mode=mode)
+            stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return AnnouncementLog(path).load()
+
+
+def show_text(window, scenario: str) -> None:
+    """Α4: Κεντρική με κείμενο: with/end (πριν), live (κλειδωμένο), closed (συμπτυγμένο)."""
+    box = window.text_box
+    if scenario == "closed":
+        box.set_mode("with")
+        box.set_text(DEMO_TEXT)
+        box.set_expanded(False)
+        return
+    box.set_mode("end" if scenario in ("end", "live") else "with")
+    box.set_text(DEMO_TEXT)
+    if scenario == "live":
+        box.set_locked(True)
+        window.mic.sequence._phase = "live"     # μόνο εμφάνιση· κανένα δίκτυο
+        window.mic.controls.active = True
+        window._text_phase = "live"
+        window.refresh()
+
+
+def show_logs(window, scenario: str) -> None:
+    page = window.logs_page
+    if scenario in ("open", "confirm"):
+        page.toggle("demo0")
+    if scenario == "rooms":                     # πολλές αίθουσες, χωρίς κείμενο, ανοιχτή
+        page.opened.add("demo3")
+        page.refresh(force=True)
+    if scenario == "confirm":
+        from director import qt_logs
+        from PySide6.QtCore import QTimer
+        entry = next(item for item in page.log.all() if item["id"] == "demo0")
+        dialog = qt_logs._delete_dialog_class()(entry, window)
+        dialog.setModal(False)
+        dialog.show()
+        window._demo_dialog = dialog
+        QTimer.singleShot(0, lambda: None)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--width", type=int, default=None, help="πλάτος παραθύρου")
@@ -436,7 +510,12 @@ def main() -> None:
                         help="5C3: και αιτήματα κλώνου / νέας ταυτότητας χωρίς κωδικό")
     parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
                         help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
-    parser.add_argument("--page", choices=("home", "security", "settings"), default="security")
+    parser.add_argument("--page", choices=("home", "security", "settings", "logs"),
+                        default="security")
+    parser.add_argument("--text", choices=("none", "with", "end", "live", "closed"),
+                        default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
+    parser.add_argument("--logs", choices=("list", "open", "rooms", "confirm"), default="list",
+                        help="Α4: σελίδα «Καταγραφές»")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
     parser.add_argument("--screenshot", type=Path, default=None,
@@ -472,11 +551,14 @@ def main() -> None:
             mic = (DirectorMicrophone(fake_stream, broadcaster) if args.chime == "none" else
                    DirectorMicrophone(fake_stream, broadcaster, chimes=_DemoChimes(),
                                       timer=_ManualTimer))
+            log = build_log(root)
+            mic.sequence.log = log
             window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
                                     updates=updates,
-                                    sounds=build_sounds(root, broadcaster, args.sounds))
+                                    sounds=build_sounds(root, broadcaster, args.sounds),
+                                    announcement_log=log)
             if args.width:
                 window.resize(args.width, 900)
             window.show()
@@ -488,6 +570,10 @@ def main() -> None:
                     _ManualTimer.last.function()
                     window.toggle_announcement()
                 window.refresh()
+            if args.text != "none":
+                show_text(window, args.text)
+            if args.page == "logs":
+                show_logs(window, args.logs)
             if args.page == "security" and args.tab == "certificates":
                 window.security_page.show_tab("Πιστοποιητικά")
             if args.page == "settings":

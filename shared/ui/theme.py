@@ -447,6 +447,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     background: {CARD_BG};
     color: {TEXT_MUTED};
 }}
+#tab:disabled {{
+    color: {CONTROL_BORDER};
+}}
 #tab:checked {{
     background: {PRIMARY_LIGHT};
     border-color: {PRIMARY};
@@ -663,6 +666,35 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 }}
 #fingerprint {{
     font-size: {m.font_pt(0.96)}pt;
+}}
+#announceText {{
+    background: {CARD_BG};
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: {px(5)}px {px(8)}px;
+}}
+#announceText:focus {{
+    border: 2px solid {PRIMARY};
+    padding: {px(5) - 1}px {px(8) - 1}px;
+}}
+#announceText[locked="true"] {{
+    background: {WINDOW_BG};
+    border: 1px solid {CARD_BORDER};
+    color: {TEXT_MUTED};
+}}
+#textBoxHeader {{
+    font-weight: 600;
+}}
+#logRow[open="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#logRow:hover {{
+    background: {SIDEBAR_BG};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#logRow[open="true"]:hover {{
+    background: {PRIMARY_LIGHT};
 }}
 #fieldLabel {{
     color: {TEXT_MUTED};

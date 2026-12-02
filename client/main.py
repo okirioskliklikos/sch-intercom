@@ -22,7 +22,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_CLIENT_SETTINGS, MESSAGE_UPDATE_CHECK, MESSAGE_CHANGE_STATUS,
                           MESSAGE_NEW_IDENTITY, decode_new_identity,
                           MESSAGE_SOUNDS, decode_sounds,
-                          MESSAGE_CHIME, decode_chime,
+                          MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
@@ -124,6 +124,7 @@ def pump_frames(
     new_identity: Callable[[dict], None] | None = None,
     sounds: Callable[[dict], None] | None = None,
     chimes=None,
+    text: Callable[[dict], None] | None = None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -135,8 +136,11 @@ def pump_frames(
     chimes: Α2, ήχοι έναρξης/λήξης (client.chimes.ClientChimes)· η ένταση ανακοίνωσης
     επανέρχεται αφού τελειώσουν.
     sounds: Α1, λίστα ήχων ανακοινώσεων του Manager ({ρόλος: {sha256, size}}).
+    text: Α4, κείμενο της επόμενης ανακοίνωσης ({id, mode, text}), πριν από τον ήχο έναρξης.
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
+    from shared.announcement_text import TextAssembler
+    text_parts = TextAssembler()
     received = 0
     in_announcement = False
     chime_open = False      # Α2: παίζει ο ήχος έναρξης και η φωνή δεν έχει έρθει ακόμη
@@ -201,6 +205,15 @@ def pump_frames(
                     sounds(decode_sounds(message.payload))
                 except ValueError as exc:
                     print(f"[Ήχοι] Αγνοείται λίστα ήχων: {exc}", flush=True)
+        elif message.kind == MESSAGE_TEXT:
+            # Α4: κομμάτια κειμένου πριν από τον ήχο έναρξης· ολόκληρο → text({id, mode, text}).
+            try:
+                complete = text_parts.feed(message.payload)
+            except ValueError as exc:
+                print(f"[Κείμενο] Αγνοείται κομμάτι κειμένου: {exc}", flush=True)
+                complete = None
+            if complete is not None and text is not None:
+                text(complete)
         elif message.kind == MESSAGE_CHIME:
             try:
                 chime = decode_chime(message.payload)
@@ -296,6 +309,7 @@ def play_stream(
     sound_cache=None,
     taps=None,
     presence=None,
+    text: Callable[[dict], None] | None = None,
 ) -> None:
     """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
     ανακοίνωσης (client.popup)."""
@@ -388,7 +402,7 @@ def play_stream(
                         settings_callback=settings_callback, test_report=test_report,
                         announcement=announcement, update_check=update_check,
                         change_status=change_status, new_identity=new_identity,
-                        sounds=sounds, chimes=chimes)
+                        sounds=sounds, chimes=chimes, text=text)
         finally:
             if presence is not None:
                 presence.attach(None)
@@ -1025,12 +1039,25 @@ def main() -> None:
     # 5B2: ενημερώσεις μόνο σε εγκατεστημένο Client (current.json του εγκαταστάτη).
     history = st.History(args.identity_file.with_name(st.HISTORY_FILE)).load()
 
+    #: Α4: κείμενο που ήρθε πριν από τον ήχο έναρξης· ανήκει στην επόμενη ανακοίνωση.
+    pending_text: dict = {"value": None, "at": 0.0}
+
+    def on_text(data: dict) -> None:
+        pending_text.update(value=data, at=time.monotonic())
+        if test_report is not None:
+            test_report.event("text", id=data["id"], mode=data["mode"], chars=len(data["text"]))
+
     def on_announcement(active: bool) -> None:
         if popup_parts["presence"] is not None:
             popup_parts["presence"].set_active(active)
         if active:
-            history.begin(st.KIND_LIVE)
-            status.update(live_since=time.time())
+            text = pending_text["value"]
+            # Παλιό κείμενο (π.χ. ανακοίνωση που ακυρώθηκε) δεν μεταφέρεται σε επόμενη.
+            if text is not None and time.monotonic() - pending_text["at"] > 30:
+                text = None
+            pending_text["value"] = None
+            history.begin(st.KIND_LIVE, text=(text or {}).get("text", ""))
+            status.update(live_since=time.time(), live_text=text)
         else:
             history.end()
             status.update(live_since=None)
@@ -1195,7 +1222,8 @@ def main() -> None:
                         new_identity=lambda data: on_new_identity(data),
                         sounds=lambda manifest: sound_sync.trigger(manager_host, manifest),
                         sound_cache=sound_sync.cache,
-                        taps=popup_parts["taps"], presence=popup_parts["presence"])
+                        taps=popup_parts["taps"], presence=popup_parts["presence"],
+                        text=on_text)
         finally:
             changes.disconnected()
             current["connection"] = None

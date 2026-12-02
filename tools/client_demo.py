@@ -7,6 +7,9 @@
     python -m tools.client_demo --animation spectrum|simple|auto [--dialog animation]   (Α3)
     python -m tools.client_demo --popup [--popup-wav φωνή.wav] [--animation simple]
         (Α3: παράθυρο ανακοίνωσης· με --screenshot στιγμιότυπο του παραθύρου μετά από 2 s)
+    python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]
+        (Α4: παράθυρο με κείμενο· --popup-ended: στιγμιότυπο μετά το τέλος, με «Κλείσιμο»)
+    python -m tools.client_demo --state history-text   (Α4: Ιστορικό με κείμενα, 2 γραμμές)
 
 Χωρίς --screenshot ανοίγει το παράθυρο (και το εικονίδιο tray, αν υπάρχει)· τα δεδομένα
 είναι προσωρινά και σβήνονται στο κλείσιμο.
@@ -27,7 +30,8 @@ if __package__ in (None, ""):
 from client import status as st  # noqa: E402
 
 STATES = ("connected", "pending", "revoked", "full", "live", "update-failed",
-          "change-pending", "change-denied", "clone", "clone-naming", "new-identity")
+          "change-pending", "change-denied", "clone", "clone-naming", "new-identity",
+          "history-text")
 FINGERPRINT = "84285ca1" + "3f" * 24 + "7e419d33"
 
 
@@ -42,10 +46,16 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
         (today + 8 * 3600 + 5 * 60, 38),
         (today + 10 * 3600 + 42 * 60, 72),
     ]
+    texts = {}
+    if scenario == "history-text":    # Α4: κείμενο στη θέση του τίτλου, έως 2 γραμμές
+        texts = {4: DEMO_TEXT + LONG_TEXT,
+                 1: "Υπενθύμιση: αύριο η σχολική γιορτή ξεκινά στις 10:00."}
     if scenario not in ("pending", "clone", "clone-naming", "new-identity"):
         history_file.write_text("".join(
-            json.dumps({"v": 1, "kind": "live", "start": start, "end": start + length}) + "\n"
-            for start, length in events), encoding="utf-8")
+            json.dumps({"v": 1, "kind": "live", "start": start, "end": start + length,
+                        **({"text": texts[index]} if index in texts else {})},
+                       ensure_ascii=False) + "\n"
+            for index, (start, length) in enumerate(events)), encoding="utf-8")
     history = st.History(history_file).load()
     status = st.ClientStatus(room="C2627-Γ1", name="Board1", version="1.0.6", scale=90,
                              client_id="8c572527-3f1e-4b0a-9d21-6e0c41a0e2b7")
@@ -137,14 +147,28 @@ def read_wav(path: Path):
         return stream.readframes(stream.getnframes()), stream.getframerate()
 
 
+DEMO_TEXT = ("Λόγω της βροχής, το διάλειμμα των 11:00 θα γίνει μέσα στις αίθουσες.\n\n"
+             "Οι μαθητές παραμένουν στις τάξεις τους μέχρι νεωτέρας.")
+LONG_TEXT = ("\n\nΤο κυλικείο θα λειτουργήσει κανονικά. Οι εφημερεύοντες εκπαιδευτικοί "
+             "παρακαλούνται να περάσουν από όλους τους διαδρόμους του ισογείου και του πρώτου "
+             "ορόφου.\n\nΕυχαριστούμε για τη συνεργασία.")
+
+
 def run_popup(app, tray, parts, args) -> int:
     """Τροφοδοτεί το παράθυρο ανακοίνωσης ανά 20 ms σαν να έπαιζε ο ήχος."""
     from PySide6.QtCore import QTimer
     data, rate = read_wav(args.popup_wav) if args.popup_wav else demo_voice()
     block = rate // 50 * 2
     position = {"at": 0}
+    if args.popup_ended:
+        data = data[:rate * 2 * 2]              # 2 s ήχου, μετά το τέλος
     parts["presence"].set_active(True)
-    tray.status.update(live_since=time.time())
+    text = None
+    if args.popup_text:
+        body = DEMO_TEXT + (LONG_TEXT if args.popup_text == "long" else "")
+        text = {"id": "demo", "mode": "end" if args.popup_text == "end" else "with",
+                "text": body}
+    tray.status.update(live_since=time.time(), live_text=text)
     app.processEvents()
 
     def feed():
@@ -152,6 +176,7 @@ def run_popup(app, tray, parts, args) -> int:
         position["at"] += block
         if not chunk:
             parts["presence"].set_active(False)
+            timer.stop()
             return
         (parts["taps"].voice if rate == 16_000 else parts["taps"].chime).write(chunk, rate)
 
@@ -159,7 +184,7 @@ def run_popup(app, tray, parts, args) -> int:
     timer.timeout.connect(feed)
     timer.start(20)
     if args.screenshot:
-        until = time.monotonic() + 2.0
+        until = time.monotonic() + (5.0 if args.popup_ended else 2.0)
         while time.monotonic() < until:
             app.processEvents()
             time.sleep(.005)
@@ -188,6 +213,10 @@ def main() -> int:
                         help="Α3: παράθυρο ανακοίνωσης με ήχο δοκιμής (χωρίς ηχεία)")
     parser.add_argument("--popup-wav", type=Path, default=None,
                         help="WAV 16-bit mono 16/48 kHz για το --popup (αλλιώς συνθετική φωνή)")
+    parser.add_argument("--popup-text", choices=("with", "end", "long"), default=None,
+                        help="Α4: κείμενο ανακοίνωσης (Μαζί / Στο τέλος / μακρύ)")
+    parser.add_argument("--popup-ended", action="store_true",
+                        help="Α4: στιγμιότυπο μετά το τέλος (2 s ήχου)")
     parser.add_argument("--screenshot", type=Path, default=None,
                         help="μόνο στιγμιότυπο παραθύρου (offscreen) και έξοδος")
     parser.add_argument("--tray", type=Path, default=None,

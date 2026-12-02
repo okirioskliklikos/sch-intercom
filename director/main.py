@@ -116,6 +116,7 @@ def show_help() -> str:
   all           Μετάδοση σε όλους τους Clients
   none          Παύση ομιλίας προς όλους
   announce [αίθουσα ...]  Ανακοίνωση με ήχους: ήχος έναρξης, φωνή (σε όλους ή στις αίθουσες)
+  announce [αίθουσα ...] --with|--end <κείμενο>  Με κείμενο μαζί με την ανακοίνωση ή στο τέλος
   announce stop Λήξη ανακοίνωσης με ήχο λήξης (πριν από τη φωνή: ακύρωση χωρίς ήχο)
   room <όνομα>  Μετάδοση σε μία ή περισσότερες αίθουσες
   client <UUID> Μετάδοση σε έναν ή περισσότερους Clients
@@ -612,7 +613,11 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
         from director.chimes import AnnouncementChimes, AnnouncementSequence
         chimes = (AnnouncementChimes(sounds.store, broadcaster, None)
                   if sounds is not None else None)
-        sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes)
+        log = None
+        if registry_file is not None:
+            from director.announcement_log import AnnouncementLog, log_path
+            log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
+        sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes, log=log)
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
@@ -622,6 +627,15 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
         if not line:
             continue
         command, *values = line.split()
+        text = None
+        if command == "announce":
+            # Α4: «announce Α1 Β2 --with Το κείμενο…»· ό,τι ακολουθεί τη σημαία είναι κείμενο.
+            for flag, mode in (("--with", "with"), ("--end", "end")):
+                head, sep, tail = (" " + line + " ").partition(f" {flag} ")
+                if sep:
+                    values = head.split()[1:]
+                    text = {"text": tail.strip(), "mode": mode}
+                    break
         try:
             if command in ("help", "?") and not values:
                 print(show_help(), flush=True)
@@ -857,9 +871,11 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                     print("Υπάρχει ήδη ανακοίνωση ή παίζει ο ήχος λήξης.", flush=True)
                     continue
                 gate.close()            # η φωνή περνά μετά τον ήχο έναρξης
-                sequence.start(set(values) if values else None)
+                sequence.start(set(values) if values else None, text)
                 print("Ανακοίνωση σε " + (", ".join(values) if values else "όλους")
-                      + " · ήχος έναρξης, μετά φωνή", flush=True)
+                      + " · ήχος έναρξης, μετά φωνή"
+                      + (f" · κείμενο ({text['mode']}, {len(text['text'])} χαρακτήρες)"
+                         if text and text["text"] else ""), flush=True)
             elif command == "all" and not values:
                 if gate is not None:
                     gate.open()

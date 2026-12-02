@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from director.broadcast import AudioBroadcaster, MAX_CLIENTS
-from director.chimes import PHASE_END, PHASE_START
+from director.chimes import PHASE_END, PHASE_IDLE, PHASE_START
 from director.gui import (MODE_ALL, MODE_ROOMS, DirectorMicrophone, choose_targets,
                           meter_fraction, room_grid_shape,
                           room_states)
@@ -599,8 +599,13 @@ class DirectorWindow(QMainWindow):
                  maintenance=None, maintenance_options: dict | None = None,
                  role=None, role_options: dict | None = None,
                  updates=None, updates_options: dict | None = None,
-                 sounds=None, sounds_options: dict | None = None):
+                 sounds=None, sounds_options: dict | None = None,
+                 announcement_log=None):
         super().__init__()
+        # Α4: Καταγραφές (director.announcement_log.AnnouncementLog)· None = χωρίς σελίδα.
+        self.announcement_log = announcement_log
+        self.logs_page = None
+        self._text_phase = None
         # 5B3: Ρυθμίσεις → «Ενημερώσεις» (director.updates_view.UpdatesModel)· None = χωρίς tab.
         self.updates = updates
         # Α1: Ρυθμίσεις → «Ήχοι» (director.sounds_view.SoundsModel)· None = χωρίς tab.
@@ -706,6 +711,7 @@ class DirectorWindow(QMainWindow):
                                       disabled_color=theme.TEXT_MUTED, size=px(theme.ICON)))
             button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
             if (key == "home" or (key == "security" and self.security is not None)
+                    or (key == "logs" and self.announcement_log is not None)
                     or (key == "settings" and self.maintenance is not None)):
                 button.setChecked(key == "home")
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -747,6 +753,11 @@ class DirectorWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.page_keys = ["home"]
         self.pages.addWidget(self._build_page())
+        if self.announcement_log is not None:
+            from director.qt_logs import LogsPage
+            self.logs_page = LogsPage(self.announcement_log)
+            self.pages.addWidget(self.logs_page)
+            self.page_keys.append("logs")
         if self.security is not None:
             from director.qt_security import SecurityPage
             options = {"layout_settings": self._layout_settings, **self._security_options}
@@ -872,6 +883,10 @@ class DirectorWindow(QMainWindow):
             if self.security_page.certificates is not None and \
                     self.security_page.current_tab != "Υπολογιστές":
                 self.security_page.certificates.refresh()
+        elif key == "logs":
+            from director.qt_logs import PAGE_TITLE as LOGS_TITLE
+            self.page_title.setText(LOGS_TITLE)
+            self.logs_page.refresh(force=True)
         elif key == "settings":
             from director.qt_maintenance import SETTINGS_TITLE
             self.page_title.setText(SETTINGS_TITLE)
@@ -1076,6 +1091,13 @@ class DirectorWindow(QMainWindow):
         layout.addStretch(1)
         layout.addWidget(controls, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
+        # Α4: προαιρετικό κείμενο στο κάτω μέρος της κάρτας (mockup Α4 #m-with).
+        from director.qt_text import AnnouncementTextBox
+        path = self._layout_settings
+        self.text_box = AnnouncementTextBox(
+            expanded=bool(load_layout_settings(path).get("text_open", True)),
+            on_expanded=lambda value: save_layout_settings(path, {"text_open": value}))
+        layout.addWidget(self.text_box)
         return card
 
     def _build_selection_card(self) -> QWidget:
@@ -1151,7 +1173,7 @@ class DirectorWindow(QMainWindow):
             try:
                 rooms = choose_targets(self.mode, self.checked,
                                        self.broadcaster.status_snapshot())
-                self.mic.start_announcement(rooms)
+                self.mic.start_announcement(rooms, self.text_box.value())
             except ValueError as exc:
                 self.show_notice(str(exc))
             else:
@@ -1220,6 +1242,8 @@ class DirectorWindow(QMainWindow):
             self.settings_page.set_restart_allowed(not self.mic.live)
         if time.monotonic() - self._capacity_refreshed >= CAPACITY_REFRESH_SECONDS:
             self.refresh_capacity()
+        if self.logs_page is not None and self.current_page == "logs":
+            self.logs_page.refresh()
         if self.security_page is not None and self.current_page == "security":
             now = time.monotonic()
             if now - self._security_refreshed >= SECURITY_REFRESH_SECONDS:
@@ -1528,9 +1552,18 @@ class DirectorWindow(QMainWindow):
         if self.selection_card.width() != column_width:
             self.selection_card.setFixedWidth(column_width)
 
+    def _refresh_text(self, phase: str) -> None:
+        """Α4: κλειδωμένο όσο διαρκεί η ανακοίνωση· μετά «Χωρίς κείμενο» και κενό."""
+        busy = phase != PHASE_IDLE
+        if self._text_phase not in (None, PHASE_IDLE) and not busy:
+            self.text_box.reset()
+        self._text_phase = phase
+        self.text_box.set_locked(busy)
+
     def _refresh_announcement(self) -> None:
         mic = self.mic
         phase = mic.phase
+        self._refresh_text(phase)
         ending = phase == PHASE_END
         self.announce_button.set_live(mic.live or ending)
         self.announce_button.set_chime(phase in (PHASE_START, PHASE_END), ending)
@@ -1727,9 +1760,15 @@ class GuiRuntime:
             self.chimes = AnnouncementChimes(self.updates.sounds.store, self.broadcaster,
                                              ChimePlayer(),
                                              local=lambda: self.sounds_local.value)
+        # Α4: Καταγραφές ανακοινώσεων δίπλα στο μητρώο (logs/announcements.jsonl).
+        self.announcement_log = None
+        registry_file = getattr(args, "registry_file", None)
+        if registry_file is not None:
+            from director.announcement_log import AnnouncementLog, log_path
+            self.announcement_log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
                                              device=args.device, latency=args.latency,
-                                             chimes=self.chimes)
+                                             chimes=self.chimes, log=self.announcement_log)
         self.window: DirectorWindow | None = None
         self.controller = None
         self.watcher = None
@@ -1816,7 +1855,8 @@ class GuiRuntime:
             maintenance=maintenance, maintenance_options=options,
             role=role, role_options=self.role_options,
             updates=updates_model, updates_options=self.updates_options,
-            sounds=sounds_model, sounds_options=self.sounds_options)
+            sounds=sounds_model, sounds_options=self.sounds_options,
+            announcement_log=self.announcement_log)
         if self.controller is not None:
             # Μόνο μήνυμα στην κονσόλα· στο παράθυρο τη σύγκρουση τη δείχνει η κόκκινη
             # ειδοποίηση και η επάνω μπάρα (όχι αναδυόμενα παράθυρα).
