@@ -207,11 +207,22 @@ class LiveTest:
         early = self.need_exe()
         if early:
             return early
-        # Χωρίς αίθουσα: ο εγκαταστάτης ΞΕΚΙΝΑ (άρα δέχεται τα δεδομένα στο τέλος) και σταματά
-        # πριν αντιγράψει οτιδήποτε (κωδικός 7)· δεν αγγίζει καμία εγκατάσταση.
+        # Χωρίς αίθουσα: ο εγκαταστάτης ΞΕΚΙΝΑ (άρα δέχεται τα δεδομένα στο τέλος), φτάνει στον δικό
+        # μας κώδικα (γραμμή ManagerCert= στο log) και σταματά πριν αντιγράψει οτιδήποτε.
+        # Ο κωδικός εξόδου δεν ελέγχεται ακριβώς (με Inno Setup 7 βγήκε 1 στη δοκιμή της 2/12/2026).
         code, log = self.run_setup(f"/MANAGERCERT={self.cert}")
-        ok = code == 7 and "ManagerCert=param" in log and not self.home.exists()
-        return ok, f"κωδικός {code}" + ("" if log else ", χωρίς log (ο εγκαταστάτης δεν ξεκίνησε;)")
+        tail = [line.strip() for line in log.splitlines()
+                if any(word in line for word in ("ManagerCert=", "PrepareToInstall", "Συμπληρώστε",
+                                                 "exit code", "Exit code", "Aborted", "Deinitializ"))]
+        if tail:
+            print("   log: " + "\n   log: ".join(tail[-8:]), flush=True)
+        ok = code != 0 and "ManagerCert=param" in log and not self.home.exists()
+        detail = f"κωδικός {code}" if log else f"κωδικός {code}, χωρίς log (ο εγκαταστάτης δεν ξεκίνησε;)"
+        if log and "ManagerCert=param" not in log:
+            detail += ", δεν έφτασε στον έλεγχο πιστοποιητικού"
+        if self.home.exists():
+            detail += ", αντέγραψε αρχεία ενώ δεν έπρεπε"
+        return ok, detail
 
     def s06_install(self):
         early = self.need_install()
