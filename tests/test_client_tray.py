@@ -89,8 +89,8 @@ class StatusTests(TestCase):
         rows = {row["label"]: row for row in st.info_rows(status.snapshot(), now=NOW)}
         self.assertEqual(rows["Κατάσταση"]["value"], "Συνδεδεμένος")
         self.assertEqual(rows["Κατάσταση"]["note"], "από 12:00")
-        self.assertEqual(rows["Αποτύπωμα Director"]["value"], "84:28:5C:A1 … 7E:41:9D:33")
-        self.assertTrue(rows["Αποτύπωμα Director"]["mono"])
+        self.assertEqual(rows["Αποτύπωμα Manager"]["value"], "84:28:5C:A1 … 7E:41:9D:33")
+        self.assertTrue(rows["Αποτύπωμα Manager"]["mono"])
         self.assertEqual(rows["Ενημέρωση"]["value"], "Ενημερωμένη")
         self.assertEqual(rows["Ενημέρωση"]["tone"], "ok")
         self.assertEqual(rows["Ένταση ανακοίνωσης"]["value"], "60% · σίγαση άλλων ήχων")
@@ -433,7 +433,7 @@ class ChangeWindowTests(TestCase):
         rows = {row["label"]: row for row in tray.window.dump()["info_rows"]}
         labels = list(rows)
         self.assertEqual(labels[:5], ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα",
-                                      "Director"])
+                                      "Manager"])
         self.assertEqual(rows["Υπολογιστής"]["action"], st.ACTION_CHANGE)
         self.assertEqual(rows["Κλίμακα"]["action"], st.ACTION_SCALE)
         self.assertEqual(rows["Κλίμακα"]["value"], "90%")
@@ -441,7 +441,7 @@ class ChangeWindowTests(TestCase):
             button = tray.window.info.action_button(action)
             self.assertFalse(button.isHidden())
             self.assertEqual(button.text(), "Αλλαγή…")
-        self.assertFalse(any("Manager" in str(row) for row in tray.window.dump()["info_rows"]))
+        self.assertFalse(any("Director" in str(row) for row in tray.window.dump()["info_rows"]))
 
     def test_tray_menu_opens_tabs(self):
         status, _history, tray = self.make(room="C2627-Γ1", name="Board1")

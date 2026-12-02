@@ -104,7 +104,7 @@ class DiscoveryTests(unittest.TestCase):
             port = test.getsockname()[1]
         thread = FakeResponder(port, [encode_beacon(i, 50555) for i in identifiers])
         try:
-            with self.assertRaisesRegex(ValueError, "πολλοί Directors"):
+            with self.assertRaisesRegex(ValueError, "πολλοί Manager"):
                 discover(udp_port=port, timeout=0.3)
         finally:
             thread.join()
@@ -170,7 +170,7 @@ class DiscoveryTests(unittest.TestCase):
         calls = []
         def discovery(**kwargs):
             calls.append(kwargs)
-            raise ValueError("Το ID Director εμφανίστηκε από πολλές διευθύνσεις")
+            raise ValueError("Το ID Manager εμφανίστηκε από πολλές διευθύνσεις")
         lines = []
         with mock.patch("client.main.open_connection") as connect:
             run_with_reconnect(None, 50555, lambda _: None, max_sessions=2, tls_context=TLS,
@@ -227,7 +227,7 @@ class DiscoveryTests(unittest.TestCase):
             def __exit__(self, *args): return False
         def connect(host, *args, **kwargs):
             if host == "192.0.2.66":
-                raise ssl.SSLCertVerificationError("untrusted Director")
+                raise ssl.SSLCertVerificationError("untrusted Manager")
             return Connection()
         def session(connection):
             raise EOFError("test disconnect")

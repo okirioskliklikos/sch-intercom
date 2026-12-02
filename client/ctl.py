@@ -217,7 +217,7 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--enroll", action="store_true",
                          help="Νέα αίτηση εγγραφής (δείχνει τον κωδικό για τον Manager)")
     actions.add_argument("--request-change", action="store_true",
-                         help="Αίτημα αλλαγής αίθουσας/ονόματος στον Director (με --room και "
+                         help="Αίτημα αλλαγής αίθουσας/ονόματος στον Manager (με --room και "
                               "--computer-name)")
     actions.add_argument("--purge", action="store_true",
                          help="Πλήρης αφαίρεση ταυτότητας και ρυθμίσεων (με --yes)")

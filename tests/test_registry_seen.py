@@ -95,7 +95,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_v6_director_welcome_rejected_before_extra_bytes(self):
         self.left.sendall(WELCOME.pack(WELCOME_MAGIC, 6, WELCOME_OK))
-        with self.assertRaisesRegex(ProtocolMismatch, "Director v6"):
+        with self.assertRaisesRegex(ProtocolMismatch, "Manager v6"):
             receive_welcome(self.right)
 
     def test_invalid_registry_info_refused(self):

@@ -86,7 +86,7 @@ class WelcomeTests(unittest.TestCase):
 
     def test_other_director_version(self):
         self.left.sendall(WELCOME.pack(WELCOME_MAGIC, CONNECTION_PROTOCOL + 1, WELCOME_OK))
-        with self.assertRaisesRegex(ProtocolMismatch, f"Director v{CONNECTION_PROTOCOL + 1}"):
+        with self.assertRaisesRegex(ProtocolMismatch, f"Manager v{CONNECTION_PROTOCOL + 1}"):
             receive_welcome(self.right)
 
     def test_unknown_reply(self):
@@ -96,7 +96,7 @@ class WelcomeTests(unittest.TestCase):
 
     def test_old_director_closes_without_reply(self):
         self.left.close()
-        with self.assertRaisesRegex(EOFError, "παλαιότερη έκδοση Director"):
+        with self.assertRaisesRegex(EOFError, "παλαιότερη έκδοση Manager"):
             receive_welcome(self.right)
 
 

@@ -44,7 +44,7 @@ def director_id(path: Path) -> str:
     if path.exists():
         value = path.read_text(encoding="ascii").strip()
         if str(uuid.UUID(value)) != value:
-            raise ValueError("Μη έγκυρο αποθηκευμένο Director ID")
+            raise ValueError("Μη έγκυρο αποθηκευμένο Manager ID")
         return value
     value = str(uuid.uuid4())
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -528,13 +528,13 @@ def discover(*, udp_port: int = DISCOVERY_PORT, timeout: float = DISCOVERY_WINDO
     finally:
         asker.close()
     if len(candidates) > 1:
-        raise ValueError("Βρέθηκαν πολλοί Directors: ορίστε χειροκίνητα --host")
+        raise ValueError("Βρέθηκαν πολλοί Manager: ορίστε χειροκίνητα --host")
     if not candidates:
         return None
     identifier, addresses = next(iter(candidates.items()))
     if len(addresses) > 1:
         found = ", ".join(f"{host}:{port}" for host, port in sorted(addresses))
-        raise ValueError(f"Το ID Director εμφανίστηκε από πολλές διευθύνσεις ({found})· "
+        raise ValueError(f"Το ID Manager εμφανίστηκε από πολλές διευθύνσεις ({found})· "
                          "πιθανή πλαστοπροσωπία, δεν γίνεται σύνδεση")
     host, tcp_port = next(iter(addresses))
     return host, tcp_port, identifier

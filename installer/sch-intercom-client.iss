@@ -6,6 +6,8 @@
 ;   /DEFENDER (εξαίρεση Defender, ζητά διαχειριστή) /NOENROLL /NOSTART
 ;   /DIR=, /DATADIR=, /RUNNAME= μόνο για τις αυτόματες δοκιμές.
 ; Χωρίς /MANAGERCERT χρησιμοποιείται το manager-ca.pem δίπλα στο setup.exe.
+; Το build-release κολλά στο τέλος του setup.exe το υπογεγραμμένο πακέτο ενημέρωσης (.sicu)·
+; ο εγκαταστάτης το αγνοεί, ο Manager το διαβάζει στην «Εισαγωγή…».
 ; Απεγκατάσταση: ρωτά για «Πλήρη αφαίρεση» (προεπιλογή Όχι)· αθόρυβα μόνο με /PURGE.
 
 #ifndef AppVersion
@@ -95,6 +97,38 @@ begin
     Result := ExpandConstant('{src}\manager-ca.pem');
 end;
 
+function SendMessageText(Wnd: HWND; Msg: Cardinal; WParam: Longint; LParam: String): Longint;
+  external 'SendMessageW@user32.dll stdcall';
+
+const
+  EM_SETCUEBANNER = $1501;
+
+{ Γκρι ένδειξη μέσα στο κενό πεδίο (μένει και με τον κέρσορα μέσα, σβήνει όταν γράψετε). }
+procedure SetHint(Edit: TPasswordEdit; const Text: String);
+begin
+  SendMessageText(Edit.Handle, EM_SETCUEBANNER, 1, Text);
+end;
+
+{ Υποχρεωτικό πεδίο: bold ετικέτα και ένα κόκκινο * δίπλα της. }
+procedure MarkRequired(Index: Integer);
+var
+  Lbl: TNewStaticText;
+  Star: TNewStaticText;
+begin
+  Lbl := InfoPage.PromptLabels[Index];
+  Lbl.Font.Style := [fsBold];
+  { Οι ετικέτες της σελίδας έχουν όλο το πλάτος· στενεύει στο κείμενο για να μπει το * δίπλα. }
+  Lbl.WordWrap := False;
+  Lbl.AutoSize := True;
+  Star := TNewStaticText.Create(InfoPage);
+  Star.Parent := Lbl.Parent;
+  Star.Caption := '*';
+  Star.Font.Style := [fsBold];
+  Star.Font.Color := clRed;
+  Star.Top := Lbl.Top;
+  Star.Left := Lbl.Left + Lbl.Width + ScaleX(3);
+end;
+
 function Python(Windowed: Boolean): String;
 begin
   Result := ExpandConstant('{app}\versions\{#AppVersion}\python\');
@@ -129,10 +163,15 @@ begin
   NewIdentity := not FileExists(DataDir + '\client.json');
   InfoPage := CreateInputQueryPage(wpWelcome, 'Στοιχεία υπολογιστή',
     'Πού βρίσκεται αυτός ο υπολογιστής;',
-    'Ο Manager μπορεί να τα αλλάξει αργότερα. Αφήστε κενή τη διεύθυνση Manager για αυτόματο εντοπισμό στο δίκτυο.');
-  InfoPage.Add('Αίθουσα (π.χ. C2627-Γ1):', False);
-  InfoPage.Add('Όνομα υπολογιστή (π.χ. Board1):', False);
-  InfoPage.Add('Διεύθυνση Manager (προαιρετικά):', False);
+    'Ο Manager μπορεί να τα αλλάξει αργότερα.');
+  InfoPage.Add('Αίθουσα', False);
+  InfoPage.Add('Όνομα υπολογιστή', False);
+  InfoPage.Add('Διεύθυνση IP του Manager', False);
+  MarkRequired(0);
+  MarkRequired(1);
+  SetHint(InfoPage.Edits[0], 'π.χ. C2627-Γ1');
+  SetHint(InfoPage.Edits[1], 'π.χ. Board1');
+  SetHint(InfoPage.Edits[2], 'Προαιρετικό: κενό για αυτόματο εντοπισμό');
   InfoPage.Values[0] := ExpandConstant('{param:ROOM|}');
   InfoPage.Values[1] := ExpandConstant('{param:PC|}');
   InfoPage.Values[2] := ExpandConstant('{param:MANAGERHOST|}');
@@ -152,7 +191,10 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = InfoPage.ID) and NeedsDetails and ((Room = '') or (ComputerName = '')) then
+  { Στο αθόρυβο δεν ελέγχουμε εδώ: αλλιώς το Inno Setup ανοίγει τον οδηγό για να τα συμπληρώσει
+    ο χρήστης. Ο έλεγχος γίνεται στο PrepareToInstall, που σταματά με σφάλμα (κωδικός 7). }
+  if (CurPageID = InfoPage.ID) and not WizardSilent and NeedsDetails and
+     ((Room = '') or (ComputerName = '')) then
   begin
     MsgBox('Συμπληρώστε αίθουσα και όνομα υπολογιστή.', mbError, MB_OK);
     Result := False;
@@ -168,14 +210,24 @@ begin
     Exec(ExpandConstant('{cmd}'), '/C ""' + Cli + '" ' + Args + '"', '', Show, ewWaitUntilTerminated, Code);
 end;
 
+function CertSource: String;
+begin
+  if ExpandConstant('{param:MANAGERCERT|}') <> '' then
+    Result := 'param'
+  else
+    Result := 'src';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
+  { Για τις αυτόματες δοκιμές (tools/build_client_live_test.py): από πού ήρθε το πιστοποιητικό. }
+  Log('ManagerCert=' + CertSource + ' ' + ManagerCert);
   if not FileExists(ManagerCert) and not FileExists(DataDir + '\manager-ca.pem') then
   begin
-    Result := 'Λείπει το πιστοποιητικό του Manager. Βάλτε το manager-ca.pem δίπλα στο setup.exe ή δώστε /MANAGERCERT=<αρχείο>.';
+    Result := 'Λείπει το πιστοποιητικό του Manager. Βάλτε το manager-ca.pem δίπλα στο αρχείο εγκατάστασης ή δώστε /MANAGERCERT=<αρχείο>.';
     exit;
   end;
   if NeedsDetails and ((Room = '') or (ComputerName = '')) then

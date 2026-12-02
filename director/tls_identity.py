@@ -65,7 +65,7 @@ def create_director_identity(certfile: Path, keyfile: Path, *,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ταυτότητα TLS Director χωρίς λήξη")
+    parser = argparse.ArgumentParser(description="Ταυτότητα TLS Manager χωρίς λήξη")
     parser.add_argument("--cert", type=Path, required=True, help="Νέο πιστοποιητικό (PEM)")
     parser.add_argument("--key", type=Path, required=True,
                         help="Νέο ιδιωτικό κλειδί (PEM, εκτός repository)")

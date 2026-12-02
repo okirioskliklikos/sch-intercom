@@ -250,12 +250,12 @@ def discovery_hint(*, firewalld: bool | None = None) -> str:
     # Από 28/11/2026 ο Client ρωτά και ο Director απαντά: το εισερχόμενο UDP χρειάζεται
     # μόνο στον Director. Το firewalld ενός Client Linux αφήνει την απάντηση (conntrack).
     if firewalld:
-        return (f"Δεν βρέθηκε ακόμη. Αν ο Director είναι Linux με firewalld, ανοίξτε εκεί το "
+        return (f"Δεν βρέθηκε ακόμη. Αν ο Manager είναι Linux με firewalld, ανοίξτε εκεί το "
                 f"UDP {BEACON_PORT} (απαντά στην ερώτηση εντοπισμού).\n"
                 f"  Μέχρι την επανεκκίνηση: sudo firewall-cmd --add-port={BEACON_PORT}/udp\n"
-                "  ή ξανά με --director-host <IP του Director>")
-    return ("Δεν βρέθηκε ακόμη. Ελέγξτε ότι ο Director τρέχει στο ίδιο δίκτυο και ότι το "
-            f"firewall του Director επιτρέπει εισερχόμενο UDP {BEACON_PORT}, ή ξανά με "
+                "  ή ξανά με --director-host <IP του Manager>")
+    return ("Δεν βρέθηκε ακόμη. Ελέγξτε ότι ο Manager τρέχει στο ίδιο δίκτυο και ότι το "
+            f"firewall του Manager επιτρέπει εισερχόμενο UDP {BEACON_PORT}, ή ξανά με "
             "--director-host <IP>")
 
 
@@ -282,7 +282,7 @@ def ask_director_host(read=input, interactive=None) -> str | None:
     if not interactive:
         return None
     try:
-        answer = read("IP του Director (τη δείχνει ο Director στην αρχή· "
+        answer = read("IP του Manager (τη δείχνει ο Manager στην αρχή· "
                       "Enter = συνέχεια αναζήτησης): ").strip()
     except EOFError:
         return None
@@ -317,7 +317,7 @@ class Agent:
         attempts = 0
         while host is None:
             from shared.discovery import discover_candidates
-            print("Αναζήτηση του Director δοκιμής στο δίκτυο...", flush=True)
+            print("Αναζήτηση του Manager δοκιμής στο δίκτυο...", flush=True)
             # Ο Director με καλώδιο και Wi-Fi στέλνει από δύο IP· αρκεί η πρώτη.
             found = discover_candidates(udp_port=BEACON_PORT, timeout=3.0)
             if found:
@@ -327,7 +327,7 @@ class Agent:
             if attempts == 3:
                 print(discovery_hint(), flush=True)
                 host = ask_director_host()
-        print(f"Σύνδεση στον Director δοκιμής {host}:{CONTROL_PORT}", flush=True)
+        print(f"Σύνδεση στον Manager δοκιμής {host}:{CONTROL_PORT}", flush=True)
         sock = socket.create_connection((host, CONTROL_PORT), timeout=30)
         sock.settimeout(None)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -411,8 +411,8 @@ class Agent:
                 try:
                     message = inbox.get()
                 except OSError:      # ConnectionError/10053: ο Director σταμάτησε
-                    summary = ("Η σύνδεση με τον Director έκλεισε πριν από το τέλος "
-                               "(διακόπηκε η δοκιμή στον Director;)")
+                    summary = ("Η σύνδεση με τον Manager έκλεισε πριν από το τέλος "
+                               "(διακόπηκε η δοκιμή στον Manager;)")
                     break
                 cmd = message["cmd"]
                 try:
@@ -569,11 +569,11 @@ class NetworkTest:
              "--director-id-file", str(self.work / "director.id"),
              "--start-check-seconds", "2", "--test-tone", tone,
              "--test-report", str(self.report_file)],
-            label="Director", show=not self.quiet)
+            label="Manager", show=not self.quiet)
         if self.director.wait_for("[Manager] Εξυπηρέτηση: ενεργή", timeout=30) is None:
-            raise RuntimeError("Ο Director δεν ξεκίνησε: " + " | ".join(self.director.lines[-5:]))
+            raise RuntimeError("Ο Manager δεν ξεκίνησε: " + " | ".join(self.director.lines[-5:]))
         if self.director.wait_for("Πηγή δοκιμής ενεργή", timeout=10) is None:
-            raise RuntimeError("Ο Director δεν ξεκίνησε την πηγή δοκιμής")
+            raise RuntimeError("Ο Manager δεν ξεκίνησε την πηγή δοκιμής")
         self.command("none")
         return self.director
 
@@ -707,7 +707,7 @@ class NetworkTest:
                          f"ρολόι ±{peer.clock.error_ms:.1f} ms")
             if peer.clock.error_ms > 50:
                 bad.append(peer.name)
-        detail = (f"Director: {link_label(self.link)}"
+        detail = (f"Manager: {link_label(self.link)}"
                   + (f", ουρά Client {self.buffer_ms} ms" if self.buffer_ms else "") + " | " + " | ".join(lines)
                   + (f" | ασταθές ρολόι: {', '.join(bad)}" if bad else ""))
         return ("FAIL" if bad else "PASS"), detail
@@ -831,7 +831,7 @@ class NetworkTest:
                  "μόνο με τη δική τους ροή, όπως στην πράξη)")
         return ok and virtual_ok, (
             f"εικονικοί {joined}/{expected}{where} (συνδέθηκαν {connected}), ο χειρότερος έλαβε "
-            f"{worst * 100:.1f}% των blocks, ~{bitrate:.0f} Mbps από τον Director"
+            f"{worst * 100:.1f}% των blocks, ~{bitrate:.0f} Mbps από τον Manager"
             + (f", σφάλματα: {'; '.join(sorted(set(errors))[:3])}" if errors else "")
             + f"\n       {detail}")
 
@@ -850,7 +850,7 @@ class NetworkTest:
         ok = all(value is not None and value <= nm.RECONNECT_LIMIT_S for value in times.values())
         text = ", ".join(f"{name} {'—' if value is None else f'{value:.1f} s'}"
                          for name, value in times.items())
-        return ok and heard, (f"Director ξανά έτοιμος σε {(ready - killed) / 1e6:.1f} s· "
+        return ok and heard, (f"Manager ξανά έτοιμος σε {(ready - killed) / 1e6:.1f} s· "
                               f"επανασύνδεση μετά από αυτό: {text} (όριο "
                               f"{nm.RECONNECT_LIMIT_S:.0f} s), ήχος μετά: "
                               f"{'ναι' if heard else 'όχι'}")
@@ -893,9 +893,9 @@ class NetworkTest:
                        and client_s is not None and client_s <= nm.LOSS_DETECT_CLIENT_S
                        and back_s is not None and back_s <= nm.RECONNECT_LIMIT_S)
             fmt = lambda value: "—" if value is None else f"{value:.1f} s"  # noqa: E731
-            details.append(f"{peer.name}: Client κατάλαβε σε {fmt(client_s)}, Director σε "
+            details.append(f"{peer.name}: Client κατάλαβε σε {fmt(client_s)}, Manager σε "
                            f"{fmt(director_s)}, επανασύνδεση {fmt(back_s)} μετά")
-        return all(oks), ("όρια: Client ≤ 4,5 s, Director ≤ 7,5 s, επανασύνδεση ≤ 15 s"
+        return all(oks), ("όρια: Client ≤ 4,5 s, Manager ≤ 7,5 s, επανασύνδεση ≤ 15 s"
                           "\n       " + "\n       ".join(details))
 
     def s10_short_freeze(self):
@@ -969,7 +969,7 @@ class NetworkTest:
                      "καθυστέρησης", self.s06_long, round(self.long_seconds / 60)),
                     ("Φόρτος: εικονικοί Clients μέσα από το πραγματικό δίκτυο",
                      self.s07_load, 1),
-                    ("Επανεκκίνηση Director (τερματισμός διεργασίας)", self.s08_restart, 0),
+                    ("Επανεκκίνηση Manager (τερματισμός διεργασίας)", self.s08_restart, 0),
                     ("Πάγωμα δικτύου 10 s: εντοπισμός και επανασύνδεση", self.s09_freeze, 0),
                     ("Σύντομο κόλλημα 0,5 s: χωρίς αποσύνδεση", self.s10_short_freeze, 0),
                     ("Ακρόαση: καθαρός ήχος (ερώτηση)", self.s11_listen, 0)):
@@ -987,7 +987,7 @@ class NetworkTest:
         failed = sum(state == "FAIL" for _, state, _ in self.results)
         total = (f"ΣΥΝΟΛΟ: {passed}/{TOTAL} PASS" + (f", {skipped} SKIP" if skipped else "")
                  + (f", {failed} FAIL" if failed else "") + f" ({seconds / 60:.1f} λεπτά)")
-        lines = [f"Δοκιμή 4.4 σε πραγματικό δίκτυο — {self.stamp} — Director "
+        lines = [f"Δοκιμή 4.4 σε πραγματικό δίκτυο — {self.stamp} — Manager "
                  f"{platform.system()} {platform.release()}, Python {platform.python_version()}",
                  ""]
         for number, (title, state, detail) in enumerate(self.results, 1):
@@ -1039,12 +1039,12 @@ def main() -> int:
     parser.add_argument("--loopback", action="store_true",
                         help="director: βοηθοί Client στον ίδιο υπολογιστή (έλεγχος script)")
     parser.add_argument("--director-host", default=None,
-                        help="client: IP του Director, αν δεν βρεθεί αυτόματα")
+                        help="client: IP του Manager, αν δεν βρεθεί αυτόματα")
     parser.add_argument("--name", default=None, help="client: όνομα στα αποτελέσματα")
     parser.add_argument("--link", choices=("lan", "wifi"), default=None,
                         help="είδος σύνδεσης, αν δεν αναγνωρίζεται σωστά αυτόματα")
     parser.add_argument("--verbose", action="store_true",
-                        help="εμφάνιση και των γραμμών των διεργασιών Director/Client")
+                        help="εμφάνιση και των γραμμών των διεργασιών Manager/Client")
     args = parser.parse_args()
     if args.role == "director" and not 1 <= args.clients <= 8:
         parser.error("--clients: 1–8")

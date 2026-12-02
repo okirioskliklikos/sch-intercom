@@ -434,7 +434,7 @@ def _retry_delay(base: float, jitter: float) -> float:
 def _require_tls(tls_context: ssl.SSLContext | None) -> None:
     """Χωρίς πιστοποιητικό Director δεν γίνεται σύνδεση (όχι σιωπηλό plaintext)."""
     if not isinstance(tls_context, ssl.SSLContext):
-        raise ValueError("Απαιτείται TLS: ορίστε το πιστοποιητικό του Director (--tls-ca)")
+        raise ValueError("Απαιτείται TLS: ορίστε το πιστοποιητικό του Manager (--tls-ca)")
 
 
 def open_connection(host: str, port: int, *,
@@ -475,7 +475,7 @@ def _verified_connection(candidates, *, port, pin, log, **connect):
     """
     verified: list[tuple[socket.socket, str | None, str]] = []
     for host, target_port, identifier in candidates:
-        log(f"Σύνδεση στον Director {host}:{target_port}...")
+        log(f"Σύνδεση στον Manager {host}:{target_port}...")
         try:
             connection = open_connection(host, target_port, **connect)
         except OSError as exc:   # περιλαμβάνει ssl.SSLError (λάθος πιστοποιητικό)
@@ -598,10 +598,10 @@ def run_with_reconnect(
                 result = discovery(udp_port=discovery_port, preferred_id=preferred_id)
                 candidates = [result] if isinstance(result, tuple) else list(result or [])
                 if not candidates:
-                    log("Δεν εντοπίστηκε Director στο LAN· επανάληψη ανακάλυψης.")
-                    raise ConnectionError("Ο Director δεν είναι διαθέσιμος")
+                    log("Δεν εντοπίστηκε Manager στο LAN· επανάληψη ανακάλυψης.")
+                    raise ConnectionError("Ο Manager δεν είναι διαθέσιμος")
                 for item in candidates:
-                    log(f"Discovery: Director {item[0]}:{item[1]} ({item[2]})")
+                    log(f"Discovery: Manager {item[0]}:{item[1]} ({item[2]})")
             else:
                 candidates = [(host, port, None)]
             if host is None and not sticky:
@@ -631,7 +631,7 @@ def run_with_reconnect(
             kind, detail = classify_failure(exc)
         except socket.timeout as exc:
             delay = _retry_delay(reconnect_delay, reconnect_jitter)
-            log(f"Δεν ήρθε έγκυρο μήνυμα από τον Director για {receive_timeout:g}s· "
+            log(f"Δεν ήρθε έγκυρο μήνυμα από τον Manager για {receive_timeout:g}s· "
                 f"η σύνδεση θεωρείται χαμένη. Νέα προσπάθεια σε {delay:.1f}s.")
             kind, detail = st.CONNECTING, str(exc)
         except (OSError, EOFError, ValueError) as exc:
@@ -657,7 +657,7 @@ def build_parser() -> argparse.ArgumentParser:
     data = data_dir()
     parser = argparse.ArgumentParser(description="School Intercom — Classroom Client (πρωτότυπο)")
     parser.add_argument("--host", default=None,
-                        help="Προαιρετική IP Director (παρακάμπτει το UDP discovery)")
+                        help="Προαιρετική IP Manager (παρακάμπτει το UDP discovery)")
     parser.add_argument("--discovery-port", type=int, default=DISCOVERY_PORT,
                         help="UDP θύρα Discovery (default 50556)")
     parser.add_argument("--room", default=None, help="Αίθουσα, π.χ. C2627-Γ1 (αποθηκεύεται)")
@@ -666,14 +666,14 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Τοπικό αρχείο σταθερής ταυτότητας")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--tls-ca", type=Path, default=data / MANAGER_CERT,
-                        help="Έμπιστο πιστοποιητικό/CA Director (PEM)· προεπιλογή "
+                        help="Έμπιστο πιστοποιητικό/CA Manager (PEM)· προεπιλογή "
                              "manager-ca.pem στον φάκελο δεδομένων")
     parser.add_argument("--client-credentials-dir", type=Path,
                         default=data / "credentials",
                         help="Φάκελος κρυπτογραφημένου κλειδιού Client")
     parser.add_argument("--new-client-key", action="store_true",
                         help="Δημιουργία νέου κλειδιού για τον ίδιο UUID (μετά από ανάκληση)· "
-                             "απαιτεί νέα έγκριση από τον Director")
+                             "απαιτεί νέα έγκριση από τον Manager")
     parser.add_argument("--new-identity", action="store_true",
                         help="Νέα ταυτότητα (νέο UUID και κλειδί) και νέα αίτηση εγγραφής, "
                              "π.χ. μετά από αντιγραφή δίσκου· τα παλιά αρχεία μετακινούνται "
@@ -681,7 +681,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--enroll", action="store_true",
                         help="Μία αρχική εγγραφή μέσω TLS/SAS, χωρίς εκκίνηση ήχου")
     parser.add_argument("--enrollment-port", type=int, default=ENROLL_PORT,
-                        help="Ξεχωριστή θύρα εγγραφής Director")
+                        help="Ξεχωριστή θύρα εγγραφής Manager")
     parser.add_argument("--computer-name", default=None,
                         help="Προτεινόμενο όνομα υπολογιστή στην εγγραφή")
     parser.add_argument("--request-change", action="store_true",
@@ -695,7 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
                         default=data / "registry-seen.json",
                         help="Μεγαλύτερη έκδοση μητρώου που έχει δει ο Client ανά Manager")
     parser.add_argument("--tls-server-name", default=DEFAULT_SERVER_NAME,
-                        help="DNS όνομα στο SAN του πιστοποιητικού Director")
+                        help="DNS όνομα στο SAN του πιστοποιητικού Manager")
     parser.add_argument("--device", type=int, default=None, help="Αριθμός συσκευής εξόδου PortAudio")
     parser.add_argument(
         "--buffer-ms", type=int, default=DEFAULT_BUFFER_MS,
@@ -876,7 +876,7 @@ def main() -> None:
         except (OSError, ValueError) as exc:
             parser.exit(2, f"Το αίτημα αλλαγής δεν καταχωρήθηκε: {exc}\n")
         print(f"Αίτημα αλλαγής σε {args.room} · {args.computer_name}: το στέλνει ο Client "
-              "στον Director (αν δεν τρέχει, στην επόμενη εκκίνηση).", flush=True)
+              "στον Manager (αν δεν τρέχει, στην επόμενη εκκίνηση).", flush=True)
         return
 
     # 5C1: κατάσταση για tray/παράθυρο (υπάρχει και χωρίς GUI· κοστίζει ελάχιστα).
@@ -961,7 +961,7 @@ def main() -> None:
             source = room_title(sponsored["room"], sponsored["name"]) or sponsor["origin"][:8]
             what = "Κλώνος του" if sponsored["kind"] == SPONSOR_CLONE else "Νέα ταυτότητα του"
             print(f"Αίθουσα: {proposed_room} | Υπολογιστής: {computer_name} | {what} "
-                  f"{source}: έγκριση στον Director χωρίς κωδικό | Λήξη: {until}", flush=True)
+                  f"{source}: έγκριση στον Manager χωρίς κωδικό | Λήξη: {until}", flush=True)
         else:
             print(f"Αίθουσα: {proposed_room} | Υπολογιστής: {computer_name} | "
                   f"Κωδικός: {queued['code']} | Λήξη: {until}", flush=True)
@@ -1033,7 +1033,7 @@ def main() -> None:
             print(f"[Client] Η νέα αίτηση εγγραφής δεν καταχωρήθηκε: {exc}. "
                   "Δοκιμάστε αργότερα με --enroll.", flush=True)
     print(f"Πιστοποιητικό Client: {ident['certfile']}", flush=True)
-    print("Απαιτείται μία αρχική έγκριση του PEM από τον Director.", flush=True)
+    print("Απαιτείται μία αρχική έγκριση του PEM από τον Manager.", flush=True)
     print(f"Client ID: {client_id} | Αίθουσα: {ident['room']}", flush=True)
 
     # 5B2: ενημερώσεις μόνο σε εγκατεστημένο Client (current.json του εγκαταστάτη).
@@ -1321,7 +1321,7 @@ def main() -> None:
 
     def on_new_identity(data: dict) -> None:
         """5C3: ο Director ζήτησε νέα ταυτότητα σε αυτόν τον υπολογιστή (από το νήμα λήψης)."""
-        print(f"[Client] Ο Director ζήτησε νέα ταυτότητα: {data['room']} · {data['name']}",
+        print(f"[Client] Ο Manager ζήτησε νέα ταυτότητα: {data['room']} · {data['name']}",
               flush=True)
         reenroll["target"] = (data["room"], data["name"], data["token"])
         epoch.set()

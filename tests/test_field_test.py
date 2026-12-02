@@ -127,7 +127,7 @@ class DirectorOpsTests(unittest.TestCase):
 
     def test_joined_can_require_room(self):
         with tempfile.TemporaryDirectory() as temp:
-            service = self.service(Path(temp), [f"[Director] uuid-1 ({ft.ROOM1}) συνδέθηκε — σύνολο 1"])
+            service = self.service(Path(temp), [f"[Manager] uuid-1 ({ft.ROOM1}) συνδέθηκε — σύνολο 1"])
             self.assertTrue(service.op_joined({"client_id": "uuid-1", "timeout": 0})["ok"])
             self.assertTrue(service.op_joined({"client_id": "uuid-1", "room": ft.ROOM1,
                                                "timeout": 0})["ok"])

@@ -40,7 +40,7 @@ TEXT_AUTO_ON_NOTE = ("Οι αυτόματες ενημερώσεις είναι 
                      "ανακοίνωση.")
 TEXT_AUTO_OFF_NOTE = ("Οι αυτόματες ενημερώσεις είναι ανενεργές: η ενημέρωση ξεκινά μόνο με "
                       "«Έναρξη τώρα». Η εναλλαγή γίνεται μόνο όταν δεν παίζει ανακοίνωση.")
-PACKAGE_FILTER = "Πακέτο Client School Intercom (*.sicu)"
+PACKAGE_FILTER = "Πακέτο Client School Intercom (*.exe *.sicu)"
 
 # Τόνοι κατάστασης: ok (πράσινο), run (μπλε), wait/off (γκρι), fail (κόκκινο με ⚠).
 COUNTER_LABELS = (("ok", "ενημερωμένοι"), ("available", "διαθέσιμη"),

@@ -157,7 +157,7 @@ class ControlProtocolTests(unittest.TestCase):
                 try:
                     send_hello(sender, str(uuid.uuid4()), "C2627-Γ1", protocol=old)
                     with self.assertRaisesRegex(ProtocolMismatch,
-                                                f"Client v{old}, Director v9"):
+                                                f"Client v{old}, Manager v9"):
                         receive_hello(receiver)
                 finally:
                     sender.close()
@@ -167,7 +167,7 @@ class ControlProtocolTests(unittest.TestCase):
                 try:
                     sender.sendall(WELCOME.pack(WELCOME_MAGIC, old, WELCOME_OK))
                     with self.assertRaisesRegex(ProtocolMismatch,
-                                                f"Client v9, Director v{old}"):
+                                                f"Client v9, Manager v{old}"):
                         receive_welcome(receiver)
                 finally:
                     sender.close()

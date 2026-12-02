@@ -36,9 +36,9 @@ import uuid
 from shared.ui import icons, theme
 from shared.ui.style import app_style
 
-WINDOW_TITLE = "School Intercom — Director"   # 5C2 (Client: «— αίθουσα · PC»)
+WINDOW_TITLE = "School Intercom — Manager"   # 5C2 (Client: «— αίθουσα · PC»)
 #: Υπότιτλος κάτω από το «School Intercom» στην αριστερή μπάρα (ο Client: «Client»).
-BRAND_SUB = "Director"
+BRAND_SUB = "Manager"
 PAGE_TITLE = "Κεντρική λειτουργία"
 REFRESH_MS = 100
 NOTICE_SECONDS = 4.0

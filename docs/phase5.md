@@ -68,6 +68,26 @@
   Χωρίς PyInstaller (ενιαία EXE πιάνονται συχνά από το Defender· `architecture.md` §9 προτιμά χωριστά αρχεία).
 - Από το ίδιο δέντρο βγαίνουν `dist\sch-intercom-client-<έκδοση>-setup.exe` (ISCC του Inno Setup, εγκαθίσταται
   μία φορά στο PC του συντηρητή) και, από το 5B1, το υπογεγραμμένο `dist\sch-intercom-client-<έκδοση>.sicu`.
+- `tools\client_build_check.ps1` (2/12/2026): το ίδιο build, αλλά πριν από το `setup.exe` ελέγχει με την **Python
+  του πακέτου** ότι φορτώνουν όλες οι εξαρτήσεις (miniaudio, numpy, sounddevice/PortAudio, PySide6 με OpenGL,
+  pycaw, winrt) και όλα τα modules `client/`/`shared/`, και ότι ξεκινά το `client.main --help`· 9 βήματα PASS/FAIL
+  (το πρώτο: πιστοποιητικό Manager, SKIP χωρίς `--manager-cert`).
+  Αν αποτύχει έλεγχος, δεν βγαίνει `setup.exe`. Τυπώνει και τον οδηγό OpenGL του υπολογιστή (πληροφορία).
+- **`build-release <κλειδί.pem> [έκδοση]`** (2/12/2026, αρχείο `build-release.cmd` στη ρίζα του repo· στο PowerShell
+  `.\build-release`): ο συνήθης τρόπος, μία εντολή για όλες τις εκδόσεις (απόφαση χρήστη: όταν γίνει εγκαταστάτης
+  Manager, η ίδια εκτέλεση βγάζει και τον Manager με τον ίδιο αριθμό· αν αποτύχει ένα, δεν βγαίνει κανένα). Βγάζει **ένα** αρχείο `dist\sch-intercom-client-<έκδοση>.exe` για πρώτη
+  εγκατάσταση ΚΑΙ ενημέρωση (απόφαση χρήστη): το `setup.exe` του Inno Setup με κολλημένο στο τέλος το υπογεγραμμένο
+  `.sicu` και τελικό `SICUBNDL` + μήκος (8 bytes, `shared/package.py` `write_bundle`). Ο εγκαταστάτης αγνοεί τα
+  δεδομένα στο τέλος· ο Manager στην «Εισαγωγή…» δέχεται και `.exe` και κρατά **μόνο** το `.sicu`, οπότε ο μηχανισμός
+  ενημερώσεων (5B) δεν αλλάζει. Τα δύο μέρη μένουν στο `dist\parts\`. Τρέχει πρώτα το `client_build_check` (με
+  `--sign`). Χωρίς έκδοση: η επόμενη (+1) από την τελευταία επιτυχημένη· την πρώτη φορά από το μεγαλύτερο αρχείο
+  Client στο `dist`, αλλιώς από την `APP_VERSION`. Πρώτη παράμετρος το ιδιωτικό κλειδί
+  υπογραφής εκδόσεων (απόφαση χρήστη 2/12/2026· πιστοποιητικό αντί για κλειδί απορρίπτεται). Η τελευταία έκδοση
+  κρατιέται στο `.build-release.json` (εκτός git)· ο κωδικός του κλειδιού ζητείται κάθε φορά και ελέγχεται πριν από το build.
+  Ρητή έκδοση ίση/μικρότερη: προειδοποίηση, η μέτρηση δεν γυρίζει πίσω. Το build γράφει την έκδοση και στο αντίγραφο
+  του `shared/version.py` μέσα στο πακέτο. Το πιστοποιητικό Manager ΔΕΝ μπαίνει στο αρχείο (απόφαση χρήστη: γενικό
+  αρχείο για κάθε σχολείο)· μέχρι τον «κωδικό εγκατάστασης» δίνεται όπως πριν (δίπλα ή `/MANAGERCERT=`).
+  Δοκιμή: `tools\build_client_live_test.ps1` (9 βήματα).
 - Μία έκδοση εφαρμογής για όλο το repo: `shared/version.py` (`APP_VERSION = "1.0.0"`, μορφή X.Y.Z).
 - Το `setup.exe` δεν έχει Authenticode (κοστίζει)· το SmartScreen θα ρωτήσει στη χειροκίνητη εγκατάσταση.
   Οι αυτόματες ενημερώσεις ελέγχονται με τη δική μας υπογραφή (§5).
@@ -76,7 +96,10 @@
 - `PrivilegesRequired=lowest`, φάκελος `%LOCALAPPDATA%\sch-intercom`. Ελληνικά μηνύματα.
 - Σελίδες: Αίθουσα, Όνομα υπολογιστή (προτείνονται από `client-hints.json` αν υπάρχουν), προαιρετική
   διεύθυνση Manager (κενό = discovery). Το πιστοποιητικό Manager λαμβάνεται από αρχείο `manager-ca.pem`
-  δίπλα στο `setup.exe` ή από `/MANAGERCERT=<αρχείο>`.
+  δίπλα στο `setup.exe` ή από `/MANAGERCERT=<αρχείο>` (επόμενο βήμα: «κωδικός εγκατάστασης»).
+- Σελίδα «Στοιχεία υπολογιστή» (Michail 2/12/2026): «Αίθουσα» και «Όνομα υπολογιστή» bold με κόκκινο `*`
+  (υποχρεωτικά)· τα παραδείγματα (π.χ. C2627-Γ1 / Board1) και «Προαιρετικό: κενό για αυτόματο εντοπισμό» στη
+  «Διεύθυνση IP του Manager» είναι γκρι ένδειξη μέσα στο κενό πεδίο (EM_SETCUEBANNER).
 - Μαζική/αθόρυβη εγκατάσταση: `/VERYSILENT /ROOM=… /PC=… [/MANAGERHOST=…] [/DEFENDER]`.
 - **Εξαίρεση Defender** (επιλογή, μία φορά): ξεχωριστό βήμα που ζητά ανύψωση (`runas`) μόνο για
   `Add-MpPreference -ExclusionPath %LOCALAPPDATA%\sch-intercom`. Αν δεν δοθεί admin, η εγκατάσταση
@@ -108,6 +131,10 @@
 | `client/ctl.py` | γραμμή εντολών (§5.5) και τελικό βήμα εγκατάστασης (`--install-finish`) |
 | `installer/sch-intercom-client.iss` | Inno Setup (UTF-8 με BOM) |
 | `tools/build_release.{py,ps1}` | δέντρο έκδοσης + `setup.exe` |
+| `tools/client_build_check.{py,ps1}` | build + έλεγχος πακέτου (PASS/FAIL) + `setup.exe` |
+| `build-release.cmd`, `tools/build_client.{py,ps1}` | `build-release <κλειδί.pem> [έκδοση]`: ένα .exe για εγκατάσταση και ενημέρωση |
+| `tools/build_client_live_test.{py,ps1}` | δοκιμή build-release στα Windows, 9 βήματα |
+| `run-manager.{cmd,sh}`, `tools/run_manager.py` | Manager με GUI από τη ρίζα, TLS από `~/.school-intercom/tls/` |
 | `tools/install_live_test.{py,ps1}` | πραγματική δοκιμή στα Windows, 15 βήματα |
 
 **Πραγματική δοκιμή Windows 27/11/2026 (χρήστης): `tools\install_live_test.ps1` 15/15 PASS** με Inno Setup 7
@@ -643,3 +670,6 @@ antivirus (όπως οι περισσότεροι σχολικοί υπολογ�
   χωρίς επανεγκατάσταση.
 - Εγκαταστάτης και ενημερώσεις του Director/Manager (ο Manager θα τρέχει πάντα σε Windows· ξεχωριστή εργασία).
 - Popup ανακοίνωσης με animation, αμφίδρομα μηνύματα, απουσίες.
+
+**Όροι (απόφαση χρήστη 2/12/2026):** σε ό,τι βλέπει ο χρήστης (οθόνες, εγκαταστάτης, μηνύματα, εντολές, οδηγίες)
+λέμε **Manager**· το «director» μένει μόνο στα ονόματα του κώδικα (`director/`, `director.main`).

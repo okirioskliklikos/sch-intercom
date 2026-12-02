@@ -338,3 +338,62 @@ def extract_package(path: Path, destination: Path, *, trusted_keys=None,
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return manifest
+
+
+# -- ένα αρχείο για εγκατάσταση και ενημέρωση (build-release, 2/12/2026) -----------
+#: <setup.exe><πακέτο .sicu><BUNDLE_MAGIC><μήκος .sicu, 8 bytes little-endian>.
+#: Ο εγκαταστάτης (Inno Setup) αγνοεί τα δεδομένα στο τέλος· ο Manager κρατά μόνο το .sicu.
+BUNDLE_MAGIC = b"SICUBNDL"
+_TRAILER = len(BUNDLE_MAGIC) + 8
+
+
+def write_bundle(setup: Path, package: Path, out: Path) -> Path:
+    """setup.exe + υπογεγραμμένο .sicu σε ένα αρχείο ``out``."""
+    out = Path(out)
+    partial = out.with_name(out.name + ".part")
+    size = Path(package).stat().st_size
+    with open(partial, "wb") as target:
+        for source in (setup, package):
+            with open(source, "rb") as handle:
+                shutil.copyfileobj(handle, target, _CHUNK)
+        target.write(BUNDLE_MAGIC + size.to_bytes(8, "little"))
+    os.replace(partial, out)
+    return out
+
+
+def bundled_package_span(path: Path) -> tuple[int, int] | None:
+    """(αρχή, μήκος) του .sicu μέσα σε αρχείο από το :func:`write_bundle`, αλλιώς None."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            total = handle.tell()
+            if total < _TRAILER:
+                return None
+            handle.seek(total - _TRAILER)
+            trailer = handle.read(_TRAILER)
+    except OSError:
+        return None
+    if trailer[:len(BUNDLE_MAGIC)] != BUNDLE_MAGIC:
+        return None
+    size = int.from_bytes(trailer[len(BUNDLE_MAGIC):], "little")
+    if size <= 0 or size > MAX_PACKAGE_BYTES or size > total - _TRAILER:
+        raise PackageError("Χαλασμένο αρχείο: λάθος μέγεθος πακέτου ενημέρωσης στο τέλος")
+    return total - _TRAILER - size, size
+
+
+def extract_bundled_package(path: Path, out: Path) -> Path:
+    """Βγάζει το .sicu από ένα αρχείο εγκατάστασης+ενημέρωσης· PackageError αν δεν έχει."""
+    span = bundled_package_span(path)
+    if span is None:
+        raise PackageError("Το αρχείο δεν περιέχει πακέτο ενημέρωσης (φτιάξτε το με build-release)")
+    start, size = span
+    with open(path, "rb") as source, open(out, "wb") as target:
+        source.seek(start)
+        remaining = size
+        while remaining:
+            chunk = source.read(min(_CHUNK, remaining))
+            if not chunk:
+                raise PackageError("Χαλασμένο αρχείο: κομμένο πακέτο ενημέρωσης")
+            target.write(chunk)
+            remaining -= len(chunk)
+    return Path(out)

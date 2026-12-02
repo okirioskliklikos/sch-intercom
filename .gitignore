@@ -8,3 +8,4 @@ build/
 *.egg-info/
 *.log
 test-results/
+.build-release.json

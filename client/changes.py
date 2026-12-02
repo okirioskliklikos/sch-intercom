@@ -139,10 +139,10 @@ class ChangeController:
             elif state == cr.DENIED and same:
                 if local["state"] != cr.DENIED:
                     self._store(room, name, cr.DENIED)
-                    self.log(f"[Client] Ο Director απέρριψε την αλλαγή σε {room} · {name}")
+                    self.log(f"[Client] Ο Manager απέρριψε την αλλαγή σε {room} · {name}")
             elif state == cr.APPROVED and same:
                 self._clear()
-                self.log(f"[Client] Ο Director ενέκρινε την αλλαγή σε {room} · {name}")
+                self.log(f"[Client] Ο Manager ενέκρινε την αλλαγή σε {room} · {name}")
             elif local is None:
                 pass
             elif local["state"] == cr.DENIED:
