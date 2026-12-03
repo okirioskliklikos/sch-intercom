@@ -107,7 +107,7 @@ FONT_NAV = 1.08          # αριστερό μενού
 FONT_ROOM = 1.1          # ονόματα αιθουσών
 FONT_CARD_TITLE = 1.15   # τίτλος κάρτας
 FONT_PAGE_TITLE = 1.4    # τίτλος σελίδας
-FONT_INSTALL_CODE = 2.4  # μεγάλος κωδικός εγκατάστασης (mockup v3)
+FONT_INSTALL_CODE = 2.0  # μεγάλος κωδικός εγκατάστασης (mockup v3)
 
 
 @dataclass(frozen=True)

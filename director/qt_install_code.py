@@ -58,15 +58,15 @@ class CodeDisplay(QFrame):
         super().__init__(parent)
         self.setObjectName("installCodeBox")
         row = QHBoxLayout(self)
-        row.setContentsMargins(px(34), px(14), px(34), px(14))
-        row.setSpacing(px(14))
+        row.setContentsMargins(px(20), px(6), px(20), px(6))
+        row.setSpacing(px(10))
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self.groups: list[QLabel] = []
         for index in range(3):
             if index:
                 sep = QFrame()
                 sep.setObjectName("installCodeSep")
-                sep.setFixedSize(px(18), px(3))
+                sep.setFixedSize(px(14), px(3))
                 row.addWidget(sep, 0, Qt.AlignmentFlag.AlignVCenter)
             group = _label("", "installCodeGroup")
             group.setFont(mono)
