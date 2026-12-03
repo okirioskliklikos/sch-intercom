@@ -38,7 +38,8 @@ from shared.install_code import InstallCodeStore, store_path as install_code_pat
 from director.auto_approvals import AutoApprovals, path_for as auto_approvals_path
 from director.computer_events import ComputerEvents, approved_hook
 from shared.discovery import announce, director_id, DISCOVERY_PORT
-from shared.identity import ProtocolMismatch, receive_hello_details, send_welcome
+from shared.identity import ProtocolMismatch, receive_hello_full, send_welcome
+from director.notices import address_label
 from shared.change_request import DIRECTOR_FILE as CHANGES_FILE, ChangeRequests
 from shared.transport_security import accept_tls, server_context
 from shared.audio import BLOCK_BYTES, BLOCK_SAMPLES, CHANNELS, DEFAULT_PORT, DTYPE, SAMPLE_RATE
@@ -295,7 +296,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
     try:
         connection = accept_tls(connection, tls_context)
         connection.settimeout(HELLO_TIMEOUT_SECONDS)
-        client_id, room, seen = receive_hello_details(connection)
+        client_id, room, seen, host = receive_hello_full(connection)
         if registry is not None:
             with registry.lock:
                 reason = registry.rejection_reason(
@@ -327,7 +328,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
                 status = changes.status_for(client_id) if changes is not None else None
                 if not broadcaster.add_client(connection, client_id, entry["room"],
                                               address, name=entry.get("name") or "",
-                                              change_status=status):
+                                              change_status=status, host=host):
                     print(f"[Manager] Όριο Clients: {broadcaster.max_clients}", flush=True)
                 return
         # Legacy isolated transport tests only; production always supplies registry.
@@ -349,7 +350,7 @@ def _admit_client(connection: socket.socket, address, broadcaster: AudioBroadcas
         print(f"[Manager] Μη αποδεκτή δήλωση {address}: {exc}", flush=True)
         connection.close()
         return
-    if not broadcaster.add_client(connection, client_id, room, address):
+    if not broadcaster.add_client(connection, client_id, room, address, host=host):
         print(f"[Manager] Απόρριψη Client {address}: όριο {broadcaster.max_clients}", flush=True)
 
 
@@ -684,8 +685,10 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                     for client_id, room, name in waiting:
                         print(f"  {client_id} | {room} | {name or '—'}", flush=True)
                 for client_id, room, addresses in broadcaster.duplicate_identities():
+                    shown = ", ".join(address_label(ip, broadcaster.host_for(client_id, ip))
+                                      for ip in addresses)
                     print(f"[Manager] Ίδια ταυτότητα σε δύο υπολογιστές: {client_id} ({room}) "
-                          f"από {', '.join(addresses)}", flush=True)
+                          f"από {shown}", flush=True)
             elif command == "sounds" and not values and sounds is not None:
                 print(describe_sounds(sounds, broadcaster.clients_snapshot()), flush=True)
             elif command == "serve" and controller is not None:

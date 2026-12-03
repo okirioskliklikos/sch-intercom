@@ -17,6 +17,7 @@ from shared.audio import (encode_frame, encode_control, encode_client_settings,
 from shared.control import (HEARTBEAT_TIMEOUT_SECONDS, KEEPALIVE_INTERVAL_SECONDS,
                             heartbeat_receiver)
 from shared.identity import validate_identity
+from director.notices import address_label
 
 #: Συνδεδεμένοι Clients ταυτόχρονα. Ροή ανά Client ~0,3 Mbps στο καλώδιο
 #: (PCM 16 kHz mono + TLS/TCP/IP): 70 Clients ≈ 21 Mbps στη σύνδεση του Director.
@@ -64,6 +65,8 @@ class AudioBroadcaster:
         self._full: dict[str, tuple[str, str, float, float]] = {}   # id -> room, name, seen, logged
         self._replacements: dict[str, list[tuple[float, str, str]]] = {}
         self._duplicates: dict[str, tuple[str, tuple[str, ...], float]] = {}
+        #: (client_id, IP) → όνομα Windows από το HELLO (για «IP · όνομα» στην ίδια ταυτότητα).
+        self._hosts: dict[tuple[str, str], str] = {}
         #: 5C3: (client_id, IP) → (frame «Νέα ταυτότητα», λήξη)
         self._identity_commands: dict[tuple[str, str], tuple[bytes, float]] = {}
         self.clock: Callable[[], float] = time.monotonic
@@ -152,6 +155,11 @@ class AudioBroadcaster:
                                 if now - value[2] < DUPLICATE_WARN_SECONDS}
             return sorted((key, value[0], value[1]) for key, value in self._duplicates.items())
 
+    def host_for(self, client_id: str, ip: str) -> str:
+        """Όνομα Windows που δήλωσε η σύνδεση από ``ip`` ("" για παλιό Client)."""
+        with self._lock:
+            return self._hosts.get((client_id, ip), "")
+
     def client_names(self) -> dict[str, str]:
         """Όνομα υπολογιστή ανά UUID για τους συνδεδεμένους (για τις ειδοποιήσεις GUI)."""
         with self._lock:
@@ -176,14 +184,16 @@ class AudioBroadcaster:
         if previous is not None and now - previous[2] < DUPLICATE_WARN_SECONDS:
             self._duplicates[client_id] = (room, addresses, previous[2])
             return None
+        shown = ", ".join(address_label(ip, self._hosts.get((client_id, ip), ""))
+                          for ip in addresses)
         return (f"[Manager] ΠΡΟΣΟΧΗ: η ταυτότητα {client_id} ({room}) χρησιμοποιείται "
-                f"από δύο υπολογιστές ({', '.join(addresses)})· πιθανώς κλωνοποιημένος "
-                f"δίσκος. Στον έναν: «Νέα ταυτότητα στο <IP>» (Ασφάλεια → Υπολογιστές, ⋮) "
+                f"από δύο υπολογιστές ({shown})· πιθανώς κλωνοποιημένος "
+                f"δίσκος. Στον έναν: «Νέα ταυτότητα στο <IP>» (Αίθουσες, ⋮) "
                 f"ή new-identity {client_id} <IP>, και νέα έγκριση.")
 
     def add_client(self, connection: socket.socket, client_id: str, room: str,
                    address: object = "local", *, name: str | None = None,
-                   change_status: dict | None = None) -> bool:
+                   change_status: dict | None = None, host: str = "") -> bool:
         """Αναλαμβάνει το socket. Διπλό UUID αντικαθιστά την προηγούμενη σύνδεση."""
         validate_identity(client_id, room)
         with self._lock:
@@ -205,6 +215,10 @@ class AudioBroadcaster:
             if self._sounds_frame is not None:
                 session.enqueue(self._sounds_frame)
             self._sessions[client_id] = session
+            if host and _ip(address) is not None:
+                self._hosts[(client_id, _ip(address))] = host
+                if len(self._hosts) > 512:
+                    del self._hosts[next(iter(self._hosts))]
             command = self._take_identity_command(client_id, _ip(address))
             if command is not None:
                 session.enqueue(command)

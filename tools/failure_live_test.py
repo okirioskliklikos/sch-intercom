@@ -38,7 +38,7 @@ from shared.control import heartbeat_sender  # noqa: E402
 from shared.device_identity import create_device_identity  # noqa: E402
 from shared.discovery import director_id, encode_beacon  # noqa: E402
 from shared.identity import (ManagerFull, load_identity, receive_welcome,  # noqa: E402
-                             send_hello)
+                             clean_host, send_hello)
 from shared.transport_security import (DEFAULT_SERVER_NAME, client_context,  # noqa: E402
                                       server_context)
 from tools.mtls_live_test import JOINED, Process  # noqa: E402
@@ -817,10 +817,15 @@ class LiveTest:
         status_mark = self.director.mark()
         self.send("status")
         listed = self.director.wait_for("Ίδια ταυτότητα σε δύο υπολογιστές", self.b3.client_id,
-                                        since=status_mark, timeout=5) is not None
+                                        since=status_mark, timeout=5)
         twin.stop()
-        return warning is not None and listed, (f"προειδοποίηση {warning is not None}, "
-                                                f"στο status {listed}")
+        # Και οι δύο Clients τρέχουν εδώ: «IP · όνομα Windows» με το όνομα αυτού του υπολογιστή.
+        host = clean_host(socket.gethostname())
+        named = all(line is not None and f"{SECOND_IP} · {host}" in line
+                    and f"{HOST} · {host}" in line for line in (warning, listed))
+        return warning is not None and listed is not None and named, (
+            f"προειδοποίηση {warning is not None}, στο status {listed is not None}, "
+            f"«IP · {host}» {named}")
 
     def s16(self):
         self.b1.stop()
@@ -878,7 +883,7 @@ class LiveTest:
             ("Kill του Client στη μέση ανακοίνωσης και επανεκκίνηση", self.s15),
             ("Κλωνοποιημένος υπολογιστής: νέα ταυτότητα, έγκριση, ο αρχικός ανεπηρέαστος",
              self.s17),
-            ("Ίδια ταυτότητα από δύο IP: προειδοποίηση στον Manager και στο status", self.s18),
+            ("Ίδια ταυτότητα από δύο IP: προειδοποίηση με «IP · όνομα Windows» και στο status", self.s18),
             ("Κανονικό κλείσιμο Manager: lock ελεύθερο, κανένα υπόλοιπο", self.s16),
         ]
         try:

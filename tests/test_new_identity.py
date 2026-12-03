@@ -275,6 +275,21 @@ class GuiTests(SponsorFixture, unittest.TestCase):
                          (self.origin_id, "192.168.1.47", "C2627-Εργ", "Board2"))
         self.assertIn("192.168.1.21", " ".join(
             w.text() for w in self.dialogs[-1].findChildren(type(row.state))))
+        # Με όνομα Windows (mockup aithouses/v2): «IP · όνομα» στο ⋮, στο tooltip, στον διάλογο.
+        hosts = {"192.168.1.21": "LAB-PC05", "192.168.1.47": "LAB-PC07"}
+        self.broadcaster.host_for = lambda cid, ip: hosts[ip]
+        page.refresh()
+        self.assertEqual([a.text() for a in row.identity_actions.values()],
+                         ["Νέα ταυτότητα στο 192.168.1.21 · LAB-PC05…",
+                          "Νέα ταυτότητα στο 192.168.1.47 · LAB-PC07…"])
+        self.assertIn("<b>192.168.1.21</b> · <b>LAB-PC05</b>", row.state.toolTip())
+        page.dialog_hook = lambda dialog: (self.dialogs.append(dialog), False)[1]
+        row.identity_actions["192.168.1.47"].trigger()
+        texts = " ".join(w.text() for w in self.dialogs[-1].findChildren(type(row.state)))
+        self.assertIn("192.168.1.47 · <b>LAB-PC07</b>", texts)
+        self.assertIn("(192.168.1.21 · LAB-PC05) συνεχίζει", texts)
+        self.assertEqual(self.dialogs[-1].windowTitle(),
+                         "Νέα ταυτότητα στο 192.168.1.47 · LAB-PC07")
         self.broadcaster.duplicate_identities = lambda: []
         page.refresh()
         self.assertEqual(row.identity_actions, {})

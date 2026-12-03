@@ -24,7 +24,7 @@ from shared.room_names import room_title
 from shared.client_registry import RegistryError, _atomic_write
 from shared.enrollment import SPONSOR_CLONE, SPONSOR_RESET, VIA_CODE
 from shared.change_request import ChangeRequestError
-from director.notices import TEXT_DUPLICATE_STATE
+from director.notices import TEXT_DUPLICATE_STATE, address_label
 from shared.identity import ROOM_PATTERN
 from shared.ui import theme
 from shared.version import parse_version
@@ -246,9 +246,10 @@ NEW_IDENTITY = "Νέα ταυτότητα"
 HINT_NEW_IDENTITY_SENT = "Ο υπολογιστής παίρνει νέα ταυτότητα και εγκρίνεται αυτόματα."
 
 
-def new_identity_action(ip: str) -> str:
-    """Επιλογή στο ⋮ του υπολογιστή, μόνο σε διπλή ταυτότητα (απόφαση χρήστη 28/11/2026)."""
-    return f"Νέα ταυτότητα στο {ip}…"
+def new_identity_action(ip: str, host: str = "") -> str:
+    """Επιλογή στο ⋮ του υπολογιστή, μόνο σε διπλή ταυτότητα (απόφαση χρήστη 28/11/2026)·
+    «Νέα ταυτότητα στο 192.168.1.40 · LAB-PC05…» όταν ο Client έστειλε όνομα Windows."""
+    return f"Νέα ταυτότητα στο {address_label(ip, host)}…"
 
 
 @dataclass(frozen=True)
@@ -334,6 +335,8 @@ class ComputerView:
     last_seen: float | None
     #: 4.3C2: IP των δύο υπολογιστών όταν η ταυτότητα χρησιμοποιείται διπλά, αλλιώς ().
     duplicate: tuple[str, ...] = ()
+    #: Όνομα Windows ανά IP της διπλής ταυτότητας (από το HELLO· κενό για παλιό Client).
+    duplicate_hosts: dict[str, str] = field(default_factory=dict)
     #: Δ: εγκρίθηκε ως κλώνος / νέα ταυτότητα άλλου· το όνομα Windows (μπορεί κενό).
     clone: bool = False
     hostname: str = ""
@@ -498,6 +501,7 @@ class SecurityModel:
         live = {client_id: now - max(0.0, float(age)) for client_id, _r, _a, age in status}
         duplicates = {client_id: addresses for client_id, _room, addresses
                       in getattr(self.broadcaster, "duplicate_identities", list)()}
+        host_for = getattr(self.broadcaster, "host_for", None)
         groups: dict[str, RoomView] = {}
         for entry in self.trust.registry.snapshot()["clients"]:
             if entry.get("status") != "approved":
@@ -509,6 +513,8 @@ class SecurityModel:
             computer = ComputerView(client_id, name, entry["room"], client_id in online,
                                     max(seen) if seen else None,
                                     duplicates.get(client_id, ()),
+                                    {ip: host_for(client_id, ip) for ip in
+                                     duplicates.get(client_id, ())} if host_for else {},
                                     clone=bool(entry.get("origin")),
                                     hostname=entry.get("hostname") or "")
             groups.setdefault(entry["room"], RoomView(entry["room"])).computers.append(computer)

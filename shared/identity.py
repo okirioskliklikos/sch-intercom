@@ -83,12 +83,33 @@ def validate_seen(seen) -> dict | None:
     return {"rv": seen["rv"], "hash": seen["hash"]}
 
 
+#: Όνομα Windows στο HELLO (προαιρετικό, μόνο για εμφάνιση στον Manager· 3/12/2026).
+MAX_HELLO_HOST = 63
+
+
+def clean_host(value: str) -> str:
+    """Όνομα υπολογιστή χωρίς χαρακτήρες ελέγχου, έως ``MAX_HELLO_HOST``."""
+    return "".join(ch for ch in value if ord(ch) >= 32 and ord(ch) != 127).strip()[:MAX_HELLO_HOST]
+
+
+def validate_host(value) -> str:
+    if (not isinstance(value, str) or not value or len(value) > MAX_HELLO_HOST
+            or value != clean_host(value)):
+        raise ValueError("Μη έγκυρο όνομα υπολογιστή")
+    return value
+
+
 def send_hello(connection: socket.socket, client_id: str, room: str, *,
-               protocol: int = CONNECTION_PROTOCOL, seen: dict | None = None) -> None:
+               protocol: int = CONNECTION_PROTOCOL, seen: dict | None = None,
+               host: str | None = None) -> None:
     validate_identity(client_id, room)
     data = {"client_id": client_id, "room": room, "protocol": protocol}
     if protocol >= 7:
         data["seen"] = validate_seen(seen)
+    host = clean_host(host or "")
+    if host:
+        # Παλιός Manager απορρίπτει άγνωστο πεδίο· ο Manager αναβαθμίζεται πρώτος.
+        data["host"] = host
     payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
     if len(payload) > MAX_HELLO_BYTES:
         raise ValueError("Πολύ μεγάλη δήλωση Client")
@@ -102,6 +123,12 @@ def receive_hello(connection: socket.socket) -> tuple[str, str]:
 
 def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | None]:
     """(client_id, room, seen): το seen είναι η αναφορά έκδοσης μητρώου (4.2D3)."""
+    client_id, room, seen, _host = receive_hello_full(connection)
+    return client_id, room, seen
+
+
+def receive_hello_full(connection: socket.socket) -> tuple[str, str, dict | None, str]:
+    """(client_id, room, seen, host): host = όνομα Windows ή "" από παλιό Client."""
     if read_exact(connection, 4) != HELLO_MAGIC:
         raise ValueError("Μη υποστηριζόμενη δήλωση Client: ενημερώστε Manager και Client")
     length = struct.unpack("!H", read_exact(connection, 2))[0]
@@ -116,7 +143,7 @@ def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | N
             f"Παλιός Client χωρίς heartbeat/έκδοση πρωτοκόλλου (Manager v{CONNECTION_PROTOCOL}): "
             f"{UPDATE_HINT}", director_version=CONNECTION_PROTOCOL)
     base = {"client_id", "room", "protocol"}
-    if not isinstance(data, dict) or not base <= set(data) or not set(data) <= base | {"seen"}:
+    if not isinstance(data, dict) or not base <= set(data) or not set(data) <= base | {"seen", "host"}:
         raise ValueError("Μη έγκυρη δήλωση Client")
     identity = validate_identity(data["client_id"], data["room"])
     version = data["protocol"]
@@ -128,7 +155,8 @@ def receive_hello_details(connection: socket.socket) -> tuple[str, str, dict | N
             client_version=version, director_version=CONNECTION_PROTOCOL)
     if "seen" not in data:
         raise ValueError("Μη έγκυρη δήλωση Client")
-    return (*identity, validate_seen(data["seen"]))
+    host = validate_host(data["host"]) if "host" in data else ""
+    return (*identity, validate_seen(data["seen"]), host)
 
 
 def send_welcome(connection: socket.socket, *, accepted: bool,
