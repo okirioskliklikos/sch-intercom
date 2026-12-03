@@ -124,10 +124,9 @@ class InstallCodeCard(QFrame):
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(px(12))
         tools.addWidget(self.code, 0, Qt.AlignmentFlag.AlignVCenter)
-        tools.addSpacing(px(4))
+        tools.addStretch(1)     # μάτι και «Αντιγραφή» στοιχισμένα δεξιά, όπως στην Ταυτότητα
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        tools.addStretch(1)
         self.rows = KeyValues()
         self.rows.add("code", "Κωδικός", code_row)
         self.rows.setAlignment(self.rows.labels["code"],
