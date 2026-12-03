@@ -5,7 +5,7 @@ Mockup ``kodikos-egkatastasis`` (#certs, #certs-shown, #new, #certs-backup): κ�
 με επιβεβαίωση. Στον Εφεδρικό λουκέτο «Αλλαγή μόνο στον Κύριο» αντί για κουμπί.
 
 Mockup v3 (απόφαση χρήστη 3/12/2026): ο κωδικός μεγάλος, σε πλαίσιο στο κέντρο της κάρτας
-(3 ομάδες των 4 με γκρι γραμμούλες ανάμεσα)· από κάτω, στο κέντρο, μάτι και «Αντιγραφή».
+(3 ομάδες των 4 με γκρι γραμμούλες ανάμεσα)· δεξιά του μάτι και «Αντιγραφή».
 """
 from __future__ import annotations
 
@@ -117,16 +117,21 @@ class InstallCodeCard(QFrame):
         self.reveal_button.toggled.connect(self._show_code)
         self.copy_button = _button(COPY, "pill", "copy")
         self.copy_button.clicked.connect(self.copy_code)
-        layout.addWidget(self.code, 0, Qt.AlignmentFlag.AlignHCenter)
-        tools = QHBoxLayout()
+        # Γραμμή «Κωδικός» όπως οι υπόλοιπες· μάτι και «Αντιγραφή» δεξιά από το πλαίσιο
+        # (σχόλια χρήστη 3/12/2026).
+        code_row = QWidget()
+        tools = QHBoxLayout(code_row)
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(px(12))
-        tools.addStretch(1)
+        tools.addWidget(self.code, 0, Qt.AlignmentFlag.AlignVCenter)
+        tools.addSpacing(px(4))
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addStretch(1)
-        layout.addLayout(tools)
         self.rows = KeyValues()
+        self.rows.add("code", "Κωδικός", code_row)
+        self.rows.setAlignment(self.rows.labels["code"],
+                               Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.rows.add("created", "Ισχύει από")
         self.rows.add("uses", "Χρησιμοποιήθηκε")
         layout.addLayout(self.rows)
