@@ -78,10 +78,12 @@ def _remove_button(text: str) -> QPushButton:
     return _button(text, "deny", "trash", theme.LIVE, theme.TRASH_ICON_STROKE)
 
 
-def align_kv_labels(root: QWidget) -> int:
-    """Ίδιο πλάτος πρώτης στήλης σε όλες τις κάρτες κάτω από ``root``: η δεύτερη στήλη
-    ξεκινά παντού στο ίδιο σημείο (σχόλιο χρήστη 3/12/2026). Επιστρέφει το πλάτος."""
-    labels = [label for label in root.findChildren(QLabel) if label.objectName() == "kvLabel"]
+def align_kv_labels(*roots: QWidget) -> int:
+    """Ίδιο πλάτος πρώτης στήλης σε όλες τις κάρτες κάτω από τα ``roots``: η δεύτερη στήλη
+    ξεκινά παντού στο ίδιο σημείο (σχόλια χρήστη 3/12/2026: Πιστοποιητικά, Συντήρηση).
+    Επιστρέφει το πλάτος."""
+    labels = [label for root in roots for label in root.findChildren(QLabel)
+              if label.objectName() == "kvLabel"]
     if not labels:
         return 0
     for label in labels:
@@ -254,11 +256,11 @@ class CertificatesPanel(QWidget):
     def showEvent(self, event) -> None:   # noqa: N802 (Qt)
         align_kv_labels(self)     # μετά από αλλαγή γραμματοσειράς/κλίμακας
         super().showEvent(event)
-        QTimer.singleShot(0, self.fit_width)
+        QTimer.singleShot(0, self, self.fit_width)
 
     def resizeEvent(self, event) -> None:   # noqa: N802 (Qt)
         super().resizeEvent(event)
-        QTimer.singleShot(0, self.fit_width)
+        QTimer.singleShot(0, self, self.fit_width)
 
     def fit_width(self) -> bool:
         """Οι κάρτες χωρούν πάντα στο πλάτος (π.χ. 125% σε οθόνη 1366): αν δεν χωρούν, τα
@@ -288,7 +290,7 @@ class CertificatesPanel(QWidget):
     def eventFilter(self, watched, event) -> bool:   # noqa: N802 (Qt)
         # Νέο πλάτος γραμμής (π.χ. μετά τη στενή μορφή): ξαναστοίχιση.
         if event.type() == QEvent.Type.Resize:
-            QTimer.singleShot(0, self.align_code_box)
+            QTimer.singleShot(0, self, self.align_code_box)
         return super().eventFilter(watched, event)
 
     def align_code_box(self) -> int | None:
@@ -1082,6 +1084,7 @@ class SettingsPage(QWidget):
         self.registry_card = self._build_registry_card()
         for card in (self.backup_card, self.restore_card, self.registry_card):
             card.setFixedWidth(px(theme.MAINTENANCE_CARD))
+        self.align_maintenance_labels()
         self._arrange(True)
         self.scroll = _scroll(body)
         self.stack.addWidget(self.scroll)
@@ -1235,6 +1238,14 @@ class SettingsPage(QWidget):
         row.addWidget(self.export_button)
         layout.addLayout(row)
         return card
+
+    def align_maintenance_labels(self) -> int:
+        """Κάρτες Συντήρησης: η δεύτερη στήλη ξεκινά στο ίδιο σημείο σε όλες."""
+        return align_kv_labels(self.backup_card, self.restore_card, self.registry_card)
+
+    def showEvent(self, event) -> None:   # noqa: N802 (Qt)
+        self.align_maintenance_labels()     # μετά από αλλαγή γραμματοσειράς/κλίμακας
+        super().showEvent(event)
 
     def _arrange(self, side_by_side: bool) -> None:
         if side_by_side == self.side_by_side:
