@@ -432,8 +432,9 @@ DEMO_TEXT = ("Λόγω της βροχής, το διάλειμμα των 11:00
              "Οι μαθητές παραμένουν στις τάξεις τους μέχρι νεωτέρας.")
 
 
-def build_log(root: Path):
-    """Α4: ενδεικτικές καταγραφές (σήμερα, χθες, πριν από 5 ημέρες)."""
+def build_log(root: Path, model=None):
+    """Α4: ενδεικτικές καταγραφές (σήμερα, χθες, πριν από 5 ημέρες). Με ``model`` και τα
+    γεγονότα υπολογιστών του demo (αυτόματες εγκρίσεις, αιτήσεις, μία ανάκληση)."""
     import json
     from director.announcement_log import AnnouncementLog, log_path
     day = 86400
@@ -460,7 +461,19 @@ def build_log(root: Path):
             if text:
                 entry.update(text=text, mode=mode)
             stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return AnnouncementLog(path).load()
+    log = AnnouncementLog(path).load()
+    if model is not None:
+        from director.computer_events import ComputerEvents
+        events = ComputerEvents(log)
+        for record in reversed(model.approvals.records()):
+            events.approved(record)
+        changes = model.trust.changes
+        for request in changes.pending():
+            events.change("submitted", request)
+        log.computer("revoked", client_id="demo-revoked", ref="demo-revoked",
+                     room="Εργαστήριο", name="PC03", new_code=True)
+        model.trust.events = events
+    return log
 
 
 def show_text(window, scenario: str) -> None:
@@ -557,7 +570,7 @@ def main() -> None:
             mic = (DirectorMicrophone(fake_stream, broadcaster) if args.chime == "none" else
                    DirectorMicrophone(fake_stream, broadcaster, chimes=_DemoChimes(),
                                       timer=_ManualTimer))
-            log = build_log(root)
+            log = build_log(root, model)
             mic.sequence.log = log
             window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,

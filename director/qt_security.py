@@ -34,6 +34,8 @@ from shared.ui import icons, theme
 PAGE_TITLE = "Ασφάλεια"
 TAB_COMPUTERS = "Υπολογιστές"
 TAB_CERTIFICATES = "Πιστοποιητικά"
+#: Πόσο μένει τονισμένη η κάρτα μετά από κλικ στις Καταγραφές.
+FOCUS_MS = 4000
 REQUESTS_TITLE = "Αιτήσεις"
 NO_REQUESTS = "Δεν υπάρχουν αιτήσεις"
 NO_COMPUTERS = "Δεν υπάρχουν εγγεγραμμένοι υπολογιστές"
@@ -279,6 +281,9 @@ class ComputerRow(QWidget):
 
     def __init__(self, computer: ComputerView, page: "SecurityPage", parent=None):
         super().__init__(parent)
+        self.setObjectName("computerRow")
+        # Χωρίς αυτό ένα απλό QWidget δεν ζωγραφίζει φόντο από το QSS (τονισμός).
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.computer = computer
         layout = QHBoxLayout(self)
         layout.setContentsMargins(px(theme.COMPUTER_INDENT), 0, 0, 0)
@@ -673,6 +678,30 @@ class SecurityPage(QWidget):
             self.certificates = CertificatesPanel(identity, extra=extra)
             self.tab_pages.addWidget(self.certificates)
         layout.addWidget(self.tab_pages, 1)
+
+    def focus_item(self, ref: str, client_id: str) -> str | None:
+        """Από τις Καταγραφές: τονίζει την κάρτα στις «Αιτήσεις» (``ref``) ή, αν δεν είναι
+        πια εκεί, τον υπολογιστή στη λίστα. Επιστρέφει "request" / "computer" / None."""
+        self.show_tab(TAB_COMPUTERS)
+        self.refresh()
+        widget, found = self.request_rows.get(ref), "request"
+        if widget is None:
+            widget, found = self.computer_rows.get(client_id), "computer"
+        if widget is None:
+            return None
+        self._set_focused(widget, True)
+        QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(widget, 0, px(40)))
+        QTimer.singleShot(FOCUS_MS, lambda: self._set_focused(widget, False))
+        return found
+
+    @staticmethod
+    def _set_focused(widget: QWidget, focused: bool) -> None:
+        try:
+            widget.setProperty("focused", "true" if focused else "false")
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+        except RuntimeError:        # η κάρτα έφυγε στο μεταξύ (Εντάξει, ανανέωση)
+            pass
 
     def show_tab(self, name: str) -> None:
         certificates = name == TAB_CERTIFICATES and self.certificates is not None

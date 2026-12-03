@@ -771,7 +771,10 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                           "[confirm]", flush=True)
             elif command == "revoke" and values and revoke is not None and (
                     len(values) == 1 or values[1:] == ["new-code"]):
-                revoke(values[0])
+                if len(values) == 2:
+                    revoke(values[0], new_code=True)   # η γραμμή στις Καταγραφές το λέει
+                else:
+                    revoke(values[0])
                 print(f"Ανακλήθηκε ο Client {values[0]}", flush=True)
                 if len(values) == 2 and enrollment is not None:
                     require_primary(load_manager_state(state_path))
@@ -1050,7 +1053,8 @@ def main() -> None:
             gate.open()
             commands = threading.Thread(
                 target=command_loop, args=(broadcaster, stop, stats),
-                kwargs={"revoke": lambda cid: trust.revoke(cid, broadcaster),
+                kwargs={"revoke": lambda cid, new_code=False: trust.revoke(
+                    cid, broadcaster, new_code=new_code),
                         "enrollment": enrollment, "trust": trust, "approvals": approvals,
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),

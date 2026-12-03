@@ -8,6 +8,10 @@ Mockup Α4 (``docs/mockups/live-announcement-a4.html`` #l-list/#l-open/#l-menu/#
 - Χωρίς βελάκια· **κλικ στο κείμενο** το ανοίγει ολόκληρο στη θέση του, με «Αντιγραφή
   κειμένου» τέρμα δεξιά. Δεν δείχνεται αν φάνηκε «Μαζί» ή «Στο τέλος».
 - ⋮ στο πέρασμα του ποντικιού → «Διαγραφή…» → επιβεβαίωση (μία-μία).
+
+Απόφαση χρήστη 3/12/2026 (mockup ``kodikos-egkatastasis/v3`` #logs-pcs): στην ίδια λίστα, χωρίς
+κατηγορίες ούτε τίτλο κάρτας, και τα γεγονότα υπολογιστών (``kind: "pc"``). Κλικ στη γραμμή
+→ Ασφάλεια → Υπολογιστές με την κάρτα (ή τον υπολογιστή) τονισμένη· › στο πέρασμα.
 """
 from __future__ import annotations
 
@@ -29,7 +33,13 @@ DELETE = "Διαγραφή…"
 DELETE_TITLE = "Διαγραφή καταγραφής"
 DELETE_NOTE = "Δεν αναιρείται. Δεν σβήνεται από το Ιστορικό των υπολογιστών των αιθουσών."
 LIVE = "● σε εξέλιξη"
-TIME_W, ICON_W, ROOMS_W, DURATION_W, MORE_W = 56, 24, 200, 60, 26
+TIME_W, ICON_W, ROOMS_W, DURATION_W, MORE_W = 56, 24, 230, 60, 26
+PC_ICONS = {("approved", "clone"): "pc_clone", "approved": "pc_ok", "change": "pc_change",
+            "revoked": "pc_revoked"}
+
+
+def pc_icon(row: dict) -> str:
+    return PC_ICONS.get((row.get("event"), row.get("via")), PC_ICONS.get(row.get("event"), "pc_ok"))
 
 
 def _px(value: float) -> int:
@@ -123,14 +133,29 @@ class LogRow(QFrame):
         top = Qt.AlignmentFlag.AlignTop
         when = QLabel(row["time"])
         when.setFixedWidth(_px(TIME_W - 12))
+        self.pc = row.get("kind") == al.KIND_PC
         icon = QLabel()
-        icon.setPixmap(icons.pixmap("announcements", theme.LIVE if row["live"]
-                                    else theme.TEXT_MUTED, _px(16)))
+        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else "announcements",
+                                    theme.LIVE if row["live"] else theme.TEXT_MUTED, _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
         # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).
-        has_text = bool(row["text"])
-        if self.opened:
+        has_text = bool(row["text"]) and not self.pc
+        if self.pc:
+            self.rooms = _ElidedClickable(row["rooms"], None)
+            self.rooms.setToolTip(row["rooms"])
+            if row.get("state") == "pending":
+                # «εκκρεμεί» έντονο κίτρινο-καφέ (mockup)· χωρίς «…» (σύντομο κείμενο).
+                self.text = QLabel(f'{html.escape(row["text"].rsplit(" · ", 1)[0])} · '
+                                   f'<b style="color:{theme.PENDING_TEXT}">'
+                                   f'{html.escape(row["text"].rsplit(" · ", 1)[1])}</b>')
+                self.text.setTextFormat(Qt.TextFormat.RichText)
+                self.text.setMinimumWidth(1)
+                self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            else:
+                self.text = _ElidedClickable(row["preview"], None)
+            self.text.setObjectName("muted")
+        elif self.opened:
             # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
             self.rooms = _Clickable(row["rooms"].replace("-", "\u2011"), None)
             self.rooms.setWordWrap(True)
@@ -153,7 +178,16 @@ class LogRow(QFrame):
         duration.setFixedWidth(_px(DURATION_W))
         duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.more = None
-        if not row["live"]:
+        self.go = None
+        if self.pc:
+            # › στο πέρασμα: η γραμμή ανοίγει το Ασφάλεια → Υπολογιστές.
+            self.go = QLabel()
+            self.go.setPixmap(icons.pixmap("chevron_right", theme.PRIMARY, _px(16), stroke_width=2.0))
+            policy = self.go.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            self.go.setSizePolicy(policy)
+            self.go.setVisible(False)
+        elif not row["live"]:
             from director.qt_security import _menu_button, _menu_icon
             action = QAction(_menu_icon("trash", theme.LIVE), DELETE)
             action.triggered.connect(lambda: page.ask_delete(row["id"]))
@@ -171,6 +205,8 @@ class LogRow(QFrame):
         holder_layout.setContentsMargins(0, 0, 0, 0)
         if self.more is not None:
             holder_layout.addWidget(self.more)
+        if self.go is not None:
+            holder_layout.addWidget(self.go)
         for widget, stretch in ((when, 0), (icon, 0), (rooms, 0), (self.text, 1),
                                 (duration, 0), (holder, 0)):
             line.addWidget(widget, stretch, top)
@@ -195,25 +231,34 @@ class LogRow(QFrame):
     @property
     def expandable(self) -> bool:
         """Ανοιχτή γραμμή, κείμενο, ή αίθουσες/κείμενο κομμένα με «…»."""
+        if self.pc:
+            return False
         if self.opened or self.row["text"]:
             return True
         return any(isinstance(label, _ElidedClickable) and label.elided
                    for label in (self.rooms, self.text))
 
     def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if event.button() == Qt.MouseButton.LeftButton and self.pc:
+            self.page.open_computer(self.row)
+            return
         if event.button() == Qt.MouseButton.LeftButton and self.expandable:
             self.page.toggle(self.row["id"])
             return
         super().mousePressEvent(event)
 
     def enterEvent(self, event) -> None:   # noqa: N802 (Qt)
-        self.setCursor(Qt.CursorShape.PointingHandCursor if self.expandable
+        self.setCursor(Qt.CursorShape.PointingHandCursor if self.expandable or self.pc
                        else Qt.CursorShape.ArrowCursor)
+        if self.go is not None:
+            self.go.setVisible(True)
         if self.more is not None:
             self.more.setVisible(True)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if self.go is not None:
+            self.go.setVisible(False)
         if self.more is not None and not (self.more.menu() and self.more.menu().isVisible()):
             self.more.setVisible(False)
         super().leaveEvent(event)
@@ -222,12 +267,18 @@ class LogRow(QFrame):
 class LogsPage(QWidget):
     """``refresh()`` ξαναζωγραφίζει μόνο όταν άλλαξε το αρχείο (``log.revision``)."""
 
-    def __init__(self, log: al.AnnouncementLog, *, dialog_hook=None, parent=None):
+    def __init__(self, log: al.AnnouncementLog, *, dialog_hook=None,
+                 on_computer: Callable[[str, str], None] | None = None,
+                 pending: Callable[[str, float], bool] | None = None, parent=None):
         super().__init__(parent)
         self.setObjectName("page")
         self.log = log
         #: Για δοκιμές: dialog_hook(dialog) → True/False αντί για exec().
         self.dialog_hook = dialog_hook
+        #: Κλικ σε γραμμή υπολογιστή: on_computer(ref, client_id) (Ασφάλεια → Υπολογιστές).
+        self.on_computer = on_computer
+        #: pending(client_id, created): αν η αίτηση αλλαγής περιμένει ακόμα.
+        self.pending = pending
         self.opened: set[str] = set()
         self.copied: str | None = None
         self.rows: list[dict] = []
@@ -237,11 +288,9 @@ class LogsPage(QWidget):
         title_row = QWidget()
         title = QHBoxLayout(title_row)
         title.setContentsMargins(0, 0, 0, 0)
-        name = QLabel(al.TITLE)
-        name.setObjectName("cardTitle")
+        # Χωρίς τίτλο κάρτας: μία λίστα για όλα (απόφαση χρήστη 3/12/2026).
         period = QLabel(al.PERIOD)
         period.setObjectName("muted")
-        title.addWidget(name)
         title.addStretch(1)
         title.addWidget(period)
         card, self.card_layout = _card(title_row)
@@ -261,7 +310,7 @@ class LogsPage(QWidget):
         if signature == self._signature and not force:
             return
         self._signature = signature
-        groups = al.groups(self.log.all())
+        groups = al.groups(self.log.all(), pending=self.pending)
         holder = QWidget()
         holder.setObjectName("page")
         holder.setStyleSheet("QWidget#page { background: transparent; }")
@@ -288,6 +337,10 @@ class LogsPage(QWidget):
         position = self.scroll.verticalScrollBar().value()
         self.scroll.setWidget(holder)
         self.scroll.verticalScrollBar().setValue(position)
+
+    def open_computer(self, row: dict) -> None:
+        if self.on_computer is not None:
+            self.on_computer(row.get("ref", ""), row.get("client_id", ""))
 
     def toggle(self, ident: str) -> None:
         widget = self.row_widgets.get(ident)

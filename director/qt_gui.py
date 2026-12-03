@@ -755,7 +755,10 @@ class DirectorWindow(QMainWindow):
         self.pages.addWidget(self._build_page())
         if self.announcement_log is not None:
             from director.qt_logs import LogsPage
-            self.logs_page = LogsPage(self.announcement_log)
+            changes = getattr(getattr(self.security, "trust", None), "changes", None)
+            self.logs_page = LogsPage(
+                self.announcement_log, on_computer=self.open_computer,
+                pending=getattr(changes, "is_pending", None))
             self.pages.addWidget(self.logs_page)
             self.page_keys.append("logs")
         if self.security is not None:
@@ -866,6 +869,13 @@ class DirectorWindow(QMainWindow):
             return
         self.show_page("settings")
         self.settings_page.open_import()
+
+    def open_computer(self, ref: str, client_id: str) -> str | None:
+        """Κλικ σε γραμμή υπολογιστή στις Καταγραφές → Ασφάλεια → Υπολογιστές."""
+        if "security" not in self.page_keys:
+            return None
+        self.show_page("security")
+        return self.security_page.focus_item(ref, client_id)
 
     def show_page(self, key: str) -> None:
         """Εναλλαγή σελίδας από το μενού· η τρέχουσα μένει επιλεγμένη."""

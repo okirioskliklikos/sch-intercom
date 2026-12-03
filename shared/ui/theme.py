@@ -727,6 +727,14 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 #textBoxHeader {{
     font-weight: 600;
 }}
+#card[focused="true"] {{
+    background: {CODE_BOX_BG};
+    border: {px(2)}px solid {PRIMARY};
+}}
+#computerRow[focused="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
 #logRow[open="true"] {{
     background: {PRIMARY_LIGHT};
     border-radius: {px(NAV_RADIUS)}px;
