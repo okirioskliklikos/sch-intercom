@@ -698,8 +698,10 @@ class SecurityPage(QWidget):
         if widget is None:
             return None
         self._set_focused(widget, True)
-        QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(widget, 0, px(40)))
-        QTimer.singleShot(FOCUS_MS, lambda: self._set_focused(widget, False))
+        # Δεμένα στη γραμμή: ακυρώνονται αν κλείσει το παράθυρο (αλλιώς σφάλμα «already
+        # deleted» στο κλείσιμο, Windows 3/12/2026).
+        QTimer.singleShot(0, widget, lambda: self.scroll.ensureWidgetVisible(widget, 0, px(40)))
+        QTimer.singleShot(FOCUS_MS, widget, lambda: self._set_focused(widget, False))
         return found
 
     @staticmethod

@@ -431,6 +431,13 @@ class QtTests(unittest.TestCase):
         self.assertEqual(page.tab_maintenance.text(), qm.TAB_MAINTENANCE)
         self.assertEqual(page.backup_rows.values["when"].text(), "—")
         self.assertFalse(page.delete_button.isVisible())
+        # Η δεύτερη στήλη ξεκινά στο ίδιο σημείο σε όλες τις κάρτες (3/12/2026).
+        lefts = {rows.values[key].mapTo(page, rows.values[key].rect().topLeft()).x()
+                 - card.mapTo(page, card.rect().topLeft()).x()
+                 for rows, card, key in ((page.backup_rows, page.backup_card, "when"),
+                                         (page.restore_rows, page.restore_card, "when"),
+                                         (page.registry_rows, page.registry_card, "registry"))}
+        self.assertEqual(len(lefts), 1, lefts)
         # Ίδιος κανόνας κύλισης με τις άλλες σελίδες (ui-style.md §2).
         self.assertEqual(page.grid.contentsMargins().right(), qm.px(12))
         self.assertTrue(page.side_by_side)

@@ -121,7 +121,7 @@ class LogsNavigationTests(ComputerEventsTests):
                                 security_options={"clock": self.clock},
                                 announcement_log=self.log)
         window.timer.stop()
-        self.addCleanup(lambda: (window.close(), release_window(window)))
+        self.addCleanup(release_window, window)   # κλείνει και σβήνει, αν ζει ακόμη
         window.show_page("logs")
         return window
 
@@ -142,6 +142,29 @@ class LogsNavigationTests(ComputerEventsTests):
         self.assertEqual(window.open_computer(row["ref"], client_id), "computer")
         self.assertEqual(window.security_page.computer_rows[client_id].property("focused"),
                          "true")
+
+    def test_close_right_after_click_no_error(self):
+        # Windows 3/12/2026: «Internal C++ object … already deleted» όταν το παράθυρο
+        # κλείνει πριν τρέξουν οι καθυστερημένες κλήσεις (κύλιση, σβήσιμο τονισμού).
+        import sys
+        from PySide6.QtCore import QTimer
+        from director.qt_gui import release_window
+        self.submit()
+        window = self.window()
+        [row] = [r for r in window.logs_page.rows if r["kind"] == al.KIND_PC]
+        window.logs_page.open_computer(row)
+        window.show_page("security")
+        window.security_page.show_tab("Πιστοποιητικά")
+        errors = []
+        hook, sys.excepthook = sys.excepthook, lambda *exc: errors.append(exc[1])
+        self.addCleanup(setattr, sys, "excepthook", hook)
+        window.close()
+        release_window(window)
+        done = []
+        QTimer.singleShot(50, lambda: done.append(True))
+        while not done:
+            self.app.processEvents()
+        self.assertEqual(errors, [])
 
     def test_card_has_no_title_and_pending_shown(self):
         client_id = self.submit()
