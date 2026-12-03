@@ -308,11 +308,16 @@ class RequestView:
             text += f" · όνομα Windows <b>{html.escape(self.hostname)}</b>"
         return text
 
+    def ago(self, now: float) -> str:
+        """Πάνω δεξιά στην κάρτα: «πριν 4 λεπτά» / «μόλις τώρα»."""
+        return ago_text(now - self.created)
+
     def meta(self, now: float) -> str:
+        """Κάτω γραμμή της κάρτας· ο χρόνος («πριν …») πάει πάνω δεξιά (``ago``, σχόλιο
+        χρήστη 3/12/2026)."""
         if self.auto:
-            return " · ".join(part for part in (ago_text(now - self.created), self.ip) if part)
-        text = (f"ID {self.short_id} · {ago_text(now - self.created)} · "
-                f"{expires_text(self.expires, now)}")
+            return self.ip
+        text = f"ID {self.short_id} · {expires_text(self.expires, now)}"
         if not self.online:
             text += f" · {TEXT_OFFLINE}"
         return text

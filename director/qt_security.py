@@ -184,6 +184,8 @@ class RequestRow(QFrame):
         self.result = _label("", "result")
         self.result.hide()
         self.meta = _label("", "small")
+        # «πριν …» πάνω δεξιά στην κάρτα (σχόλιο χρήστη 3/12/2026).
+        self.ago = _label("", "small")
         rid = request.request_id
         icon_size = QSize(px(theme.ICON), px(theme.ICON))
         if request.auto:
@@ -193,6 +195,7 @@ class RequestRow(QFrame):
             self.title.setObjectName("requestTitle")
             top.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
             top.addWidget(self.title, 1)
+            top.addWidget(self.ago, 0, Qt.AlignmentFlag.AlignVCenter)
             layout.addLayout(top)
             self.reason = QLabel(request.reason())
             self.reason.setObjectName("requestReason")
@@ -216,6 +219,7 @@ class RequestRow(QFrame):
         self.tag = _label(TAG_CHANGE, "requestTag")
         top.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.title, 1)
+        top.addWidget(self.ago, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.result, 0, Qt.AlignmentFlag.AlignRight)
         layout.addLayout(top)
         arrow_row = QHBoxLayout()
@@ -258,10 +262,14 @@ class RequestRow(QFrame):
         text = self.request.meta(now)
         if text != self.meta.text():
             self.meta.setText(text)
+        ago = self.request.ago(now)
+        if ago != self.ago.text():
+            self.ago.setText(ago)
 
     def show_decision(self, decision: Decision) -> None:
         self.result.setText(decision.text)
         self.result.setToolTip(decision.hint)
+        self.ago.hide()   # το αποτέλεσμα παίρνει τη θέση του χρόνου
         _repolish(self.result, ok="true" if decision.ok else "false")
         self.result.show()
         if decision.final:
