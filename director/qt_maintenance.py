@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
@@ -78,6 +78,20 @@ def _remove_button(text: str) -> QPushButton:
     return _button(text, "deny", "trash", theme.LIVE, theme.TRASH_ICON_STROKE)
 
 
+def align_kv_labels(root: QWidget) -> int:
+    """Ίδιο πλάτος πρώτης στήλης σε όλες τις κάρτες κάτω από ``root``: η δεύτερη στήλη
+    ξεκινά παντού στο ίδιο σημείο (σχόλιο χρήστη 3/12/2026). Επιστρέφει το πλάτος."""
+    labels = [label for label in root.findChildren(QLabel) if label.objectName() == "kvLabel"]
+    if not labels:
+        return 0
+    for label in labels:
+        label.setMinimumWidth(0)
+    width = max(label.sizeHint().width() for label in labels)
+    for label in labels:
+        label.setMinimumWidth(width)
+    return width
+
+
 class KeyValues(QGridLayout):
     """Ετικέτα (text_muted) αριστερά, τιμή δεξιά· οι τιμές αλλάζουν με `set`."""
 
@@ -131,6 +145,18 @@ def _card(title: str) -> tuple[QFrame, QVBoxLayout]:
     return card, layout
 
 
+def set_copy_state(button: QPushButton, copied: bool = False) -> None:
+    """«Αντιγραφή» / «Αντιγράφηκε». Σε στενό χώρο (property ``compact``) μένει μόνο το
+    εικονίδιο, με ✓ μετά την αντιγραφή· το κείμενο πάει στο tooltip."""
+    text = COPIED if copied else COPY
+    compact = button.property("compact") == "true"
+    button.setText("" if compact else text)
+    name = "check" if copied and compact else "copy"
+    button.setIcon(icons.icon(name, theme.TEXT, size=px(theme.ICON)))
+    button.setToolTip(text if compact else "")
+    button.setAccessibleName(text)
+
+
 def _scroll(body: QWidget) -> QScrollArea:
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
@@ -176,6 +202,7 @@ class CertificatesPanel(QWidget):
         self.copy_button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
         self.copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_button.clicked.connect(self.copy_fingerprint)
+        self.copy_button.setProperty("copyPill", True)
         self.reveal_button = QToolButton()
         self.reveal_button.setObjectName("rowMenu")
         self.reveal_button.setCheckable(True)
@@ -184,8 +211,13 @@ class CertificatesPanel(QWidget):
         self.reveal_button.setFixedSize(px(theme.EYE_ICON + 8), px(theme.EYE_ICON + 8))
         self.reveal_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reveal_button.toggled.connect(self._show_fingerprint)
+        # Το μάτι στο κέντρο του κενού ανάμεσα στο τέλος του αποτυπώματος και στην
+        # «Αντιγραφή»: το κενό δεξιά του το ρυθμίζει το `align_code_box`.
+        row.setSpacing(0)
         row.addWidget(self.fingerprint, 1)
         row.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addSpacing(px(12))
+        self.copy_gap = row.itemAt(row.count() - 1).spacerItem()
         row.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.rows.add("fingerprint", "Αποτύπωμα SHA-256", fingerprint_row)
         self.rows.setAlignment(self.rows.labels["fingerprint"],
@@ -206,11 +238,98 @@ class CertificatesPanel(QWidget):
         outer.addStretch(1)
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
-        page.addWidget(_scroll(body))
+        self.scroll = _scroll(body)
+        page.addWidget(self.scroll)
         self._show_fingerprint(False)
+        align_kv_labels(self)
+        self._full_width = 0
+        fingerprint_row.installEventFilter(self)
+        code_box = self.findChild(QFrame, "installCodeBox")
+        if code_box is not None:
+            code_box.parentWidget().parentWidget().installEventFilter(self)
         self._copied_timer = QTimer(self)
         self._copied_timer.setSingleShot(True)
-        self._copied_timer.timeout.connect(lambda: self.copy_button.setText(COPY))
+        self._copied_timer.timeout.connect(lambda: set_copy_state(self.copy_button))
+
+    def showEvent(self, event) -> None:   # noqa: N802 (Qt)
+        align_kv_labels(self)     # μετά από αλλαγή γραμματοσειράς/κλίμακας
+        super().showEvent(event)
+        QTimer.singleShot(0, self.fit_width)
+
+    def resizeEvent(self, event) -> None:   # noqa: N802 (Qt)
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.fit_width)
+
+    def fit_width(self) -> bool:
+        """Οι κάρτες χωρούν πάντα στο πλάτος (π.χ. 125% σε οθόνη 1366): αν δεν χωρούν, τα
+        κουμπιά «Αντιγραφή» γίνονται μόνο εικονίδιο (σχόλιο χρήστη 3/12/2026).
+        Επιστρέφει True σε στενή μορφή. Μετά στοιχίζει το πλαίσιο του κωδικού."""
+        buttons = [b for b in self.findChildren(QPushButton) if b.property("copyPill")]
+        body = self.scroll.widget()
+
+        def apply(compact: bool) -> None:
+            for button in buttons:
+                button.setProperty("compact", "true" if compact else "false")
+                set_copy_state(button, button.accessibleName() == COPIED)
+            body.layout().activate()
+
+        compact = bool(buttons) and buttons[0].property("compact") == "true"
+        available = self.scroll.viewport().width()
+        if not compact and body.minimumSizeHint().width() > available:
+            self._full_width = body.minimumSizeHint().width()
+            compact = True
+            apply(True)
+        elif compact and available >= self._full_width:
+            compact = False
+            apply(False)
+        self.align_code_box()
+        return compact
+
+    def eventFilter(self, watched, event) -> bool:   # noqa: N802 (Qt)
+        # Νέο πλάτος γραμμής (π.χ. μετά τη στενή μορφή): ξαναστοίχιση.
+        if event.type() == QEvent.Type.Resize:
+            QTimer.singleShot(0, self.align_code_box)
+        return super().eventFilter(watched, event)
+
+    def align_code_box(self) -> int | None:
+        """Σχόλια χρήστη 3/12/2026, σε κάθε κλίμακα και γραμματοσειρά:
+        - η δεξιά άκρη του πλαισίου του κωδικού στην ίδια ευθεία με το τέλος του αποτυπώματος·
+        - το μάτι (και στις δύο κάρτες) στο κέντρο του κενού ανάμεσα σε αυτή την ευθεία
+          και στην αρχή της «Αντιγραφή».
+        Υπολογίζεται από το πλάτος της γραμμής (δεν εξαρτάται από τα κενά που ρυθμίζει),
+        οπότε αρκεί ένα πέρασμα. Επιστρέφει πόσα px λείπουν ακόμη για την ίδια ευθεία
+        (0 = στοιχισμένο) ή None αν δεν υπάρχει κάρτα κωδικού."""
+        row = self.fingerprint.parentWidget()
+        metrics = self.fingerprint.fontMetrics()
+        first = (self.fingerprint.text().splitlines() or [""])[0] or "00:" * 15 + "00"
+        text_end = (self.fingerprint.contentsRect().left()
+                    + metrics.horizontalAdvance(first))          # από την αρχή της στήλης
+        eye = self.reveal_button.width()
+        gap = max(px(4), (row.width() - self.copy_button.sizeHint().width() - eye - text_end) // 2)
+        self._set_gap(row, self.copy_gap, gap)
+        box = self.findChild(QFrame, "installCodeBox")
+        card = box.parentWidget() if box is not None else None
+        while card is not None and not hasattr(card, "copy_gap"):
+            card = card.parentWidget()
+        if card is None:
+            return None
+        code_row = card.reveal_button.parentWidget()
+        self._set_gap(code_row, card.copy_gap, gap)
+        column = (row.mapTo(self, QPoint(0, 0)).x()
+                  - code_row.mapTo(self, QPoint(0, 0)).x())      # 0 όταν οι στήλες ευθυγραμμ.
+        right = max(0, code_row.width() - card.copy_button.sizeHint().width() - gap
+                    - card.reveal_button.width() - (text_end + column))
+        holder = box.parentWidget().layout()
+        if right != holder.contentsMargins().right():
+            holder.setContentsMargins(0, 0, right, 0)
+        return (box.mapTo(self, QPoint(box.width(), 0)).x()
+                - self.fingerprint.mapTo(self, QPoint(text_end, 0)).x())
+
+    @staticmethod
+    def _set_gap(row: QWidget, spacer, gap: int) -> None:
+        if spacer.sizeHint().width() != gap:
+            spacer.changeSize(gap, 0)
+            row.layout().invalidate()
 
     def _pair(self, key: str) -> QWidget:
         """«κείμενο · κατάσταση», η κατάσταση σε ok/err χρώμα, όλα αριστερά (σχόλιο 23/11/2026)."""
@@ -271,7 +390,7 @@ class CertificatesPanel(QWidget):
         if self.identity is None:
             return
         QGuiApplication.clipboard().setText(self.identity.fingerprint)
-        self.copy_button.setText(COPIED)
+        set_copy_state(self.copy_button, True)
         self._copied_timer.start(2000)
 
 

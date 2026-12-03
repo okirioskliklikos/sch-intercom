@@ -45,6 +45,8 @@ OK_LIGHT = "#e8f5ec"           # Δ: πράσινη μπάρα «Ο υπολογ
 OK_BORDER = "#9bd3ad"
 OK_TEXT = "#16723a"
 ERROR_LIGHT = "#fff6f5"        # Δ: κουτί κωδικού που δεν έγινε δεκτός
+CODE_BOX_BG = "#f3f7fc"        # πλαίσιο μεγάλου κωδικού εγκατάστασης (mockup v3)
+CODE_BOX_BORDER = "#c9d8ec"
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
 
@@ -76,6 +78,8 @@ TOKENS: dict[str, str] = {
     "ok_border": OK_BORDER,
     "ok_text": OK_TEXT,
     "error_light": ERROR_LIGHT,
+    "code_box_bg": CODE_BOX_BG,
+    "code_box_border": CODE_BOX_BORDER,
 }
 
 # Λευκό σε έγχρωμο φόντο (τικ, εικονίδιο μικροφώνου) δεν είναι token.
@@ -103,6 +107,7 @@ FONT_NAV = 1.08          # αριστερό μενού
 FONT_ROOM = 1.1          # ονόματα αιθουσών
 FONT_CARD_TITLE = 1.15   # τίτλος κάρτας
 FONT_PAGE_TITLE = 1.4    # τίτλος σελίδας
+FONT_INSTALL_CODE = 2.0  # μεγάλος κωδικός εγκατάστασης (mockup v3)
 
 
 @dataclass(frozen=True)
@@ -504,8 +509,23 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {TEXT_MUTED};
     font-size: {m.font_pt(FONT_SMALL)}pt;
 }}
-#installCode {{
-    letter-spacing: 1px;
+#installCodeBox {{
+    background: {CODE_BOX_BG};
+    border: {px(2)}px solid {CODE_BOX_BORDER};
+    border-radius: {px(14)}px;
+}}
+#installCodeGroup {{
+    color: {PRIMARY_DARK};
+    font-size: {m.font_pt(FONT_INSTALL_CODE)}pt;
+    font-weight: 600;
+}}
+#installCodeGroup[masked="true"] {{
+    color: {TEXT_MUTED};
+}}
+#installCodeSep {{
+    background: {TEXT_MUTED};
+    border: none;
+    border-radius: {px(1.5)}px;
 }}
 #roomTitle {{
     font-size: {m.font_pt(FONT_ROOM)}pt;
@@ -706,6 +726,14 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 }}
 #textBoxHeader {{
     font-weight: 600;
+}}
+#card[focused="true"] {{
+    background: {CODE_BOX_BG};
+    border: {px(2)}px solid {PRIMARY};
+}}
+#computerRow[focused="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-radius: {px(NAV_RADIUS)}px;
 }}
 #logRow[open="true"] {{
     background: {PRIMARY_LIGHT};

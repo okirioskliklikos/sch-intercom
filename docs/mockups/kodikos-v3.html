@@ -1,0 +1,273 @@
+<!doctype html><html lang="el"><head><meta charset="utf-8"><title>Κωδικός + Καταγραφές (mockup v3)</title>
+<style>
+:root {
+  --primary:#1d5a99; --primary-light:#dde7f4; --primary-dark:#164a80;
+  --window-bg:#f3f5f9; --sidebar-bg:#e6ebf3; --card-bg:#ffffff; --card-border:#dde3ec;
+  --text:#1f2937; --text-muted:#5b6575; --control-border:#8a96a6;
+  --online:#2e9e4f; --connected:#2e8b57; --live:#c62828; --live-light:#f6d5d5; --app-icon:#0e7490;
+  --font: "Inter", "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin:0; }
+body { background: var(--window-bg); color: var(--text); font: 400 16px/1.35 var(--font); }
+.app { display:grid; grid-template-columns: 246px 1fr; width: var(--w,1366px); height: 900px; position: relative; overflow: hidden; }
+.sidebar { background: var(--sidebar-bg); padding: 16px 12px; display:flex; flex-direction:column; gap:8px; }
+.brand { display:flex; align-items:center; gap:10px; padding: 2px 4px 14px; font-size: 18px; font-weight: 500; }
+.brand-icon { width:28px; height:28px; border-radius:7px; background:var(--app-icon); display:grid; place-items:center; }
+.nav { display:flex; align-items:center; gap:8px; padding: 9px 12px; border-radius:6px; border:1px solid transparent; color: var(--text-muted); font-size:17px; }
+.nav svg { width:18px; height:18px; }
+.nav.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.main { padding: 14px 22px 20px 22px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+.head { display:flex; justify-content:space-between; align-items:center; }
+.head h1 { margin:0; font-size:22px; font-weight:500; }
+.status { color:var(--connected); font-size:16px; }
+.status::before { content:"● "; }
+.tabs { display:flex; gap:8px; }
+.tab { padding: 7px 20px; border-radius:6px; border:1px solid var(--card-border); background:var(--card-bg); color:var(--text-muted); font-size:16px; }
+.tab.on { background:var(--primary-light); border-color:var(--primary); color:var(--primary); font-weight:600; }
+.card { background:var(--card-bg); border:1px solid var(--card-border); border-radius:8px; padding: 14px 18px 18px; }
+.card h2 { margin:0 0 12px; font-size:18px; font-weight:600; display:flex; align-items:center; gap:10px; }
+.card h2 .right { margin-left:auto; font-size:14.5px; font-weight:400; color:var(--text-muted); }
+.kv { display:grid; grid-template-columns: max-content minmax(0,1fr); gap: 11px 22px; margin:0; align-items: baseline; }
+.kv dt { color:var(--text-muted); }
+.kv dd { margin:0; min-width:0; }
+.eyebtn { margin-left:auto; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; color:var(--text-muted); border-radius:6px; }
+.eyebtn svg { width:16px; height:16px; }
+.mono { font-family: var(--mono); font-size: 15px; letter-spacing: .01em; line-height:1.5; }
+.ok { color: var(--connected); }
+.err { color: var(--live); }
+.muted { color: var(--text-muted); }
+.small { font-size: 14.5px; }
+.ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.pill { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 14px; border-radius:999px; border:1px solid var(--control-border); background:#fff; font: inherit; font-size:14.5px; color: var(--text); white-space:nowrap; }
+.pill svg, .act svg { width:16px; height:16px; }
+.act { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 18px; border-radius:6px; border:1px solid var(--control-border); background:#fff; font: inherit; color: var(--text); white-space:nowrap; }
+.act.primary { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:500; }
+.act.remove { color: var(--live); }
+.act.danger { background: var(--live); border-color: var(--live); color:#fff; font-weight:500; }
+.act[disabled] { background:#fff; border-color:var(--card-border); color:#a3acb9; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.fp-row { display:flex; gap:12px; align-items:center; }
+.cards { display:flex; gap:14px; align-items:stretch; flex-wrap:wrap; }
+.cards .card { display:flex; flex-direction:column; }
+.cards .card > .row:last-child { margin-top:auto !important; padding-top:18px; justify-content:flex-end; }
+.pill.same { width:96px; justify-content:center; padding:0; }
+.view { display:none; }
+.view.on { display:flex; flex-direction:column; gap:14px; }
+.view.dialog { display:none; }
+/* Διάλογοι */
+.dim { position:absolute; inset:0; background: rgba(31,41,55,.32); display:none; }
+.dim.on { display:block; }
+.dlg { position:absolute; left:50%; top:50%; transform: translate(-50%,-50%); width: 600px; background: var(--window-bg); border-radius: 8px; border:1px solid var(--card-border); box-shadow: 0 8px 28px rgba(31,41,55,.25); overflow:hidden; display:none; }
+.dlg.on { display:block; }
+.dlg-title { padding: 12px 18px; background:#fff; border-bottom:1px solid var(--card-border); font-weight:600; font-size:16px; display:flex; align-items:center; gap:10px; }
+.dlg-title .x { margin-left:auto; color: var(--text-muted); font-weight:400; }
+.dlg-body { padding: 18px; display:flex; flex-direction:column; gap:14px; }
+.dlg-foot { padding: 0 18px 18px; display:flex; justify-content:flex-end; gap:10px; }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field label { color: var(--text-muted); font-size:14.5px; }
+.input { height:38px; border:1px solid var(--control-border); border-radius:6px; background:#fff; padding: 0 12px; display:flex; align-items:center; gap:8px; min-width:0; }
+.input.focus { border: 2px solid var(--primary); padding: 0 11px; }
+.input .dots { letter-spacing: .25em; font-size: 15px; }
+.input .eye { margin-left:auto; color: var(--text-muted); display:flex; }
+.input .eye svg { width:18px; height:18px; }
+.check { display:flex; gap:10px; align-items:flex-start; }
+.box { width:18px; height:18px; border-radius:3px; border:1.5px solid var(--control-border); background:#fff; flex:none; margin-top:1px; display:grid; place-items:center; }
+.box.on { background: var(--primary); border-color: var(--primary); }
+.box svg { width:13px; height:13px; }
+.warnline { color: var(--live); font-size:14.5px; }
+.sep { height:1px; background: var(--card-border); margin: 2px 0; }
+.steps { display:flex; flex-direction:column; gap:10px; }
+.step { display:flex; gap:10px; align-items:center; }
+.step .ic { width:20px; display:grid; place-items:center; }
+.seg { display:flex; gap:8px; }
+.seg .tab { min-width:76px; text-align:center; padding:7px 0; }
+.note { color:var(--text-muted); font-size:14.5px; }
+
+.desk { width:1366px; height:900px; background:#9fb3c8; position:relative; overflow:hidden;
+        font: 400 16px/1.35 var(--font); color: var(--text); }
+.desk .wall { position:absolute; inset:0; background: linear-gradient(160deg,#a9bfd3 0%,#8ea7bf 100%); }
+.desk .doc { position:absolute; left:120px; top:70px; width:900px; height:640px; background:#fff; border-radius:6px;
+        box-shadow:0 2px 10px rgba(0,0,0,.15); padding:30px 40px; color:#9aa3af; font-size:15px; }
+.desk .doc .l { height:10px; background:#e5e8ee; border-radius:4px; margin:14px 0; }
+.taskbar { position:absolute; left:0; right:0; bottom:0; height:48px; background:rgba(238,242,247,.96);
+        border-top:1px solid #cfd6df; display:flex; align-items:center; justify-content:center; gap:14px; }
+.taskbar i { width:26px; height:26px; border-radius:6px; background:#c7d0dc; display:block; }
+.taskbar .clock { position:absolute; right:18px; font-size:12.5px; color:#333; text-align:right; line-height:1.2; }
+.pop { position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); width:760px; height:400px; background:#fff;
+       border-radius:8px; overflow:hidden; box-shadow:0 14px 40px rgba(20,30,45,.35); display:flex; flex-direction:column; }
+.pop .tb { height:40px; background:var(--primary-dark); color:#fff; display:flex; align-items:center; gap:10px; padding:0 14px;
+       font-size:15px; font-weight:500; flex:none; }
+.pop .tb .x { margin-left:auto; opacity:.85; font-size:16px; }
+.pop .body { flex:1; display:flex; min-height:0; }
+.pop .anim { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+.pop .anim .cap { font-size:14px; color:var(--text-muted); }
+.pop .txt { flex:1; padding:28px 30px 20px 6px; display:flex; flex-direction:column; min-width:0; }
+.pop .txt .msg { font-size:21px; line-height:1.45; color:var(--text); white-space:pre-wrap; overflow:hidden; }
+.pop .txt .foot { margin-top:auto; display:flex; justify-content:flex-end; }
+.pop .full .foot { position:absolute; right:20px; bottom:18px; }
+.sep-v { width:1px; background:var(--card-border); margin:26px 22px 26px 0; }
+/* Κεντρική */
+.cols { display:flex; gap:16px; flex:1; min-height:0; }
+.ann { flex:1; display:flex; flex-direction:column; }
+.ann .top { display:flex; align-items:flex-start; }
+.ann .top h2 { margin:0; }
+.meterbox { margin-left:auto; display:flex; flex-direction:column; gap:8px; width:300px; white-space:nowrap; }
+.meterbox .row1 { display:flex; align-items:center; gap:10px; justify-content:flex-end; color:var(--text-muted); font-size:15px; }
+.meter { display:flex; gap:4px; } .meter b { flex:1; height:6px; border-radius:3px; background:#e3e7ee; } .meter b.on { background:var(--online); }
+.btnzone { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; flex:1; padding:10px 0 18px; }
+.badge { color:var(--live); font-weight:600; font-size:17px; line-height:22px; padding:2px 12px; border:1.5px solid var(--live); border-radius:4px; background:transparent; visibility:hidden; }
+.badge.on { visibility:visible; } .badge::after { content:" ●"; font-size:14px; }
+.bigbtn { width:180px; height:180px; border-radius:50%; display:grid; place-items:center; position:relative; }
+.bigbtn .core { width:142px; height:142px; border-radius:50%; background:var(--primary); display:grid; place-items:center; color:#fff; }
+.bigbtn.idle { background:var(--primary-light); }
+.bigbtn.live .core { background:var(--live); }
+.bigbtn.live .w { position:absolute; left:50%; top:50%; width:142px; height:142px; margin:-71px; border-radius:50%; border:2px solid var(--live); }
+.bigbtn.ending .core { background:#d98c8c; }
+.hint { color:var(--text-muted); font-size:15.5px; height:22px; }
+.hint.chime { color:var(--primary); font-weight:600; }
+.textbox { border-top:1px solid var(--card-border); padding-top:14px; display:flex; flex-direction:column; gap:10px; }
+.textbox .lab { display:flex; align-items:center; gap:10px; font-weight:600; font-size:16px; }
+.textbox .lab .summ { margin-left:auto; font-weight:400; color:var(--text-muted); font-size:14.5px; display:flex; align-items:center; gap:6px; }
+.textbox .lab { cursor:pointer; }
+.textbox .lab .cnt { margin-left:auto; font-weight:400; color:var(--text-muted); font-size:14px; }
+.ta { min-height:92px; border:1px solid var(--control-border); border-radius:6px; background:#fff; padding:9px 12px; font-size:16px; line-height:1.45; white-space:pre-wrap; }
+.ta.ph { color:#9aa3af; }
+.ta.locked { background:var(--window-bg); border-color:var(--card-border); color:var(--text-muted); }
+.when { display:flex; align-items:center; gap:10px; }
+.when .lbl { color:var(--text-muted); font-size:15px; }
+.when .seg .tab { min-width:0; padding:6px 16px; font-size:15px; }
+.when .seg .tab.dis { color:#a3acb9; }
+.lockline { display:flex; align-items:center; gap:6px; color:var(--text-muted); font-size:14px; margin-left:auto; }
+.rooms { width:300px; display:flex; flex-direction:column; gap:14px; }
+.room { display:flex; align-items:center; gap:10px; height:30px; font-size:16px; }
+.room .cb { width:18px; height:18px; border-radius:3px; background:var(--primary); display:grid; place-items:center; }
+.room .dot { margin-left:auto; width:8px; height:8px; border-radius:50%; background:var(--online); }
+/* Ήχοι */
+.snd { display:flex; flex-direction:column; }
+.srow { display:grid; grid-template-columns: 24px 200px minmax(0,1fr) 44px; align-items:center; column-gap:14px; padding:12px 0; border-bottom:1px solid var(--card-border); }
+.srow:last-child { border-bottom:none; }
+.snd .ic { color:var(--text-muted); display:flex; }
+.snd .nm { font-weight:600; }
+.snd .file { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.snd .file .def { color:var(--text-muted); }
+.snd .dist { color:var(--text-muted); font-size:13.5px; margin-top:2px; white-space:normal; }
+.snd .dist .err { color:#9a6b00; }
+.snd .dur { color:var(--text-muted); text-align:right; font-variant-numeric: tabular-nums; }
+.snd .btns { display:flex; gap:8px; justify-content:flex-end; grid-column: 2 / -1; margin-top:10px; }
+.errl { color:var(--live); font-size:14.5px; grid-column: 2 / -1; margin-top:8px; }
+.pill.dis { color:#a3acb9; border-color:var(--card-border); }
+.pill.playing { border-color:var(--primary); color:var(--primary); background:var(--primary-light); }
+.prog { height:4px; background:#e3e7ee; border-radius:2px; margin-top:6px; width:220px; } .prog b { display:block; height:4px; width:45%; background:var(--primary); border-radius:2px; }
+
+.when .seg .tab { white-space:nowrap; }
+.pop { width:760px; height:400px; }
+.pop .anim img { width:230px; height:230px; }
+.pop .anim .ring { width:230px; height:230px; display:grid; place-items:center; }
+.pop .txt .msg.scroll { flex:1; min-height:0; overflow:hidden; padding-right:18px; margin-bottom:12px; }
+.pop .txt .msg.scroll::-webkit-scrollbar { width:8px; } .pop .txt .msg.scroll::-webkit-scrollbar-thumb { background:#c3cad6; border-radius:4px; }
+.pop .txt { position:relative; }
+.fakebar { position:absolute; right:14px; top:28px; bottom:86px; width:8px; border-radius:4px; background:#eef1f5; }
+.fakebar b { display:block; height:55%; background:#c3cad6; border-radius:4px; }
+.pop .tb .x.off { opacity:.85; }
+.logs { flex:1; min-height:0; display:flex; flex-direction:column; }
+.logs .tools { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.logs .tools .right { margin-left:auto; color:var(--text-muted); font-size:14.5px; }
+.lg-day { color:var(--text-muted); font-weight:600; font-size:14.5px; padding:12px 0 4px; }
+.lg-row { display:grid; grid-template-columns: 56px 24px 200px minmax(0,1fr) 60px 24px; gap:12px; align-items:center; padding:7px 8px; border-radius:6px; }
+.lg-row.sel { background:var(--primary-light); align-items:start; row-gap:10px; padding:9px 8px 12px; }
+.lg-row .fulltx { white-space:pre-wrap; color:var(--text); line-height:1.45; overflow:visible; display:block; }
+.lg-row.sel .tx { white-space:normal; }
+.lg-row .cp { grid-column:4 / 7; display:flex; justify-content:flex-end; }
+.lg-row .chev { color:var(--text-muted); display:flex; } .lg-row .chev svg { width:16px; height:16px; }
+.lg-exp { background:#f7f9fc; border:1px solid var(--primary-light); border-top:none; border-radius:0 0 6px 6px; padding:12px 16px 14px 100px; display:flex; flex-direction:column; gap:10px; }
+.lg-exp .full { white-space:pre-wrap; line-height:1.45; }
+.lg-exp .meta { display:flex; align-items:center; gap:10px; color:var(--text-muted); font-size:14.5px; }
+.lg-exp .meta .pill { margin-left:auto; }
+.lg-row .t { font-variant-numeric:tabular-nums; }
+.lg-row .ic { color:var(--text-muted); display:flex; } .lg-row .ic svg { width:18px; height:18px; }
+.lg-row .rooms { color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lg-row .tx { color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+.lg-row .tx { cursor:pointer; } .lg-row .tx .mode { color:var(--text); }
+.lg-row .more { color:var(--text-muted); display:flex; justify-content:center; position:relative; } .lg-row .more svg { width:18px; height:18px; }
+.lg-row .more .hid { visibility:hidden; }
+.menu { position:absolute; right:0; top:26px; background:#fff; border:1px solid var(--card-border); border-radius:8px; box-shadow:0 6px 20px rgba(31,41,55,.18); padding:6px; z-index:5; min-width:170px; }
+.menu .mi { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:6px; color:var(--live); white-space:nowrap; font-size:15px; }
+.menu .mi svg { width:18px; height:18px; }
+.menu .mi.hov { background:#fdecec; }
+.lg-row .d { text-align:right; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.lg-row .live { color:var(--live); }
+.det dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:9px 20px; margin:0; }
+.det dt { color:var(--text-muted); } .det dd { margin:0; }
+.det .msgbox { border:1px solid var(--card-border); background:#fff; border-radius:6px; padding:10px 12px; white-space:pre-wrap; line-height:1.45; max-height:180px; overflow:auto; }
+.hist { width:788px; height:738px; background:var(--window-bg); padding:22px; display:flex; flex-direction:column; gap:14px; }
+.hist .hrow { display:grid; grid-template-columns:56px 26px minmax(0,1fr) auto; gap:10px; align-items:start; padding:4px 0; }
+.hist .hrow .sub { grid-column:3 / 5; color:var(--text-muted); font-size:15px; white-space:pre-wrap; line-height:1.4; margin-top:-2px; }
+
+.view { display:none; } .view.on { display:block; }
+.bigwrap { display:flex; flex-direction:column; align-items:center; gap:10px; margin:6px 0 14px; }
+.bigcode { display:flex; align-items:center; gap:14px; padding:16px 34px; border:1.5px solid #c9d8ec; background:#f3f7fc;
+  border-radius:14px; font-family:var(--mono); font-size:38px; font-weight:600; letter-spacing:.12em; color:var(--primary-dark, #164a80); }
+.bigcode .sep { width:18px; height:3px; border-radius:2px; background:var(--text-muted); font-size:0; }
+.bigcode.hidden { color:var(--text-muted); letter-spacing:.18em; }
+.bigtools { display:flex; align-items:center; gap:12px; } .bigtools .eye { color:var(--text-muted); display:flex; }
+.lg-row.mix { grid-template-columns: 56px 24px 230px minmax(0,1fr) 60px 20px; }
+.lg-row.pc { cursor:pointer; }
+.lg-row.pc .tx b { color:#b26a00; font-weight:600; }
+.lg-row.pc.hov { background:var(--primary-light); } .lg-row.pc .go { color:var(--primary); display:flex; }
+</style></head><body><section class="view" id="certs" data-nav="sec"><div class="app"><nav class="sidebar">
+    <div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span><span style="line-height:1.15">School Intercom<br><span style="font-size:14px;color:var(--text-muted);font-weight:400">Manager</span></span></div>
+    <span class="nav" id="nav-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Κεντρική</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Αίθουσες</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/></svg>Ανακοινώσεις</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Σενάρια</span>
+    <span class="nav" id="nav-logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Καταγραφές</span>
+    <span class="nav" id="nav-sec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>Ασφάλεια</span>
+    <span class="nav" id="nav-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ρυθμίσεις</span>
+  </nav><main class="main"><div class="head"><h1>Ασφάλεια</h1><span class="status">Συνδεδεμένος (Κύριος)</span></div><div class="tabs"><span class="tab">Υπολογιστές</span><span class="tab on">Πιστοποιητικά</span></div><div class="card" style="width:860px"><h2>Ταυτότητα Manager</h2><dl class="kv">
+<dt>Όνομα</dt><dd>school-intercom-director</dd>
+<dt>Αποτύπωμα SHA-256</dt><dd><div class="fp-row"><span class="mono fp">5B:B5:••:••:••:••:••:••:••:••:••:••:••:••:••:••<br>••:••:••:••:••:••:••:••:••:••:••:••:••:••:F5:3A</span><span style="margin-left:auto;color:var(--text-muted);display:flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:24px;height:24px;flex:none"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Αντιγραφή</span></div></dd>
+<dt>Δημιουργήθηκε</dt><dd>02/12/2026 23:07</dd><dt>Λήξη</dt><dd>Χωρίς λήξη</dd>
+<dt>Κλειδί</dt><dd>ECDSA P-256 · <span class="ok">Κρυπτογραφημένο (DPAPI)</span></dd>
+<dt>Μητρώο</dt><dd>v29 · 28 υπολογιστές · <span class="ok">υπογραφή έγκυρη</span></dd>
+</dl></div><div class="card" style="width:860px"><h2>Κωδικός εγκατάστασης</h2>
+<div class="bigwrap"><div class="bigcode hidden"><span class="grp">••••</span><span class="sep">–</span><span class="grp">••••</span><span class="sep">–</span><span class="grp">••••</span></div>
+<div class="bigtools"><span class="eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:24px;height:24px;flex:none"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Αντιγραφή</span></div></div>
+<div class="row" style="align-items:flex-end;margin-top:6px"><dl class="kv" style="margin:0">
+<dt>Ισχύει από</dt><dd>02/12/2026 23:12</dd>
+<dt>Χρησιμοποιήθηκε</dt><dd>28 φορές · τελευταία σήμερα 23:12 (Αίθουσα Μουσικής · Laptop)</dd></dl>
+<button class="act" style="margin-left:auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>Νέος κωδικός…</button></div></div></main></div></section><section class="view" id="certs-shown" data-nav="sec"><div class="app"><nav class="sidebar">
+    <div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span><span style="line-height:1.15">School Intercom<br><span style="font-size:14px;color:var(--text-muted);font-weight:400">Manager</span></span></div>
+    <span class="nav" id="nav-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Κεντρική</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Αίθουσες</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/></svg>Ανακοινώσεις</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Σενάρια</span>
+    <span class="nav" id="nav-logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Καταγραφές</span>
+    <span class="nav" id="nav-sec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>Ασφάλεια</span>
+    <span class="nav" id="nav-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ρυθμίσεις</span>
+  </nav><main class="main"><div class="head"><h1>Ασφάλεια</h1><span class="status">Συνδεδεμένος (Κύριος)</span></div><div class="tabs"><span class="tab">Υπολογιστές</span><span class="tab on">Πιστοποιητικά</span></div><div class="card" style="width:860px"><h2>Ταυτότητα Manager</h2><dl class="kv">
+<dt>Όνομα</dt><dd>school-intercom-director</dd>
+<dt>Αποτύπωμα SHA-256</dt><dd><div class="fp-row"><span class="mono fp">5B:B5:••:••:••:••:••:••:••:••:••:••:••:••:••:••<br>••:••:••:••:••:••:••:••:••:••:••:••:••:••:F5:3A</span><span style="margin-left:auto;color:var(--text-muted);display:flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:24px;height:24px;flex:none"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Αντιγραφή</span></div></dd>
+<dt>Δημιουργήθηκε</dt><dd>02/12/2026 23:07</dd><dt>Λήξη</dt><dd>Χωρίς λήξη</dd>
+<dt>Κλειδί</dt><dd>ECDSA P-256 · <span class="ok">Κρυπτογραφημένο (DPAPI)</span></dd>
+<dt>Μητρώο</dt><dd>v29 · 28 υπολογιστές · <span class="ok">υπογραφή έγκυρη</span></dd>
+</dl></div><div class="card" style="width:860px"><h2>Κωδικός εγκατάστασης</h2>
+<div class="bigwrap"><div class="bigcode"><span class="grp">7S6B</span><span class="sep">–</span><span class="grp">BVWS</span><span class="sep">–</span><span class="grp">YNYU</span></div>
+<div class="bigtools"><span class="eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:24px;height:24px;flex:none"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Αντιγραφή</span></div></div>
+<div class="row" style="align-items:flex-end;margin-top:6px"><dl class="kv" style="margin:0">
+<dt>Ισχύει από</dt><dd>02/12/2026 23:12</dd>
+<dt>Χρησιμοποιήθηκε</dt><dd>28 φορές · τελευταία σήμερα 23:12 (Αίθουσα Μουσικής · Laptop)</dd></dl>
+<button class="act" style="margin-left:auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>Νέος κωδικός…</button></div></div></main></div></section><section class="view" id="logs-pcs" data-nav="logs"><div class="app"><nav class="sidebar">
+    <div class="brand"><span class="brand-icon"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="#fff"/><circle cx="10" cy="10" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/></svg></span><span style="line-height:1.15">School Intercom<br><span style="font-size:14px;color:var(--text-muted);font-weight:400">Manager</span></span></div>
+    <span class="nav" id="nav-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Κεντρική</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Αίθουσες</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/></svg>Ανακοινώσεις</span>
+    <span class="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Σενάρια</span>
+    <span class="nav" id="nav-logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Καταγραφές</span>
+    <span class="nav" id="nav-sec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>Ασφάλεια</span>
+    <span class="nav" id="nav-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ρυθμίσεις</span>
+  </nav><main class="main"><div class="head"><h1>Καταγραφές</h1><span class="status">Συνδεδεμένος (Κύριος)</span></div><div class="card logs"><h2><span></span><span class="right">Τελευταίοι 12 μήνες</span></h2><div class="lg-day">Σήμερα, Πέμπτη 3/12</div><div class="lg-row mix pc hov"><span class="t">00:58</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m9 10 2 2 4-4"/></svg></span><span class="rooms">Αίθουσα Μουσικής · Laptop</span><span class="tx">Εγκρίθηκε αυτόματα · κωδικός εγκατάστασης · DESKTOP-4H2KX · 192.168.1.63</span><span class="d"></span><span class="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;flex:none"><path d='m9 6 6 6-6 6'/></svg></span></div><div class="lg-row mix pc"><span class="t">00:41</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></span><span class="rooms">Εργαστήριο · PC06</span><span class="tx">Εγκρίθηκε αυτόματα · κλώνος του Εργαστήριο · Πρότυπο · DESKTOP-Q81LM · 192.168.1.47</span><span class="d"></span><span class="go"></span></div><div class="lg-day">Χθες, Τετάρτη 2/12</div><div class="lg-row mix pc"><span class="t">20:15</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></span><span class="rooms">C2627-Γ1 · Board1</span><span class="tx">Αίτηση αλλαγής σε C2627-Γ2 · Board1 · <b>εκκρεμεί</b></span><span class="d"></span><span class="go"></span></div><div class="lg-row mix pc"><span class="t">19:02</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m9 10 2 2 4-4"/></svg></span><span class="rooms">C2627-Γ1 · Board2</span><span class="tx">Εγκρίθηκε αυτόματα · νέα ταυτότητα του C2627-Γ1 · Board1 · BOARD-G1 · 192.168.1.22</span><span class="d"></span><span class="go"></span></div><div class="lg-row mix pc"><span class="t">12:30</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></span><span class="rooms">Εργαστήριο · PC03</span><span class="tx">Ανακλήθηκε · νέος κωδικός εγκατάστασης</span><span class="d"></span><span class="go"></span></div><div class="lg-row mix"><span class="t">10:58</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg></span><span class="rooms">Όλες (15)</span><span class="tx">Λόγω της βροχής, το διάλειμμα των 11:00 θα γίνει μέσα στις αίθουσες. Οι μαθητές παραμένουν στις τάξεις τους.</span><span class="d">1:12</span><span class="go"></span></div><div class="lg-row mix"><span class="t">09:41</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg></span><span class="rooms">C2627-B1, C2627-B2</span><span class="tx">Οι μαθητές της Β τάξης να κατέβουν στο προαύλιο για τη φωτογράφιση.</span><span class="d">0:38</span><span class="go"></span></div><div class="lg-row mix pc"><span class="t">09:10</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></span><span class="rooms">Α1 · PC</span><span class="tx">Αίτηση αλλαγής σε Α2 · PC · εγκρίθηκε</span><span class="d"></span><span class="go"></span></div><div class="lg-row mix"><span class="t">08:05</span><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex:none"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg></span><span class="rooms">Όλες (15)</span><span class="tx">Ζωντανή ανακοίνωση χωρίς κείμενο</span><span class="d">0:45</span><span class="go"></span></div></div></main></div></section>
+<script>const v = location.hash.slice(1) || 'certs'; const s = document.getElementById(v); s.classList.add('on');
+s.querySelectorAll('.nav').forEach(n => n.classList.remove('on'));
+const n = s.querySelector('#nav-' + s.dataset.nav); if (n) n.classList.add('on');</script></body></html>

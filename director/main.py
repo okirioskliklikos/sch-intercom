@@ -36,6 +36,7 @@ from shared.update_protocol import UPDATE_PORT
 from shared.enrollment import EnrollmentServer, ENROLL_PORT, SPONSOR_RESET
 from shared.install_code import InstallCodeStore, store_path as install_code_path
 from director.auto_approvals import AutoApprovals, path_for as auto_approvals_path
+from director.computer_events import ComputerEvents, approved_hook
 from shared.discovery import announce, director_id, DISCOVERY_PORT
 from shared.identity import ProtocolMismatch, receive_hello_details, send_welcome
 from shared.change_request import DIRECTOR_FILE as CHANGES_FILE, ChangeRequests
@@ -364,9 +365,14 @@ class RegistryTrust:
         self.reports = RegistryReports()
         #: 5C2: αιτήματα αλλαγής αίθουσας/ονόματος· ο broadcaster δίνεται με το ``attach``.
         self._broadcaster: AudioBroadcaster | None = None
+        #: Καταγραφές: γεγονότα υπολογιστών (απόφαση χρήστη 3/12/2026)· το ``main`` βάζει
+        #: το ίδιο `AnnouncementLog` με το GUI. Χωρίς αυτό: τίποτα.
+        self.events = ComputerEvents(None)
         self.changes = ChangeRequests(registry.path.with_name(CHANGES_FILE),
                                       apply=self._apply_change,
-                                      log=lambda line: print(line, flush=True))
+                                      log=lambda line: print(line, flush=True),
+                                      on_event=lambda kind, request:
+                                      self.events.change(kind, request))
         #: 5C3: «Νέα ταυτότητα στο <IP>»: client_id → (token, λήξη, IP). Το token γυρίζει
         #: στο αίτημα εγγραφής της νέας ταυτότητας, ώστε να εγκριθεί χωρίς κωδικό.
         self._identity_tokens: dict[str, tuple[str, float, str]] = {}
@@ -479,10 +485,14 @@ class RegistryTrust:
             broadcaster.update_client_info(client_id, info["room"], info["name"])
             return info
 
-    def revoke(self, client_id: str, broadcaster: AudioBroadcaster) -> None:
+    def revoke(self, client_id: str, broadcaster: AudioBroadcaster, *,
+               new_code: bool = False) -> None:
         with self.registry.lock:
             require_primary(load_manager_state(self._manager_state_path))
+            entry = self.registry.approved_entry(client_id)
             self.registry.revoke(client_id)
+            if entry is not None:
+                self.events.revoked(entry, new_code=new_code)
             self.reports.forget(client_id)
             self.changes.forget(client_id)
             broadcaster.disconnect_client(client_id)
@@ -761,7 +771,10 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                           "[confirm]", flush=True)
             elif command == "revoke" and values and revoke is not None and (
                     len(values) == 1 or values[1:] == ["new-code"]):
-                revoke(values[0])
+                if len(values) == 2:
+                    revoke(values[0], new_code=True)   # η γραμμή στις Καταγραφές το λέει
+                else:
+                    revoke(values[0])
                 print(f"Ανακλήθηκε ο Client {values[0]}", flush=True)
                 if len(values) == 2 and enrollment is not None:
                     require_primary(load_manager_state(state_path))
@@ -992,9 +1005,13 @@ def main() -> None:
         if args.test_install_code:
             codes.regenerate(args.test_install_code)
         approvals = AutoApprovals(auto_approvals_path(args.registry_file))
+        # Καταγραφές: ένα αρχείο για ανακοινώσεις και γεγονότα υπολογιστών (GUI και χωρίς GUI).
+        from director.announcement_log import AnnouncementLog, log_path
+        event_log = AnnouncementLog(log_path(Path(args.registry_file).parent)).load()
+        trust.events = ComputerEvents(event_log)
         enrollment = EnrollmentServer(args.tls_cert, args.tls_key, trust, codes,
                                       host=args.host, port=args.enrollment_port,
-                                      on_approved=approvals.add)
+                                      on_approved=approved_hook(approvals, trust.events))
         last_seen = LastSeenStore(last_seen_path(args.registry_file))
         updates = make_update_server(args, trust)
         if args.gui:
@@ -1003,7 +1020,7 @@ def main() -> None:
                                    stream_microphone=stream_microphone,
                                    enrollment=enrollment, trust=trust, last_seen=last_seen,
                                    release_lock=lock.close, updates=updates,
-                                   approvals=approvals))
+                                   approvals=approvals, event_log=event_log))
             return
 
         broadcaster = AudioBroadcaster(max_clients=MAX_CLIENTS, on_event=lambda s: print(s, flush=True))
@@ -1036,7 +1053,8 @@ def main() -> None:
             gate.open()
             commands = threading.Thread(
                 target=command_loop, args=(broadcaster, stop, stats),
-                kwargs={"revoke": lambda cid: trust.revoke(cid, broadcaster),
+                kwargs={"revoke": lambda cid, new_code=False: trust.revoke(
+                    cid, broadcaster, new_code=new_code),
                         "enrollment": enrollment, "trust": trust, "approvals": approvals,
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),

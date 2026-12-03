@@ -204,16 +204,19 @@ class ChangeRequests:
 
     ``apply(client_id, room, name)``: η πραγματική αλλαγή στο μητρώο (ελέγχει και τον
     ρόλο Κύριος)· ``notify(client_id, status)``: ενημέρωση του Client αν είναι online.
+    ``on_event(kind, request)``: ``"submitted"`` / ``"decided"`` για τις Καταγραφές.
     """
 
     def __init__(self, path: Path | None, *, apply: Callable[[str, str, str], object]
                  | None = None, notify: Callable[[str, dict], None] | None = None,
-                 clock: Callable[[], float] = time.time, log=print):
+                 clock: Callable[[], float] = time.time, log=print,
+                 on_event: Callable[[str, "ChangeRequest"], None] | None = None):
         self.path = Path(path) if path is not None else None
         self.apply = apply
         self.notify = notify or (lambda client_id, status: None)
         self.clock = clock
         self.log = log
+        self.on_event = on_event
         self._lock = threading.RLock()
         self._items: dict[str, ChangeRequest] = {}
         self._load()
@@ -279,9 +282,11 @@ class ChangeRequests:
             if client_id not in self._items and len(self._items) >= MAX_REQUESTS:
                 oldest = min(self._items, key=lambda key: self._items[key].created)
                 del self._items[oldest]
-            self._items[client_id] = ChangeRequest(client_id, room, name, current_room,
-                                                   current_name, self.clock())
+            request = ChangeRequest(client_id, room, name, current_room, current_name,
+                                    self.clock())
+            self._items[client_id] = request
             self._save()
+        self._event("submitted", request)
         self.log(f"[Αλλαγές] Αίτημα {current_room} · {current_name} → {room} · {name} "
                  f"({client_id[:8]})")
         return {"state": PENDING, "room": room, "name": name}
@@ -331,6 +336,7 @@ class ChangeRequests:
                                     APPROVED if approve else DENIED, self.clock())
             self._items[client_id] = decided
             self._save()
+        self._event("decided", decided)
         self.log(f"[Αλλαγές] {'Εγκρίθηκε' if approve else 'Απορρίφθηκε'}: "
                  f"{request.old_room} · {request.old_name} → {request.room} · {request.name}")
         try:
@@ -339,6 +345,22 @@ class ChangeRequests:
         except Exception as exc:  # noqa: BLE001 — η απόφαση έχει ήδη αποθηκευτεί
             self.log(f"[Αλλαγές] Ο Client δεν ενημερώθηκε τώρα: {exc}")
         return decided
+
+    def _event(self, kind: str, request: "ChangeRequest") -> None:
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(kind, request)
+        except Exception as exc:  # noqa: BLE001 — η καταγραφή δεν σταματά το αίτημα
+            self.log(f"[Αλλαγές] Δεν γράφτηκε στις Καταγραφές: {exc}")
+
+    def is_pending(self, client_id: str, created: float) -> bool:
+        """Για τις Καταγραφές: περιμένει ακόμα αυτό ακριβώς το αίτημα;"""
+        with self._lock:
+            request = self._items.get(client_id)
+            return request is not None and request.state == PENDING and \
+                abs(request.created - created) < 1e-3 and \
+                self.clock() - request.created < REQUEST_TTL
 
     def forget(self, client_id: str) -> None:
         """Ο υπολογιστής ανακλήθηκε: το αίτημά του δεν έχει πια νόημα."""
