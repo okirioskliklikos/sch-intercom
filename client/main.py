@@ -1157,7 +1157,8 @@ def main() -> None:
         seen = load_seen(args.registry_seen_file, key)
         manager_host = peer_host(connection)
         try:
-            send_hello(connection, ident["client_id"], ident["room"], seen=seen)
+            send_hello(connection, ident["client_id"], ident["room"], seen=seen,
+                       host=socket.gethostname())
             welcome = receive_welcome(connection)
         except ProtocolMismatch:
             # Ασύμβατο πρωτόκολλο ήχου: η ενημέρωση είναι ο τρόπος να ξανασυνδεθεί.

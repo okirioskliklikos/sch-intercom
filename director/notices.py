@@ -6,6 +6,7 @@ Manager (mockup 4.3C2, απόφαση χρήστη 24/11/2026). Τα δεδομ�
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from html import escape
 from shared.room_names import room_title
 
@@ -17,6 +18,13 @@ DUPLICATE_HINT = "Στον έναν από τους δύο:"
 #: 5C3 (mockup 5C): η ενέργεια είναι στο ⋮ του υπολογιστή, όχι πια εντολή στον Client.
 DUPLICATE_COMMAND = "«Νέα ταυτότητα στο <IP>»"
 DUPLICATE_HINT_END = "από το ⋮ του υπολογιστή και νέα έγκριση"
+
+
+def address_label(ip: str, host: str = "", *, html: bool = False) -> str:
+    """«192.168.1.40 · LAB-PC05» (όνομα Windows σε bold στο HTML)· σκέτη IP χωρίς όνομα."""
+    if not html:
+        return f"{ip} · {host}" if host else ip
+    return f"{escape(ip)} · <b>{escape(host)}</b>" if host else escape(ip)
 
 
 def _label(room: str, name: str | None) -> str:
@@ -37,17 +45,23 @@ def full_html(waiting: list[tuple[str, str, str]], limit: int) -> str | None:
 
 
 def duplicate_html(duplicates: list[tuple[str, str, tuple[str, ...]]],
-                   names: dict[str, str] | None = None, *, hint_size: str = "small") -> str | None:
+                   names: dict[str, str] | None = None, *, hint_size: str = "small",
+                   hosts: Callable[[str, str], str] | None = None) -> str | None:
     """Ίδια ταυτότητα σε 2 υπολογιστές (αίθουσα · όνομα, IP) και τι κάνει ο χρήστης, ή None.
 
     ``names``: όνομα υπολογιστή ανά UUID (από το μητρώο ή τη σύνδεση). ``hint_size``:
-    μέγεθος της δεύτερης γραμμής (CSS, π.χ. "10.8pt").
+    μέγεθος της δεύτερης γραμμής (CSS, π.χ. "10.8pt"). ``hosts(client_id, ip)``: όνομα
+    Windows κάθε σύνδεσης (mockup aithouses/v2: «IP · **όνομα**»).
     """
     if not duplicates:
         return None
     names = names or {}
+    def shown(client_id: str, addresses: tuple[str, ...]) -> str:
+        return ", ".join(address_label(ip, hosts(client_id, ip) if hosts else "", html=True)
+                         for ip in addresses)
+
     items = "· ".join(
-        f"<b>{escape(_label(room, names.get(client_id)))}</b> ({escape(', '.join(addresses))})"
+        f"<b>{escape(_label(room, names.get(client_id)))}</b> ({shown(client_id, addresses)})"
         for client_id, room, addresses in duplicates)
     return (f"Ίδια ταυτότητα σε 2 υπολογιστές: {items}"
             f"<br><span style='font-size:{hint_size}'>{DUPLICATE_HINT} "
@@ -55,8 +69,11 @@ def duplicate_html(duplicates: list[tuple[str, str, tuple[str, ...]]],
             f"{DUPLICATE_HINT_END}</span>")
 
 
-def duplicate_tooltip(addresses: tuple[str, ...]) -> str:
-    """Tooltip της γραμμής υπολογιστή: «Ίδια ταυτότητα από <b>IP</b> και <b>IP</b>»."""
-    shown = [f"<b>{escape(address)}</b>" for address in addresses]
+def duplicate_tooltip(addresses: tuple[str, ...], hosts: dict[str, str] | None = None) -> str:
+    """Tooltip της γραμμής υπολογιστή: «Ίδια ταυτότητα από <b>IP</b> · <b>όνομα</b> και …»."""
+    hosts = hosts or {}
+    shown = [f"<b>{escape(address)}</b>" + (f" · <b>{escape(hosts[address])}</b>"
+                                             if hosts.get(address) else "")
+             for address in addresses]
     joined = ", ".join(shown[:-1]) + " και " + shown[-1] if len(shown) > 1 else "".join(shown)
     return f"Ίδια ταυτότητα από {joined}"

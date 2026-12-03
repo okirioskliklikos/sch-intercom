@@ -860,7 +860,8 @@ class DirectorWindow(QMainWindow):
         names = getattr(broadcaster, "client_names", dict)()
         # Δεύτερη γραμμή («Στον έναν…») λίγο μικρότερη, όπως το «small» των καρτών.
         hint = f"{self.duplicate_bar.text.font().pointSizeF() * 0.9:.1f}pt"
-        text = duplicate_html(duplicates, names, hint_size=hint)
+        text = duplicate_html(duplicates, names, hint_size=hint,
+                              hosts=getattr(broadcaster, "host_for", None))
         self.duplicate_bar.setVisible(text is not None)
         if text is not None:
             self.duplicate_bar.set_text(text)

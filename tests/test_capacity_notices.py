@@ -50,6 +50,19 @@ class TextTests(unittest.TestCase):
                       text)
         self.assertIsNone(duplicate_html([]))
 
+    def test_duplicate_shows_windows_names_bold(self):
+        hosts = {"192.168.1.21": "LAB-PC05", "192.168.1.47": "LAB<7>"}
+        text = duplicate_html([(A, "C2627-Γ1", ("192.168.1.21", "192.168.1.47"))],
+                              {A: "Board1"}, hosts=lambda cid, ip: hosts[ip] if cid == A else "")
+        self.assertIn("(192.168.1.21 · <b>LAB-PC05</b>, 192.168.1.47 · <b>LAB&lt;7&gt;</b>)", text)
+        # Παλιός Client χωρίς όνομα: μόνο η IP.
+        text = duplicate_html([(A, "C2627-Γ1", ("192.168.1.21", "192.168.1.47"))],
+                              {A: "Board1"}, hosts=lambda cid, ip: "")
+        self.assertIn("(192.168.1.21, 192.168.1.47)", text)
+        self.assertEqual(
+            duplicate_tooltip(("192.168.1.21", "192.168.1.47"), {"192.168.1.21": "LAB-PC05"}),
+            "Ίδια ταυτότητα από <b>192.168.1.21</b> · <b>LAB-PC05</b> και <b>192.168.1.47</b>")
+
     def test_tooltip_and_state(self):
         self.assertEqual(duplicate_tooltip(("192.168.1.21", "192.168.1.47")),
                          "Ίδια ταυτότητα από <b>192.168.1.21</b> και <b>192.168.1.47</b>")

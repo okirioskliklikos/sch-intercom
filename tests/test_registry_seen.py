@@ -23,7 +23,8 @@ from shared.client_registry import (RegistryError, SignedClientRegistry, digest,
                                     relation, verify_document)
 from shared.device_identity import create_device_identity
 from shared.identity import (CONNECTION_PROTOCOL, HELLO_MAGIC, WELCOME, WELCOME_MAGIC,
-                             WELCOME_OK, ProtocolMismatch, receive_hello_details,
+                             WELCOME_OK, ProtocolMismatch, clean_host, receive_hello_details,
+                             receive_hello_full,
                              receive_welcome, send_hello, send_welcome)
 from shared.transport_security import client_context, connect_tls
 from tests.tls_support import LocalTLSFixture
@@ -54,6 +55,26 @@ class ProtocolTests(unittest.TestCase):
                          (self.client_id, "Γ1", {"rv": 20, "hash": HASH_A}))
         send_hello(self.left, self.client_id, "Γ1")
         self.assertEqual(receive_hello_details(self.right), (self.client_id, "Γ1", None))
+
+    def test_hello_carries_optional_windows_name(self):
+        # Όνομα Windows για «IP · όνομα» στην ίδια ταυτότητα (mockup aithouses/v2).
+        send_hello(self.left, self.client_id, "Γ1", host=" LAB-PC05\x07 ")
+        self.assertEqual(receive_hello_full(self.right),
+                         (self.client_id, "Γ1", None, "LAB-PC05"))
+        send_hello(self.left, self.client_id, "Γ1", host="Χ" * 100)
+        self.assertEqual(receive_hello_full(self.right)[3], "Χ" * 63)
+        send_hello(self.left, self.client_id, "Γ1")           # παλιός Client: χωρίς όνομα
+        self.assertEqual(receive_hello_full(self.right)[3], "")
+        self.assertEqual(clean_host("\x00\x7f"), "")
+
+    def test_invalid_windows_name_rejected(self):
+        for host in ("", "A" * 64, "A\nB", " A", 5, None):
+            with self.subTest(host=host):
+                raw_hello(self.left, {"client_id": self.client_id, "room": "Γ1",
+                                      "protocol": CONNECTION_PROTOCOL, "seen": None,
+                                      "host": host})
+                with self.assertRaises(ValueError):
+                    receive_hello_full(self.right)
 
     def test_invalid_seen_rejected(self):
         for seen in ({"rv": 0, "hash": HASH_A}, {"rv": 3, "hash": "XYZ"},

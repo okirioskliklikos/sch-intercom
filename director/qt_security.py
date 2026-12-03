@@ -25,7 +25,7 @@ from director.security import (KIND_CHANGE, NEW_IDENTITY, TAG_AUTO, TAG_CHANGE, 
                                TEXT_CHANGES_PRIMARY_ONLY, TEXT_PRIMARY_ONLY,
                                ComputerView, Decision, RequestView, RoleStatus, RoomView,
                                SecurityModel, computers_text)
-from director.notices import duplicate_tooltip
+from director.notices import address_label, duplicate_tooltip
 from director.qt_maintenance import _Dialog, _line_edit
 from shared.ui import icons, theme
 
@@ -325,7 +325,7 @@ class ComputerRow(QWidget):
         state_box.addWidget(self.state)
         layout.addLayout(state_box)
         layout.addWidget(self.menu_button)
-        self._duplicate: tuple[str, ...] = ()
+        self._duplicate: tuple[tuple[str, str], ...] = ()
 
     def update_state(self, computer: ComputerView, now: float) -> None:
         self.computer = computer
@@ -333,18 +333,21 @@ class ComputerRow(QWidget):
         text = computer.state(now)
         if self.state.text() != text:
             self.state.setText(text)
-        if computer.duplicate != self._duplicate:
-            self._duplicate = computer.duplicate
+        hosts = computer.duplicate_hosts
+        key = tuple((ip, hosts.get(ip, "")) for ip in computer.duplicate)
+        if key != self._duplicate:
+            self._duplicate = key
             duplicate = bool(computer.duplicate)
             self.alert.setVisible(duplicate)
             self.state.setStyleSheet(
                 f"color: {theme.LIVE}; font-weight: 500;" if duplicate else "")
-            tip = duplicate_tooltip(computer.duplicate) if duplicate else ""
+            tip = duplicate_tooltip(computer.duplicate, hosts) if duplicate else ""
             for widget in (self.state, self.alert):
                 widget.setToolTip(tip)
-            self._set_identity_actions(computer.duplicate)
+            self._set_identity_actions(computer.duplicate, hosts)
 
-    def _set_identity_actions(self, addresses: tuple[str, ...]) -> None:
+    def _set_identity_actions(self, addresses: tuple[str, ...],
+                              hosts: dict[str, str] | None = None) -> None:
         """Στο ⋮, ανάμεσα σε διαχωριστικά πάνω από την «Ανάκληση…»: «Νέα ταυτότητα στο <IP>…»
         για κάθε IP της διπλής ταυτότητας."""
         menu = self.menu_button.menu()
@@ -360,7 +363,8 @@ class ComputerRow(QWidget):
         revoke = self.actions["revoke"]
         cid = self.computer.client_id
         for ip in addresses:
-            action = QAction(_menu_icon("new_identity"), new_identity_action(ip), menu)
+            action = QAction(_menu_icon("new_identity"),
+                             new_identity_action(ip, (hosts or {}).get(ip, "")), menu)
             action.triggered.connect(lambda _checked=False, ip=ip: self._page.new_identity(cid, ip))
             menu.insertAction(revoke, action)
             self.identity_actions[ip] = action
@@ -446,10 +450,12 @@ class NewIdentityDialog(_Dialog):
     προεπιλογή «Άκυρο»."""
 
     def __init__(self, computer: ComputerView, ip: str, parent=None):
-        super().__init__(f"{NEW_IDENTITY} στο {ip}", parent)
+        hosts = computer.duplicate_hosts
+        super().__init__(f"{NEW_IDENTITY} στο {address_label(ip, hosts.get(ip, ''))}", parent)
         body = self.body
         body.addWidget(_dialog_text(
-            f"Ο υπολογιστής στη διεύθυνση <b>{_esc(ip)}</b>, που τώρα συνδέεται ως "
+            f"Ο υπολογιστής στη διεύθυνση <b>{address_label(ip, hosts.get(ip, ''), html=True)}"
+            f"</b>, που τώρα συνδέεται ως "
             f"<b>{_esc(room_title(computer.room, computer.name))}</b>, θα αποσυνδεθεί, θα "
             "πάρει νέα ταυτότητα με αυτά τα στοιχεία:"))
         row = QHBoxLayout()
@@ -475,7 +481,9 @@ class NewIdentityDialog(_Dialog):
         others = [other for other in computer.duplicate if other != ip]
         if others:
             body.addWidget(_dialog_text(
-                f"Ο άλλος υπολογιστής ({_esc(', '.join(others))}) συνεχίζει κανονικά.",
+                f"Ο άλλος υπολογιστής "
+                f"({_esc(', '.join(address_label(o, hosts.get(o, '')) for o in others))}) "
+                "συνεχίζει κανονικά.",
                 name="small"))
         self.error = _dialog_text("", name="warnText")
         self.error.hide()

@@ -82,6 +82,7 @@ class DemoBroadcaster:
         self.rooms: dict[str, str] = {}
         self.waiting: list[tuple[str, str, str]] = []
         self.duplicates: list[tuple[str, str, tuple[str, ...]]] = []
+        self.hosts: dict[str, str] = {}
 
     def full_waiting(self):
         return list(self.waiting)
@@ -91,6 +92,9 @@ class DemoBroadcaster:
 
     def client_names(self):
         return dict(self.names)
+
+    def host_for(self, client_id, ip):
+        return self.hosts.get(ip, "")
 
     def set_sounds(self, frame):
         return 0
@@ -114,6 +118,7 @@ class DemoBroadcaster:
                            if name == "Board1" and self.rooms[cid] == "C2627-Γ1"]
             self.status[client_id] = ("C2627-Γ1", True, 0.1)
             self.duplicates = [(client_id, "C2627-Γ1", ("192.168.1.21", "192.168.1.47"))]
+            self.hosts = {"192.168.1.21": "BOARD-G1", "192.168.1.47": "DESKTOP-4H2KX"}
 
     def status_snapshot(self):
         return sorted((cid, room, online, age)

@@ -306,13 +306,30 @@ class ManagerFullTests(unittest.TestCase):
 
 
 class DuplicateIdentityTests(unittest.TestCase):
-    def add(self, broadcaster, client_id, ip):
+    def add(self, broadcaster, client_id, ip, host=""):
         """Πραγματικό TCP ζεύγος (ο broadcaster ορίζει TCP_NODELAY)· η IP είναι δηλωμένη."""
         with socket.create_server(("127.0.0.1", 0)) as server:
             theirs = socket.create_connection(server.getsockname())
             ours, _ = server.accept()
         self.addCleanup(theirs.close)
-        self.assertTrue(broadcaster.add_client(ours, client_id, ROOM, (ip, 40000)))
+        self.assertTrue(broadcaster.add_client(ours, client_id, ROOM, (ip, 40000), host=host))
+
+    def test_duplicate_warning_names_windows_computers(self):
+        events = []
+        broadcaster = AudioBroadcaster(on_event=events.append)
+        self.addCleanup(broadcaster.close)
+        now = [0.0]
+        broadcaster.clock = lambda: now[0]
+        client_id = str(uuid.uuid4())
+        for index in range(8):
+            now[0] += 5
+            odd = index % 2
+            self.add(broadcaster, client_id, "10.0.0.11" if odd else "10.0.0.12",
+                     "LAB-PC07" if odd else "LAB-PC05")
+        [warning] = [event for event in events if "ΠΡΟΣΟΧΗ" in event]
+        self.assertIn("10.0.0.11 · LAB-PC07, 10.0.0.12 · LAB-PC05", warning)
+        self.assertEqual(broadcaster.host_for(client_id, "10.0.0.12"), "LAB-PC05")
+        self.assertEqual(broadcaster.host_for(client_id, "10.0.0.99"), "")
 
     def test_two_computers_with_same_identity_warn_once(self):
         events = []
