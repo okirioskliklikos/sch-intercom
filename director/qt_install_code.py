@@ -123,6 +123,7 @@ class InstallCodeCard(QFrame):
         tools = QHBoxLayout(code_row)
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(px(12))
+        tools.addStretch(1)     # το πλαίσιο στο κέντρο της στήλης του (σχόλιο χρήστη 3/12/2026)
         tools.addWidget(self.code, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addStretch(1)     # μάτι και «Αντιγραφή» στοιχισμένα δεξιά, όπως στην Ταυτότητα
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
