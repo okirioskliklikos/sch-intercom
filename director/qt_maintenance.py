@@ -78,6 +78,20 @@ def _remove_button(text: str) -> QPushButton:
     return _button(text, "deny", "trash", theme.LIVE, theme.TRASH_ICON_STROKE)
 
 
+def align_kv_labels(root: QWidget) -> int:
+    """Ίδιο πλάτος πρώτης στήλης σε όλες τις κάρτες κάτω από ``root``: η δεύτερη στήλη
+    ξεκινά παντού στο ίδιο σημείο (σχόλιο χρήστη 3/12/2026). Επιστρέφει το πλάτος."""
+    labels = [label for label in root.findChildren(QLabel) if label.objectName() == "kvLabel"]
+    if not labels:
+        return 0
+    for label in labels:
+        label.setMinimumWidth(0)
+    width = max(label.sizeHint().width() for label in labels)
+    for label in labels:
+        label.setMinimumWidth(width)
+    return width
+
+
 class KeyValues(QGridLayout):
     """Ετικέτα (text_muted) αριστερά, τιμή δεξιά· οι τιμές αλλάζουν με `set`."""
 
@@ -208,9 +222,14 @@ class CertificatesPanel(QWidget):
         page.setContentsMargins(0, 0, 0, 0)
         page.addWidget(_scroll(body))
         self._show_fingerprint(False)
+        align_kv_labels(self)
         self._copied_timer = QTimer(self)
         self._copied_timer.setSingleShot(True)
         self._copied_timer.timeout.connect(lambda: self.copy_button.setText(COPY))
+
+    def showEvent(self, event) -> None:   # noqa: N802 (Qt)
+        align_kv_labels(self)     # μετά από αλλαγή γραμματοσειράς/κλίμακας
+        super().showEvent(event)
 
     def _pair(self, key: str) -> QWidget:
         """«κείμενο · κατάσταση», η κατάσταση σε ok/err χρώμα, όλα αριστερά (σχόλιο 23/11/2026)."""
