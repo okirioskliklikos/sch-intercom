@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
@@ -230,6 +230,33 @@ class CertificatesPanel(QWidget):
     def showEvent(self, event) -> None:   # noqa: N802 (Qt)
         align_kv_labels(self)     # μετά από αλλαγή γραμματοσειράς/κλίμακας
         super().showEvent(event)
+        QTimer.singleShot(0, self.align_code_box)
+
+    def resizeEvent(self, event) -> None:   # noqa: N802 (Qt)
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.align_code_box)
+
+    def align_code_box(self) -> int | None:
+        """Η δεξιά άκρη του πλαισίου του κωδικού εγκατάστασης στην ίδια ευθεία με το τέλος
+        του αποτυπώματος (σχόλιο χρήστη 3/12/2026), σε κάθε κλίμακα και γραμματοσειρά.
+        Επιστρέφει τη διαφορά σε px μετά τη ρύθμιση (0 = ίδια ευθεία) ή None."""
+        box = self.findChild(QFrame, "installCodeBox")
+        holder = box.parentWidget() if box is not None else None
+        layout = holder.layout() if holder is not None else None
+        if layout is None:
+            return None
+        metrics = self.fingerprint.fontMetrics()
+        first = (self.fingerprint.text().splitlines() or [""])[0] or "00:" * 15 + "00"
+        target = self.fingerprint.mapTo(self, QPoint(
+            self.fingerprint.contentsRect().left() + metrics.horizontalAdvance(first), 0)).x()
+        current = box.mapTo(self, QPoint(box.width(), 0)).x()
+        margins = layout.contentsMargins()
+        right = max(0, margins.right() + current - target)
+        if right != margins.right():
+            layout.setContentsMargins(0, 0, right, 0)
+            layout.activate()
+            current = box.mapTo(self, QPoint(box.width(), 0)).x()
+        return current - target
 
     def _pair(self, key: str) -> QWidget:
         """«κείμενο · κατάσταση», η κατάσταση σε ok/err χρώμα, όλα αριστερά (σχόλιο 23/11/2026)."""

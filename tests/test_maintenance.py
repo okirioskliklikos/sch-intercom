@@ -374,6 +374,11 @@ class QtTests(unittest.TestCase):
         self.assertEqual(card.code.text(), "K7QF-M2XP-9ARD")
         card.reveal_button.click()
         self.assertEqual(card.code.text(), CODE_MASKED)
+        # Δεξιά άκρη πλαισίου = τέλος αποτυπώματος (σχόλιο χρήστη 3/12/2026).
+        page.resize(1100, 900)
+        page.show()
+        self.settle()
+        self.assertLessEqual(abs(page.certificates.align_code_box()), 1)
         self.assertTrue(card.rows.values["uses"].text().startswith("1 φορά · τελευταία σήμερα"))
         card.copy_code()
         self.assertEqual(QApplication.clipboard().text(), "K7QF-M2XP-9ARD")

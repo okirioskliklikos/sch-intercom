@@ -127,9 +127,17 @@ class InstallCodeCard(QFrame):
         tools.setSpacing(px(12))
         # Το πλαίσιο πιάνει όλη τη δεύτερη στήλη ως το μάτι, ο κωδικός στο κέντρο του·
         # μάτι και «Αντιγραφή» στοιχισμένα δεξιά, όπως στην Ταυτότητα (σχόλια χρήστη 3/12/2026).
-        tools.addWidget(self.code, 1, Qt.AlignmentFlag.AlignVCenter)
-        tools.addSpacing(px(8))
+        # Η δεξιά άκρη του πλαισίου στην ίδια ευθεία με το τέλος του αποτυπώματος
+        # στην «Ταυτότητα Manager» (σχόλιο χρήστη 3/12/2026): το δεξί περιθώριο το ρυθμίζει
+        # το `CertificatesPanel.align_code_box` σε κάθε κλίμακα.
+        holder = QWidget()
+        holder_layout = QHBoxLayout(holder)
+        holder_layout.setContentsMargins(0, 0, px(12), 0)
+        holder_layout.addWidget(self.code)
+        tools.setSpacing(0)
+        tools.addWidget(holder, 1, Qt.AlignmentFlag.AlignVCenter)
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        tools.addSpacing(px(12))
         tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.rows = KeyValues()
         self.rows.add("code", "Κωδικός", code_row)
