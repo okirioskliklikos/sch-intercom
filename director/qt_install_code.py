@@ -60,6 +60,7 @@ class CodeDisplay(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(px(20), px(6), px(20), px(6))
         row.setSpacing(px(10))
+        row.addStretch(1)
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self.groups: list[QLabel] = []
         for index in range(3):
@@ -73,6 +74,7 @@ class CodeDisplay(QFrame):
             group.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             row.addWidget(group, 0, Qt.AlignmentFlag.AlignVCenter)
             self.groups.append(group)
+        row.addStretch(1)
         self._text = ""
 
     def text(self) -> str:
@@ -123,9 +125,10 @@ class InstallCodeCard(QFrame):
         tools = QHBoxLayout(code_row)
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(px(12))
-        tools.addStretch(1)     # το πλαίσιο στο κέντρο της στήλης του (σχόλιο χρήστη 3/12/2026)
-        tools.addWidget(self.code, 0, Qt.AlignmentFlag.AlignVCenter)
-        tools.addStretch(1)     # μάτι και «Αντιγραφή» στοιχισμένα δεξιά, όπως στην Ταυτότητα
+        # Το πλαίσιο πιάνει όλη τη δεύτερη στήλη ως το μάτι, ο κωδικός στο κέντρο του·
+        # μάτι και «Αντιγραφή» στοιχισμένα δεξιά, όπως στην Ταυτότητα (σχόλια χρήστη 3/12/2026).
+        tools.addWidget(self.code, 1, Qt.AlignmentFlag.AlignVCenter)
+        tools.addSpacing(px(8))
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.rows = KeyValues()
