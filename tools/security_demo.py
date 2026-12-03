@@ -601,7 +601,7 @@ def main() -> None:
                                                "sounds": "Ήχοι"}.get(
                                                    args.tab, "Ενημερώσεις"))
             if args.screenshot:
-                for _ in range(5):
+                for _ in range(12):
                     app.processEvents()
                 window.grab().save(str(args.screenshot))
                 print(f"Στιγμιότυπο: {args.screenshot}")

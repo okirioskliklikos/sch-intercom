@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QToolButton
 
 from director import maintenance as m
 from director.qt_gui import px
-from director.qt_maintenance import COPIED, COPY, KeyValues, _button, _Dialog, _label
+from director.qt_maintenance import (COPY, KeyValues, _button, _Dialog, _label,
+                                    set_copy_state)
 from director.security import (CODE_MASKED, CODE_TITLE, TEXT_CODE_PRIMARY_ONLY,
                                TEXT_NEW_CODE, code_usage_text)
 from shared.install_code import InstallCodeError
@@ -119,6 +120,7 @@ class InstallCodeCard(QFrame):
         self.reveal_button.toggled.connect(self._show_code)
         self.copy_button = _button(COPY, "pill", "copy")
         self.copy_button.clicked.connect(self.copy_code)
+        self.copy_button.setProperty("copyPill", True)
         # Γραμμή «Κωδικός» όπως οι υπόλοιπες· μάτι και «Αντιγραφή» δεξιά από το πλαίσιο
         # (σχόλια χρήστη 3/12/2026).
         code_row = QWidget()
@@ -138,6 +140,7 @@ class InstallCodeCard(QFrame):
         tools.addWidget(holder, 1, Qt.AlignmentFlag.AlignVCenter)
         tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
         tools.addSpacing(px(12))
+        self.copy_gap = tools.itemAt(tools.count() - 1).spacerItem()
         tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.rows = KeyValues()
         self.rows.add("code", "Κωδικός", code_row)
@@ -168,7 +171,7 @@ class InstallCodeCard(QFrame):
         layout.addLayout(actions)
         self._copied_timer = QTimer(self)
         self._copied_timer.setSingleShot(True)
-        self._copied_timer.timeout.connect(lambda: self.copy_button.setText(COPY))
+        self._copied_timer.timeout.connect(lambda: set_copy_state(self.copy_button))
         self._show_code(False)
 
     # ------------------------------------------------------------------ κατάσταση
@@ -207,7 +210,7 @@ class InstallCodeCard(QFrame):
         if self.info is None:
             return
         QGuiApplication.clipboard().setText(self.info["code"])
-        self.copy_button.setText(COPIED)
+        set_copy_state(self.copy_button, True)
         self._copied_timer.start(2000)
 
     def new_code(self) -> None:
