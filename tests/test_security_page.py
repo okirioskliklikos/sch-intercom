@@ -241,8 +241,8 @@ class SecurityModelTests(SecurityFixture, unittest.TestCase):
         self.assertTrue(all(r.auto for r in requests))
         self.assertEqual(requests[0].reason(),
                          "Με κωδικό εγκατάστασης · όνομα Windows <b>DESKTOP-4H2KX</b>")
-        self.assertEqual(requests[1].meta(self.clock.now), "127.0.0.1")
-        self.assertEqual(requests[1].ago(self.clock.now), "πριν 2 λεπτά")
+        self.assertEqual(requests[1].meta(self.clock.now), "")
+        self.assertEqual(requests[1].ago(self.clock.now), "127.0.0.1 · πριν 2 λεπτά")
         self.assertNotIn(CODE, repr(requests))
         # Τα αρχεία καταγραφής επιβιώνουν επανεκκίνηση, μέχρι το «Εντάξει».
         again = AutoApprovals(path_for(self.registry_file))
@@ -426,8 +426,8 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual((row.tag.text(), row.tag.property("tone")), (TAG_AUTO, "ok"))
         self.assertEqual(row.title.text(), "C2627-Γ1 · Board1")
         self.assertIn("DESKTOP-4H2KX", row.reason.text())
-        self.assertEqual(row.meta.text(), "127.0.0.1")
-        self.assertEqual(row.ago.text(), "μόλις τώρα")   # πάνω δεξιά
+        self.assertEqual(row.meta.text(), "")
+        self.assertEqual(row.ago.text(), "127.0.0.1 · μόλις τώρα")   # πάνω δεξιά
         self.assertEqual(self.page.request_count.text(), "1 αίτηση")
         self.assertIn(client_id, self.page.computer_rows)  # ήδη εγκεκριμένος
         self.assertFalse(any(CODE in text for text in self.page.visible_texts()))

@@ -309,14 +309,16 @@ class RequestView:
         return text
 
     def ago(self, now: float) -> str:
-        """Πάνω δεξιά στην κάρτα: «πριν 4 λεπτά» / «μόλις τώρα»."""
+        """Πάνω δεξιά στην κάρτα: «192.168.1.5 · πριν 4 λεπτά» / «μόλις τώρα»."""
+        if self.auto and self.ip:
+            return f"{self.ip} · {ago_text(now - self.created)}"
         return ago_text(now - self.created)
 
     def meta(self, now: float) -> str:
         """Κάτω γραμμή της κάρτας· ο χρόνος («πριν …») πάει πάνω δεξιά (``ago``, σχόλιο
         χρήστη 3/12/2026)."""
         if self.auto:
-            return self.ip
+            return ""      # η IP πάει πάνω δεξιά, πριν από τον χρόνο (σχόλιο χρήστη 3/12/2026)
         text = f"ID {self.short_id} · {expires_text(self.expires, now)}"
         if not self.online:
             text += f" · {TEXT_OFFLINE}"
