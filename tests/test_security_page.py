@@ -299,7 +299,7 @@ class SecurityModelTests(SecurityFixture, unittest.TestCase):
         self.assertFalse(rooms[1].online)
         self.assertEqual(rooms[2].computers[0].client_id, d)
         self.assertEqual(rooms[2].state(now), TEXT_NEVER)
-        self.assertEqual(self.model.totals(rooms), "4 υπολογιστές · 1 online")
+        self.assertEqual(self.model.totals(rooms), "4 υπολογιστές · 3 αίθουσες · 1 online")
 
     def test_live_status_counts_before_store_catches_up(self):
         a = self.approve("Γ1", "PC", "a")
@@ -365,6 +365,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.window.show()
         self.window.show_page("security")
         self.page = self.window.security_page
+        self.rooms = self.window.rooms_page
 
     def ask(self, title, label, value):
         self.asked.append((title, value))
@@ -381,7 +382,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
     def test_selected_tab_text_fits_in_bold(self):
         # Windows 24/11/2026: το έντονο «Υπολογιστές» κοβόταν αριστερά-δεξιά.
         from PySide6.QtGui import QFont, QFontMetrics
-        for tab in (self.page.tab_computers, self.page.tab_certificates):
+        for tab in (self.page.tab_requests, self.page.tab_certificates):
             bold = QFont(tab.font())
             bold.setWeight(QFont.Weight.DemiBold)
             needed = QFontMetrics(bold).horizontalAdvance(tab.text())
@@ -398,23 +399,29 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual((window.current_page, window.page_title.text()),
                          ("home", "Κεντρική λειτουργία"))
         self.assertFalse(window.nav_buttons["security"].isChecked())
-        for key in ("rooms", "announcements", "scenarios", "logs", "settings"):
+        for key in ("announcements", "scenarios", "logs", "settings"):
             self.assertFalse(window.nav_buttons[key].isEnabled())
+        # Αίθουσες: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026).
+        window.nav_buttons["rooms"].click()
+        self.assertEqual((window.current_page, window.page_title.text()), ("rooms", "Αίθουσες"))
+        self.assertIs(window.pages.currentWidget(), self.rooms)
         keys = list(window.nav_buttons)
         self.assertEqual(keys.index("security") + 1, keys.index("settings"))
 
     def test_tabs_and_no_port_controls(self):
         page = self.page
-        self.assertTrue(page.tab_computers.isChecked())
+        self.assertTrue(page.tab_requests.isChecked())
         self.assertFalse(page.tab_certificates.isEnabled())
         for name in ("port_button", "port_label", "port_dot", "toggle_port"):
             self.assertFalse(hasattr(page, name), name)
         self.assertFalse(page.port_notice.isVisible())
         self.assertEqual(page.port_notice.text(), "")
-        # Κεφαλίδα ενότητας: τίτλος + ένδειξη πλήθους (κενή χωρίς αιτήματα), χωρίς κουμπιά.
+        # Χωρίς τίτλο (το tab λέει «Αιτήσεις»): μόνο ένδειξη πλήθους, κενή χωρίς αιτήματα.
         head = page.request_count.parentWidget()
         visible = [w.text() for w in head.findChildren(QLabel) if w.isVisibleTo(page)]
-        self.assertEqual(visible, ["Αιτήσεις", ""])
+        self.assertEqual(visible, [""])
+        self.assertEqual(page.tab_requests.text(), "Αιτήσεις")
+        self.assertFalse(page.no_requests.isHidden())
         self.assertTrue(page.dismiss_all_button.isHidden())
 
     def test_auto_card_shows_how_and_ok_dismisses(self):
@@ -429,12 +436,14 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual(row.meta.text(), "")
         self.assertEqual(row.ago.text(), "127.0.0.1 · μόλις τώρα")   # πάνω δεξιά
         self.assertEqual(self.page.request_count.text(), "1 αίτηση")
-        self.assertIn(client_id, self.page.computer_rows)  # ήδη εγκεκριμένος
+        self.rooms.refresh()
+        self.assertIn(client_id, self.rooms.computer_rows)  # ήδη εγκεκριμένος
         self.assertFalse(any(CODE in text for text in self.page.visible_texts()))
         row.ok.click()
         self.assertEqual(self.page.request_rows, {})
         self.assertFalse(self.page.no_requests.isHidden())
-        self.assertIn(client_id, self.page.computer_rows)
+        self.rooms.refresh()
+        self.assertIn(client_id, self.rooms.computer_rows)
 
     def test_ok_all_only_with_more_than_one_card(self):
         self.submit(name="A", device="a")
@@ -454,15 +463,16 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.broadcaster.online[a] = ("C2627-Γ1", 0.1)
         self.broadcaster.offline[b] = ("C2627-Γ1", 7200.0)
         self.last_seen.update(self.broadcaster.status_snapshot())
-        self.page.refresh()
-        header = self.page.room_headers["C2627-Γ1"]
+        self.window.show_page("rooms")
+        self.rooms.refresh()
+        header = self.rooms.room_headers["C2627-Γ1"]
         self.assertEqual(header.count.text(), "2 υπολογιστές")
-        rows = self.page.computer_rows
+        rows = self.rooms.computer_rows
         QApplication.processEvents()
         self.assertEqual((rows[a].state.text(), rows[b].state.text()), ("Online", "πριν 2 ώρες"))
-        self.assertGreater(rows[a].dot.mapTo(self.page, rows[a].dot.rect().topLeft()).x(),
-                           header.dot.mapTo(self.page, header.dot.rect().topLeft()).x() + 15)
-        self.assertEqual(self.page.totals.text(), "2 υπολογιστές · 1 online")
+        self.assertGreater(rows[a].dot.mapTo(self.rooms, rows[a].dot.rect().topLeft()).x(),
+                           header.dot.mapTo(self.rooms, header.dot.rect().topLeft()).x() + 15)
+        self.assertEqual(self.rooms.totals.text(), "2 υπολογιστές · 1 αίθουσα · 1 online")
 
     def test_room_check_when_online_computer_has_current_version(self):
         # Michail 27/11/2026: ✓ δίπλα στην αίθουσα αν ≥1 online έχει την τρέχουσα έκδοση.
@@ -475,8 +485,9 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.broadcaster.online[a] = ("C2627-Γ1", 0.1)
         self.broadcaster.offline[b] = ("C2627-Γ1", 60.0)
         self.broadcaster.offline[c] = ("C2627-Γ2", 60.0)  # μόνο offline → χωρίς ✓
-        self.page.refresh()
-        g1, g2 = self.page.room_headers["C2627-Γ1"], self.page.room_headers["C2627-Γ2"]
+        self.window.show_page("rooms")
+        self.rooms.refresh()
+        g1, g2 = self.rooms.room_headers["C2627-Γ1"], self.rooms.room_headers["C2627-Γ2"]
         self.assertFalse(g1.updated.isHidden())
         self.assertEqual(g1.updated.toolTip(), "Ενημερωμένη: 1.0.6 (Board1)")
         self.assertTrue(g2.updated.isHidden())
@@ -486,102 +497,87 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertLess(g1.updated.geometry().right(), g1.count.geometry().left())
         # Δύο online με την έκδοση: και τα δύο ονόματα στο tooltip.
         self.broadcaster.online[b] = self.broadcaster.offline.pop(b)
-        self.page.refresh()
+        self.rooms.refresh()
         self.assertEqual(g1.updated.toolTip(), "Ενημερωμένη: 1.0.6 (Board1, PC)")
         # Νεότερη έκδοση από την τρέχουσα μετρά ως ενημερωμένη· παλαιότερη όχι.
         versions[a], versions[b] = "1.0.7", "1.0.5"
-        self.page.refresh()
+        self.rooms.refresh()
         self.assertEqual(g1.updated.toolTip(), "Ενημερωμένη: 1.0.6 (Board1)")
         versions[a] = "1.0.5"
-        self.page.refresh()
+        self.rooms.refresh()
         self.assertTrue(g1.updated.isHidden())
         # Χωρίς εισαγωγή πακέτου: τίποτα.
         versions[a] = "1.0.6"
         target[0] = None
-        self.page.refresh()
+        self.rooms.refresh()
         self.assertTrue(g1.updated.isHidden())
 
     def test_room_check_hidden_without_updates(self):
         a = self.approved("C2627-Γ1", "Board1", "a")
         self.broadcaster.online[a] = ("C2627-Γ1", 0.1)
-        self.page.refresh()
+        self.rooms.refresh()
         self.assertIsNone(self.model.update_versions)
-        self.assertTrue(self.page.room_headers["C2627-Γ1"].updated.isHidden())
+        self.assertTrue(self.rooms.room_headers["C2627-Γ1"].updated.isHidden())
 
     def test_menu_actions_change_room_rename_and_revoke(self):
         client_id = self.approved("C2627-Γ1", "Board1", "a")
-        self.page.refresh()
+        self.rooms.refresh()
         self.answers = ["C2627-Γ2"]
-        self.page.computer_rows[client_id].actions["room"].trigger()
-        self.assertIn("C2627-Γ2", self.page.room_headers)
+        self.rooms.computer_rows[client_id].actions["room"].trigger()
+        self.assertIn("C2627-Γ2", self.rooms.room_headers)
         self.answers = ["Board 2"]
-        self.page.computer_rows[client_id].actions["rename"].trigger()
-        self.assertEqual(self.page.computer_rows[client_id].name.full_text, "Board 2")
+        self.rooms.computer_rows[client_id].actions["rename"].trigger()
+        self.assertEqual(self.rooms.computer_rows[client_id].name.full_text, "Board 2")
         self.answers = [None]  # Ακύρωση
-        self.page.computer_rows[client_id].actions["rename"].trigger()
+        self.rooms.computer_rows[client_id].actions["rename"].trigger()
         self.dialog_answer = False
-        self.page.computer_rows[client_id].actions["revoke"].trigger()
+        self.rooms.computer_rows[client_id].actions["revoke"].trigger()
         self.assertIsNotNone(self.registry.approved_entry(client_id))
         self.dialog_answer = True
-        self.page.computer_rows[client_id].actions["revoke"].trigger()
+        self.rooms.computer_rows[client_id].actions["revoke"].trigger()
         dialog = self.dialogs[-1]
         self.assertIsInstance(dialog, RevokeDialog)
         self.assertTrue(dialog.new_code.isChecked())  # προεπιλογή: νέος κωδικός
         self.assertIsNone(self.registry.approved_entry(client_id))
         self.assertNotEqual(self.codes.code(), CODE)
-        self.assertEqual(self.page.computer_rows, {})
+        self.assertEqual(self.rooms.computer_rows, {})
         self.assertEqual(self.warnings, [])
 
-    def test_cards_side_by_side_or_stacked_on_narrow_window(self):
-        self.submit()
+    def test_request_cards_full_width_two_lines(self):
+        # Mockup aithouses/v1 #requests: σε όλο το πλάτος, δύο γραμμές, τίποτα κομμένο.
+        self.submit(room="Αίθουσα Μουσικής", name="Laptop", hostname="LAPTOP-MOUS")
         self.page.refresh()
-        for width, expected in ((1400, True), (900, False), (1400, True)):
-            self.window.resize(width, 800)
-            for _ in range(3):  # αναδιάταξη στον επόμενο κύκλο γεγονότων
-                QApplication.processEvents()
-            with self.subTest(width=width):
-                self.assertEqual(self.page.side_by_side, expected)
-                body = self.page.scroll.widget()
-                self.assertLessEqual(body.width(), self.page.scroll.viewport().width())
-
-    def test_cards_equal_width_and_never_clipped_when_content_grows(self):
-        # Πραγματική δοκιμή 22/11/2026 (1200px): η δεξιά κάρτα κοβόταν, γιατί το
-        # περιεχόμενο που μπήκε μετά το resize δεν ξαναέλεγχε τη διάταξη.
-        self.window.resize(1200, 800)
-        QApplication.processEvents()
-        body, viewport = self.page.scroll.widget(), self.page.scroll.viewport()
-        widths = set()
-        for step in range(3):
-            self.approved("C2627-Γ1", f"Board{step}", f"d{step}")
-            self.submit(name=f"PC{step}", device=f"p{step}")
-            self.page.refresh()
+        for _ in range(3):
             QApplication.processEvents()
-            with self.subTest(step=step):
-                self.assertLessEqual(body.width(), viewport.width())
-                for section in (self.page.requests_section, self.page.computers_section):
-                    self.assertGreaterEqual(section.width(), section.minimumSizeHint().width())
-                for card in self.page.room_cards.values():
-                    self.assertGreaterEqual(card.width(), card.minimumSizeHint().width())
-                if self.page.side_by_side:
-                    widths.add(self.page.requests_section.width())
-        self.assertLessEqual(len(widths), 1)  # σταθερό πλάτος όσο αλλάζει το περιεχόμενο
+        [row] = self.page.request_rows.values()
+        viewport = self.page.scroll.viewport()
+        self.assertGreater(row.width(), viewport.width() - 40)
+        self.assertEqual(row.title.text(), "Αίθουσα Μουσικής · Laptop")   # όχι «…»
+        # Πάνω: ετικέτα, υπολογιστής, δεξιά «IP · χρόνος»· κάτω: πώς εγκρίθηκε και «Εντάξει».
+        top = row.tag.mapTo(row, row.tag.rect().topLeft()).y()
+        self.assertLess(abs(row.ago.mapTo(row, row.ago.rect().center()).y()
+                            - row.tag.mapTo(row, row.tag.rect().center()).y()), 4)
+        self.assertGreater(row.reason.mapTo(row, row.reason.rect().topLeft()).y(), top)
+        ok = row.ok.mapTo(row, row.ok.rect().topLeft())
+        self.assertGreater(ok.y(), top)
+        self.assertGreater(ok.x(), row.reason.mapTo(row, row.reason.rect().topLeft()).x())
+        self.assertGreater(row.ago.x(), row.title.x())
 
-    def test_room_cards_fill_rows_and_handle_follows_layout(self):
+    def test_room_cards_fill_rows_and_never_clipped(self):
         for index, room in enumerate(("C2627-Α1", "C2627-Β1", "C2627-Γ1", "C2627-Δ1")):
             self.approved(room, "PC", f"r{index}")
-        self.page.refresh()
+        self.window.show_page("rooms")
         columns = {}
-        for width in (1000, 1366, 1680, 1920):
+        for width in (900, 1366, 1680, 1920):
             self.window.resize(width, 800)
             for _ in range(3):
                 QApplication.processEvents()
-            page = self.page
+            page = self.rooms
             with self.subTest(width=width):
                 cards = list(page.room_cards.values())
                 card_min = page._room_card_minimum()
                 spacing = page.room_grid.horizontalSpacing()
-                expected = max(1, (page.computers_section.width() + spacing)
-                               // (card_min + spacing))
+                expected = max(1, (page._available_width() + spacing) // (card_min + spacing))
                 self.assertEqual(page.room_columns, expected)
                 columns[width] = page.room_columns
                 tops = [card.mapTo(page, card.rect().topLeft()).y() for card in cards]
@@ -591,22 +587,21 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
                     self.assertLessEqual(card.mapTo(page.scroll.viewport(),
                                                     card.rect().topRight()).x(),
                                          page.scroll.viewport().width())
-                # Λαβή αντί για διαχωριστικό, μόνο δίπλα-δίπλα.
-                self.assertEqual(page.split_handle.isVisible(), page.side_by_side)
+        self.assertEqual(columns[1366], 3)   # mockup aithouses/v1
         self.assertGreater(columns[1920], columns[1366])
         self.assertTrue(all(columns[a] <= columns[b]
-                            for a, b in ((1366, 1680), (1680, 1920))))
+                            for a, b in ((900, 1366), (1366, 1680), (1680, 1920))))
 
     def test_state_right_aligned_and_menu_button_is_icon(self):
         # Απόφαση χρήστη 22/11/2026: κατάσταση δεξιά, μικρό κουμπί ⋮, εικονίδια στα μενού.
         a = self.approved("C2627-Γ1", "Board1", "a")
-        self.page.refresh()
+        self.rooms.refresh()
         QApplication.processEvents()
-        row = self.page.computer_rows[a]
+        row = self.rooms.computer_rows[a]
         self.assertTrue(row.state.alignment() & Qt.AlignmentFlag.AlignRight)
         state_right = row.state.mapTo(row, row.state.rect().topRight()).x()
         self.assertLessEqual(row.menu_button.x() - state_right, row.layout().spacing() + 2)
-        header = self.page.room_headers["C2627-Γ1"]
+        header = self.rooms.room_headers["C2627-Γ1"]
         for button in (row.menu_button, header.menu_button):
             self.assertEqual(button.text(), "")
             self.assertFalse(button.icon().isNull())
@@ -631,84 +626,55 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
     def test_rename_room_moves_all_its_computers(self):
         a = self.approved("C2627-Γ1", "Board1", "a")
         b = self.approved("C2627-Γ1", "PC", "b")
-        self.page.refresh()
+        self.rooms.refresh()
         self.answers = ["C2627-Γ9"]
-        self.page.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
-        self.assertEqual(set(self.page.room_headers), {"C2627-Γ9"})
+        self.rooms.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
+        self.assertEqual(set(self.rooms.room_headers), {"C2627-Γ9"})
         self.assertEqual({self.registry.approved_entry(cid)["room"] for cid in (a, b)},
                          {"C2627-Γ9"})
         self.assertEqual(self.asked[-1][0], "Μετονομασία αίθουσας")  # χωρίς επιβεβαίωση
         self.answers = [None]  # Ακύρωση
-        self.page.room_headers["C2627-Γ9"].actions["rename_room"].trigger()
-        self.assertEqual(set(self.page.room_headers), {"C2627-Γ9"})
+        self.rooms.room_headers["C2627-Γ9"].actions["rename_room"].trigger()
+        self.assertEqual(set(self.rooms.room_headers), {"C2627-Γ9"})
         self.assertEqual(self.warnings, [])
 
     def test_rename_room_to_existing_asks_to_merge(self):
         a = self.approved("C2627-Γ1", "Board1", "a")
         b = self.approved("C2627-Γ2", "PC", "b")
-        self.page.refresh()
+        self.rooms.refresh()
         self.confirm_answer = False
         self.answers = ["C2627-Γ2"]
-        self.page.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
+        self.rooms.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
         self.assertEqual(self.asked[-1][0], "Συγχώνευση αιθουσών")
-        self.assertEqual(set(self.page.room_headers), {"C2627-Γ1", "C2627-Γ2"})
+        self.assertEqual(set(self.rooms.room_headers), {"C2627-Γ1", "C2627-Γ2"})
         self.confirm_answer = True
         self.answers = ["C2627-Γ2"]
-        self.page.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
-        self.assertEqual(set(self.page.room_headers), {"C2627-Γ2"})
+        self.rooms.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
+        self.assertEqual(set(self.rooms.room_headers), {"C2627-Γ2"})
         self.assertEqual({self.registry.approved_entry(cid)["room"] for cid in (a, b)},
                          {"C2627-Γ2"})
-        self.assertEqual(len(self.page.room_cards["C2627-Γ2"].rows), 2)
+        self.assertEqual(len(self.rooms.room_cards["C2627-Γ2"].rows), 2)
 
-    def test_handle_sets_requests_width_and_is_remembered(self):
-        # Απόφαση χρήστη 22/11/2026: λαβή αντί για διαχωριστικό, όπως στην Κεντρική.
-        import tempfile
-        from director.qt_security import SecurityPage
-        settings = Path(tempfile.mkdtemp()) / "director-gui.json"
-        self.approved("C2627-Γ1", "Board1", "a")
-
-        def page_at(width):
-            page = SecurityPage(self.model, clock=self.clock, layout_settings=settings)
-            self.addCleanup(page.deleteLater)
-            page.resize(width, 700)
-            page.show()
-            page.refresh()
-            for _ in range(4):
-                QApplication.processEvents()
-            return page
-
-        page = page_at(1500)
-        self.assertTrue(page.side_by_side)
-        self.assertTrue(page.split_handle.isVisible())
-        default = page.left_width
-        page._drag_left(120)
-        page._save_left()
-        QApplication.processEvents()
-        self.assertEqual(page.left_width, default + 120)
-        again = page_at(1500)
-        self.assertAlmostEqual(again.left_width, default + 120, delta=2)
-        # Όρια: όχι κάτω από το ελάχιστο, όχι τόσο που να μη χωρά μία κάρτα αίθουσας.
-        again._drag_left(-5000)
-        QApplication.processEvents()
-        self.assertEqual(again.left_width, again._left_minimum())
-        again._save_left()
-        again._drag_left(5000)
-        QApplication.processEvents()
-        self.assertGreaterEqual(again.computers_section.width(), again._right_minimum())
-        again._save_left()
-        again._reset_left()
-        QApplication.processEvents()
-        self.assertEqual(again.left_width, default)
-        self.assertEqual(page_at(1500).left_width, default)  # και η προεπιλογή θυμάται
-        narrow = page_at(700)
-        self.assertFalse(narrow.side_by_side)
-        self.assertFalse(narrow.split_handle.isVisible())
+    def test_logs_click_opens_rooms_when_request_gone(self):
+        # Καταγραφές → η κάρτα στις «Αιτήσεις» αν υπάρχει, αλλιώς ο υπολογιστής στις Αίθουσες.
+        client_id = self.submit()
+        self.page.refresh()
+        [ref] = self.page.request_rows
+        self.window.show_page("home")
+        self.assertEqual(self.window.open_computer(ref, client_id), "request")
+        self.assertEqual(self.window.current_page, "security")
+        self.assertEqual(self.page.request_rows[ref].property("focused"), "true")
+        self.page.dismiss(ref)
+        self.assertEqual(self.window.open_computer(ref, client_id), "computer")
+        self.assertEqual(self.window.current_page, "rooms")
+        self.assertEqual(self.rooms.computer_rows[client_id].property("focused"), "true")
+        self.assertIsNone(self.window.open_computer(ref, "άγνωστος"))
 
     def test_invalid_rename_shows_warning(self):
         client_id = self.approved("C2627-Γ1", "Board1", "a")
-        self.page.refresh()
+        self.rooms.refresh()
         self.answers = ["x" * 70]
-        self.page.computer_rows[client_id].actions["rename"].trigger()
+        self.rooms.computer_rows[client_id].actions["rename"].trigger()
         self.assertEqual(len(self.warnings), 1)
         self.assertIn("Μη έγκυρο όνομα", self.warnings[0])
 

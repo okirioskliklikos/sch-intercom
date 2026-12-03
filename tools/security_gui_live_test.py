@@ -140,10 +140,16 @@ class SecurityGuiRun(DirectorRun):
     def page(self):
         return self.runtime.window.security_page
 
+    @property
+    def rooms(self):
+        """Σελίδα «Αίθουσες»: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026)."""
+        return self.runtime.window.rooms_page
+
     def refreshed(self, fn):
-        """Ανανέωση της σελίδας και ανάγνωση κατάστασης στο νήμα του Qt."""
+        """Ανανέωση των σελίδων και ανάγνωση κατάστασης στο νήμα του Qt."""
         def job():
             self.page.refresh()
+            self.rooms.refresh()
             return fn()
         return self.gui(job)
 
@@ -173,12 +179,12 @@ class SecurityGuiRun(DirectorRun):
 
     def _computer_state(self, client_id: str):
         """Στο νήμα του Qt: τι δείχνει η σελίδα για έναν υπολογιστή (ή None)."""
-        row = self.page.computer_rows.get(client_id)
+        row = self.rooms.computer_rows.get(client_id)
         if row is None:
             return None
         return {"room": row.computer.room, "name": row.computer.name,
                 "online": row.computer.online, "state": row.state.text(),
-                "totals": self.page.totals.text()}
+                "totals": self.rooms.totals.text()}
 
     def computer(self, client_id: str):
         return self.refreshed(lambda: self._computer_state(client_id))
@@ -203,7 +209,7 @@ class SecurityGuiRun(DirectorRun):
             self.window.nav_buttons["security"].click()
             page = self.page
             return (self.window.current_page, self.window.page_title.text(),
-                    page.tab_computers.isChecked(), page.tab_certificates.isEnabled(),
+                    page.tab_requests.isChecked(), page.tab_certificates.isEnabled(),
                     hasattr(page, "port_button"), page.code_card is not None)
         state = self.gui(open_page)
         self.result("1. Μενού «Ασφάλεια»: σελίδα, tabs, χωρίς κουμπί θύρας, "
@@ -253,21 +259,21 @@ class SecurityGuiRun(DirectorRun):
         listed = self.computer(board_id)
         self.result("6. Η εγκεκριμένη συσκευή συνδέεται: «Online», 1 online",
                     bool(online) and listed["state"] == "Online"
-                    and listed["totals"] == "1 υπολογιστής · 1 online", f"{listed}")
+                    and listed["totals"] == "1 υπολογιστής · 1 αίθουσα · 1 online", f"{listed}")
 
         # 7. Μενού ⋮ → Αλλαγή αίθουσας
         self.answers = [OTHER_ROOM]
-        self.gui(lambda: self.page.computer_rows[board_id].actions["room"].trigger())
+        self.gui(lambda: self.rooms.computer_rows[board_id].actions["room"].trigger())
         listed = self.computer(board_id)
         hints = self.ask_client("read_hints", profile="gui", room=OTHER_ROOM)["hints"]
         self.result("7. «Αλλαγή αίθουσας»: νέα ομάδα στη σελίδα και στον Client",
                     listed and listed["room"] == OTHER_ROOM and hints.get("room") == OTHER_ROOM
-                    and self.gui(lambda: OTHER_ROOM in self.page.room_headers),
+                    and self.gui(lambda: OTHER_ROOM in self.rooms.room_headers),
                     f"hints {hints}")
 
         # 8. Μενού ⋮ → Μετονομασία
         self.answers = [RENAMED]
-        self.gui(lambda: self.page.computer_rows[board_id].actions["rename"].trigger())
+        self.gui(lambda: self.rooms.computer_rows[board_id].actions["rename"].trigger())
         listed = self.computer(board_id)
         hints = self.ask_client("read_hints", profile="gui", name=RENAMED)["hints"]
         self.result("8. «Μετονομασία»: νέο όνομα στη σελίδα και στον Client",
@@ -329,7 +335,7 @@ class SecurityGuiRun(DirectorRun):
         self.ask_client("start_client", room=ROOM, new_key=False, profile="gui")
         online = self.wait(lambda: (self._computer_state(board_id) or {}).get("online"), timeout=40)
         self.dialogs.clear()
-        self.gui(lambda: self.page.computer_rows[board_id].actions["revoke"].trigger())
+        self.gui(lambda: self.rooms.computer_rows[board_id].actions["revoke"].trigger())
         removed = self.computer(board_id) is None
         new_code_default = bool(self.dialogs) and self.gui(
             lambda: self.dialogs[-1].new_code.isChecked())

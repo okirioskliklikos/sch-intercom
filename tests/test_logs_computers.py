@@ -136,11 +136,12 @@ class LogsNavigationTests(ComputerEventsTests):
         self.assertEqual(window.current_page, "security")
         card = window.security_page.request_rows[row["ref"]]
         self.assertEqual(card.property("focused"), "true")
-        # Μετά το «Εντάξει» η κάρτα φεύγει: τονίζεται ο υπολογιστής στη λίστα.
+        # Μετά το «Εντάξει» η κάρτα φεύγει: τονίζεται ο υπολογιστής στις «Αίθουσες».
         self.model.dismiss(row["ref"])
         window.show_page("logs")
         self.assertEqual(window.open_computer(row["ref"], client_id), "computer")
-        self.assertEqual(window.security_page.computer_rows[client_id].property("focused"),
+        self.assertEqual(window.current_page, "rooms")
+        self.assertEqual(window.rooms_page.computer_rows[client_id].property("focused"),
                          "true")
 
     def test_close_right_after_click_no_error(self):

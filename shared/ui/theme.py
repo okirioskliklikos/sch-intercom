@@ -196,10 +196,7 @@ ACTION_HEIGHT = 32          # κουμπιά Έγκριση/Απόρριψη κ�
 ACTION_ICON_STROKE = 2.6    # παχύτερη γραμμή εικονιδίων στα κουμπιά ενέργειας
 TRASH_ICON_STROKE = 2.1     # ο κάδος με 2.6 γεμίζει· λεπτότερος όπως στο mockup
 COMPUTER_INDENT = 18        # εσοχή υπολογιστών μέσα στην κάρτα της αίθουσας
-LEFT_COLUMN_MIN = 380       # στήλη «Νέες εγγραφές»: 380–440 (mockup)
-LEFT_COLUMN_MAX = 440
-ROOM_CARD_MIN = 260         # ελάχιστο πλάτος κάρτας αίθουσας· όσες χωρούν ανά γραμμή
-SECTION_GAP = 16            # απόσταση από το διαχωριστικό ανάμεσα στις δύο ενότητες
+ROOM_CARD_MIN = 270         # σελίδα «Αίθουσες»: ελάχιστο πλάτος κάρτας (3 στήλες στα 1366), όσες χωρούν
 REQUEST_CARD_SPACING = 10   # απόσταση ανάμεσα στις κάρτες αιτημάτων
 # Πιστοποιητικά / Συντήρηση (ui-style.md §7–§8)
 IDENTITY_CARD_MAX = 700     # κάρτες «Ταυτότητα Manager» και «Ρόλος Manager»
@@ -896,7 +893,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 QDialog#maintenanceDialog {{
     background: {WINDOW_BG};
 }}
-QScrollArea, #roomGrid, #securityBody, #maintenanceBody, #appearanceBody, #updatesBody,
+QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #maintenanceBody, #appearanceBody, #updatesBody,
 #soundsBody {{
     background: transparent;
     border: none;

@@ -534,7 +534,8 @@ class SecurityModel:
     def totals(rooms: list[RoomView]) -> str:
         computers = [c for room in rooms for c in room.computers]
         online = sum(c.online for c in computers)
-        return f"{computers_text(len(computers))} · {online} online"
+        rooms_text = _plural(len(rooms), "αίθουσα", "αίθουσες")
+        return f"{computers_text(len(computers))} · {rooms_text} · {online} online"
 
     def change_room(self, client_id: str, room: str) -> dict:
         try:

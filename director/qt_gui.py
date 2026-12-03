@@ -627,6 +627,8 @@ class DirectorWindow(QMainWindow):
         self.broadcaster = broadcaster
         self.security = security
         self.security_page = None
+        #: Σελίδα «Αίθουσες»: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026).
+        self.rooms_page = None
         self._security_options = security_options or {}
         # Ρυθμίσεις → Συντήρηση και tab «Πιστοποιητικά» (director/maintenance.py).
         self.maintenance = maintenance
@@ -710,7 +712,7 @@ class DirectorWindow(QMainWindow):
             button.setIcon(icons.icon(key, theme.TEXT, selected_color=theme.PRIMARY,
                                       disabled_color=theme.TEXT_MUTED, size=px(theme.ICON)))
             button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
-            if (key == "home" or (key == "security" and self.security is not None)
+            if (key == "home" or (key in ("security", "rooms") and self.security is not None)
                     or (key == "logs" and self.announcement_log is not None)
                     or (key == "settings" and self.maintenance is not None)):
                 button.setChecked(key == "home")
@@ -772,6 +774,11 @@ class DirectorWindow(QMainWindow):
             self.security_page = SecurityPage(self.security, **options)
             if self.role is not None:
                 self.security_page.tab_changed = self.refresh_role
+            from director.qt_security import RoomsPage
+            self.rooms_page = RoomsPage(self.security, **self._security_options)
+            self.rooms_page.code_changed = self.security_page.code_changed
+            self.pages.addWidget(self.rooms_page)
+            self.page_keys.append("rooms")
             self.pages.addWidget(self.security_page)
             self.page_keys.append("security")
         if self.maintenance is not None:
@@ -834,12 +841,10 @@ class DirectorWindow(QMainWindow):
         layout.addWidget(self.duplicate_bar)
 
     def show_computers(self) -> None:
-        """«Προβολή» στην ειδοποίηση ίδιας ταυτότητας: Ασφάλεια → Υπολογιστές."""
-        if self.security_page is None:
+        """«Προβολή» στην ειδοποίηση ίδιας ταυτότητας: σελίδα «Αίθουσες»."""
+        if self.rooms_page is None:
             return
-        from director.qt_security import TAB_COMPUTERS
-        self.show_page("security")
-        self.security_page.show_tab(TAB_COMPUTERS)
+        self.show_page("rooms")
         self.refresh_capacity()
 
     def refresh_capacity(self) -> None:
@@ -859,9 +864,8 @@ class DirectorWindow(QMainWindow):
         self.duplicate_bar.setVisible(text is not None)
         if text is not None:
             self.duplicate_bar.set_text(text)
-            on_computers = (self.security_page is not None and self.current_page == "security"
-                            and self.security_page.current_tab == "Υπολογιστές")
-            self.duplicate_show.setVisible(self.security is not None and not on_computers)
+            on_rooms = self.rooms_page is not None and self.current_page == "rooms"
+            self.duplicate_show.setVisible(self.security is not None and not on_rooms)
 
     def open_registry_import(self) -> None:
         """Από την κόκκινη ειδοποίηση «Το μητρώο χρειάζεται ενημέρωση»."""
@@ -871,11 +875,17 @@ class DirectorWindow(QMainWindow):
         self.settings_page.open_import()
 
     def open_computer(self, ref: str, client_id: str) -> str | None:
-        """Κλικ σε γραμμή υπολογιστή στις Καταγραφές → Ασφάλεια → Υπολογιστές."""
-        if "security" not in self.page_keys:
+        """Κλικ σε γραμμή υπολογιστή στις Καταγραφές: η κάρτα στις «Αιτήσεις» της
+        Ασφάλειας αν υπάρχει ακόμη, αλλιώς ο υπολογιστής στις «Αίθουσες».
+        Επιστρέφει "request" / "computer" / None."""
+        if self.security_page is None:
             return None
-        self.show_page("security")
-        return self.security_page.focus_item(ref, client_id)
+        self.security_page.refresh()
+        if ref in self.security_page.request_rows:
+            self.show_page("security")
+            return "request" if self.security_page.focus_request(ref) else None
+        self.show_page("rooms")
+        return "computer" if self.rooms_page.focus_computer(client_id) else None
 
     def show_page(self, key: str) -> None:
         """Εναλλαγή σελίδας από το μενού· η τρέχουσα μένει επιλεγμένη."""
@@ -891,8 +901,12 @@ class DirectorWindow(QMainWindow):
             self.page_title.setText(SECURITY_TITLE)
             self._security_refreshed = -math.inf
             if self.security_page.certificates is not None and \
-                    self.security_page.current_tab != "Υπολογιστές":
+                    self.security_page.current_tab != "Αιτήσεις":
                 self.security_page.certificates.refresh()
+        elif key == "rooms":
+            from director.qt_security import ROOMS_TITLE
+            self.page_title.setText(ROOMS_TITLE)
+            self._security_refreshed = -math.inf
         elif key == "logs":
             from director.qt_logs import PAGE_TITLE as LOGS_TITLE
             self.page_title.setText(LOGS_TITLE)
@@ -1254,11 +1268,12 @@ class DirectorWindow(QMainWindow):
             self.refresh_capacity()
         if self.logs_page is not None and self.current_page == "logs":
             self.logs_page.refresh()
-        if self.security_page is not None and self.current_page == "security":
+        if self.security_page is not None and self.current_page in ("security", "rooms"):
             now = time.monotonic()
             if now - self._security_refreshed >= SECURITY_REFRESH_SECONDS:
                 self._security_refreshed = now
-                self.security_page.refresh()
+                page = self.security_page if self.current_page == "security" else self.rooms_page
+                page.refresh()
         if self.role is not None:
             now = time.monotonic()
             if now - self._role_refreshed >= ROLE_REFRESH_SECONDS:
@@ -1304,6 +1319,8 @@ class DirectorWindow(QMainWindow):
             self.conflict_bar.set_text(status.conflict_html())
         if self.security_page is not None:
             self.security_page.set_role(status)
+        if self.rooms_page is not None:
+            self.rooms_page.set_role(status)
 
     def _refresh_rooms(self) -> None:
         rooms = room_states(self.broadcaster.status_snapshot())
