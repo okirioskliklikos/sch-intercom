@@ -3,6 +3,9 @@
 Mockup ``kodikos-egkatastasis`` (#certs, #certs-shown, #new, #certs-backup): κρυμμένος
 κωδικός με μάτι και «Αντιγραφή», «Ισχύει από», «Χρησιμοποιήθηκε», κουμπί «Νέος κωδικός…»
 με επιβεβαίωση. Στον Εφεδρικό λουκέτο «Αλλαγή μόνο στον Κύριο» αντί για κουμπί.
+
+Mockup v3 (απόφαση χρήστη 3/12/2026): ο κωδικός μεγάλος, σε πλαίσιο στο κέντρο της κάρτας
+(3 ομάδες των 4 με γκρι γραμμούλες ανάμεσα)· από κάτω, στο κέντρο, μάτι και «Αντιγραφή».
 """
 from __future__ import annotations
 
@@ -48,6 +51,44 @@ class NewCodeDialog(_Dialog):
         self.accept_button.clicked.connect(self.accept)
 
 
+class CodeDisplay(QFrame):
+    """Ο κωδικός σε πλαίσιο: 3 ομάδες με γραμμούλες. ``text()`` δίνει όλο το κείμενο."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("installCodeBox")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(px(34), px(14), px(34), px(14))
+        row.setSpacing(px(14))
+        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        self.groups: list[QLabel] = []
+        for index in range(3):
+            if index:
+                sep = QFrame()
+                sep.setObjectName("installCodeSep")
+                sep.setFixedSize(px(18), px(3))
+                row.addWidget(sep, 0, Qt.AlignmentFlag.AlignVCenter)
+            group = _label("", "installCodeGroup")
+            group.setFont(mono)
+            group.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            row.addWidget(group, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.groups.append(group)
+        self._text = ""
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str) -> None:   # noqa: N802 (ίδιο όνομα με το QLabel)
+        self._text = text
+        parts = (text.split("-") + ["", "", ""])[:3]
+        masked = text == CODE_MASKED
+        for group, part in zip(self.groups, parts):
+            group.setText(part)
+            group.setProperty("masked", "true" if masked else "false")
+            group.style().unpolish(group)
+            group.style().polish(group)
+
+
 class InstallCodeCard(QFrame):
     """``codes``: `shared.install_code.InstallCodeStore` (info/regenerate)."""
 
@@ -66,16 +107,7 @@ class InstallCodeCard(QFrame):
         layout.setContentsMargins(px(15), px(12), px(15), px(15))
         layout.setSpacing(px(10))
         layout.addWidget(_label(CODE_TITLE, "cardTitle"))
-        self.rows = KeyValues()
-        code_row = QWidget()
-        row = QHBoxLayout(code_row)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(px(12))
-        self.code = _label("", "installCode")
-        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        mono.setPointSizeF(self.font().pointSizeF() * 1.05)
-        self.code.setFont(mono)
-        self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.code = CodeDisplay()
         self.reveal_button = QToolButton()
         self.reveal_button.setObjectName("rowMenu")
         self.reveal_button.setCheckable(True)
@@ -85,12 +117,16 @@ class InstallCodeCard(QFrame):
         self.reveal_button.toggled.connect(self._show_code)
         self.copy_button = _button(COPY, "pill", "copy")
         self.copy_button.clicked.connect(self.copy_code)
-        row.addWidget(self.code, 1, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.rows.add("code", "Κωδικός", code_row)
-        self.rows.setAlignment(self.rows.labels["code"],
-                               Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.code, 0, Qt.AlignmentFlag.AlignHCenter)
+        tools = QHBoxLayout()
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(px(12))
+        tools.addStretch(1)
+        tools.addWidget(self.reveal_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        tools.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        tools.addStretch(1)
+        layout.addLayout(tools)
+        self.rows = KeyValues()
         self.rows.add("created", "Ισχύει από")
         self.rows.add("uses", "Χρησιμοποιήθηκε")
         layout.addLayout(self.rows)

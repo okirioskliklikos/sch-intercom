@@ -1714,7 +1714,7 @@ class GuiRuntime:
     """
 
     def __init__(self, args, *, accept_clients, stream_microphone,
-                 enrollment=None, trust=None, last_seen=None, approvals=None,
+                 enrollment=None, trust=None, last_seen=None, approvals=None, event_log=None,
                  security_options: dict | None = None,
                  release_lock: Callable[[], None] | None = None,
                  maintenance_options: dict | None = None,
@@ -1762,9 +1762,10 @@ class GuiRuntime:
                                              ChimePlayer(),
                                              local=lambda: self.sounds_local.value)
         # Α4: Καταγραφές ανακοινώσεων δίπλα στο μητρώο (logs/announcements.jsonl).
-        self.announcement_log = None
+        # Το ``main`` δίνει το ίδιο αρχείο που γράφει και τα γεγονότα υπολογιστών.
+        self.announcement_log = event_log
         registry_file = getattr(args, "registry_file", None)
-        if registry_file is not None:
+        if self.announcement_log is None and registry_file is not None:
             from director.announcement_log import AnnouncementLog, log_path
             self.announcement_log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
@@ -1925,13 +1926,14 @@ class GuiRuntime:
 
 
 def run_qt_gui(args, *, accept_clients, stream_microphone, enrollment=None, trust=None,
-               last_seen=None, release_lock=None, updates=None, approvals=None) -> bool:
+               last_seen=None, release_lock=None, updates=None, approvals=None,
+               event_log=None) -> bool:
     """Επιστρέφει True αν ζητήθηκε επανεκκίνηση (επαναφορά backup ή νέα κλίμακα)."""
     app = create_application(ui_scale=load_ui_scale(gui_settings_path(args)))
     runtime = GuiRuntime(args, accept_clients=accept_clients,
                          stream_microphone=stream_microphone, enrollment=enrollment,
                          trust=trust, last_seen=last_seen, release_lock=release_lock,
-                         updates=updates, approvals=approvals)
+                         updates=updates, approvals=approvals, event_log=event_log)
     try:
         window = runtime.start()
         window.show()

@@ -14,6 +14,16 @@
 - Μπαίνει στο backup (ενότητα ``logs``).
 - ``mode`` κρατιέται αλλά δεν δείχνεται (απόφαση χρήστη 2/12/2026).
 - Επεκτάσιμο: άλλα είδη (``kind``) αργότερα· άγνωστα πεδία διατηρούνται.
+- ``kind: "pc"`` (απόφαση χρήστη 3/12/2026): γεγονότα υπολογιστών στην ίδια λίστα, χωρίς
+  κατηγορίες· αυτόματες εγκρίσεις, αιτήσεις αλλαγής, ανακλήσεις::
+
+    {"v": 1, "id": "…", "kind": "pc", "start": …, "end": …, "event": "approved",
+     "via": "code", "client_id": "…", "ref": "…", "room": "Α1", "name": "PC",
+     "hostname": "DESKTOP-1", "ip": "192.168.1.5", "origin_room": "", "origin_name": ""}
+
+  ``event``: ``approved`` (``via`` code/clone/reset), ``change`` (``to_room``/``to_name``,
+  ``state`` pending/approved/denied), ``revoked`` (``new_code``). ``ref`` = το id της κάρτας
+  στις «Αιτήσεις» (αλλαγή: το client_id, αυτόματη έγκριση: το id της καταγραφής).
 """
 from __future__ import annotations
 
@@ -29,11 +39,17 @@ FOLDER = "logs"
 FILE = "announcements.jsonl"
 VERSION = 1
 KIND_LIVE = "live"
+KIND_PC = "pc"
+EVENT_APPROVED = "approved"
+EVENT_CHANGE = "change"
+EVENT_REVOKED = "revoked"
+PC_FIELDS = ("event", "via", "client_id", "ref", "room", "name", "hostname", "ip",
+             "origin_room", "origin_name", "to_room", "to_name", "state")
 KEEP_DAYS = 365
 TITLE = "Ανακοινώσεις"
 PERIOD = "Τελευταίοι 12 μήνες"
 NO_TEXT = "Ζωντανή ανακοίνωση χωρίς κείμενο"
-EMPTY = "Καμία ανακοίνωση τους τελευταίους 12 μήνες"
+EMPTY = "Καμία καταγραφή τους τελευταίους 12 μήνες"
 
 
 def logs_dir(data_dir: Path) -> Path:
@@ -147,6 +163,41 @@ class AnnouncementLog:
         self._rewrite()
         return dict(entry)
 
+    # --- υπολογιστές (απόφαση χρήστη 3/12/2026) --------------------------------------
+    def computer(self, event: str, **fields) -> dict:
+        """Γεγονός υπολογιστή (στιγμιαίο: ``end`` = ``start``)."""
+        now = self.clock()
+        entry = {"v": VERSION, "id": secrets.token_hex(6), "kind": KIND_PC, "start": now,
+                 "end": now, "event": event}
+        for key in PC_FIELDS[1:]:
+            value = fields.get(key)
+            if value not in (None, ""):
+                entry[key] = str(value)
+        if fields.get("new_code"):
+            entry["new_code"] = True
+        if isinstance(fields.get("created"), (int, float)):
+            entry["created"] = float(fields["created"])
+        with self._lock:
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
+    def change_decided(self, client_id: str, created: float, state: str) -> bool:
+        """Η αίτηση αλλαγής απαντήθηκε: ενημερώνεται η γραμμή της (ίδια ``created``)."""
+        with self._lock:
+            found = [entry for entry in self.entries
+                     if entry.get("kind") == KIND_PC and entry.get("event") == EVENT_CHANGE
+                     and entry.get("client_id") == client_id
+                     and abs(float(entry.get("created", -1)) - created) < 1e-3]
+            for entry in found:
+                entry["state"] = state
+            if found:
+                self.revision += 1
+        if found:
+            self._rewrite()
+        return bool(found)
+
     def delete(self, ident: str) -> bool:
         with self._lock:
             before = len(self.entries)
@@ -204,15 +255,20 @@ def rooms_text(entry: dict) -> str:
     return ", ".join(rooms) if rooms else "—"
 
 
-def groups(entries: list[dict], *, now: float | None = None) -> list[dict]:
-    """Ανά ημέρα, νεότερες πρώτα: [{"day", "rows": [{id, time, rooms, text, preview,
-    duration, live}]}]."""
+def groups(entries: list[dict], *, now: float | None = None,
+           pending: Callable[[str, float], bool] | None = None) -> list[dict]:
+    """Ανά ημέρα, νεότερες πρώτα: [{"day", "rows": [{id, kind, time, rooms, text, preview,
+    duration, live}]}]. ``pending(client_id, created)``: αν η αίτηση αλλαγής περιμένει
+    ακόμα (αλλιώς μια αναπάντητη δείχνεται «χωρίς απάντηση»)."""
     now = time.time() if now is None else now
     result: list[dict] = []
     for entry in sorted(entries, key=lambda item: item["start"], reverse=True):
         heading = day_heading(entry["start"], now=now)
         if not result or result[-1]["day"] != heading:
             result.append({"day": heading, "rows": []})
+        if entry.get("kind") == KIND_PC:
+            result[-1]["rows"].append(pc_row(entry, pending=pending))
+            continue
         live = not isinstance(entry.get("end"), (int, float))
         text = str(entry.get("text") or "")
         result[-1]["rows"].append({
@@ -226,8 +282,57 @@ def groups(entries: list[dict], *, now: float | None = None) -> list[dict]:
             "duration": "" if live else ("—" if entry.get("interrupted")
                                          else duration_text(entry["end"] - entry["start"])),
             "live": live,
+            "kind": KIND_LIVE,
         })
     return result
+
+
+def _title(room: str, name: str) -> str:
+    return f"{room} · {name}" if name else (room or "—")
+
+
+CHANGE_STATES = {"approved": "εγκρίθηκε", "denied": "απορρίφθηκε",
+                 "pending": "εκκρεμεί", "expired": "χωρίς απάντηση"}
+
+
+def pc_text(entry: dict, *, pending: Callable[[str, float], bool] | None = None) -> tuple[str, str]:
+    """(κείμενο, κατάσταση αίτησης ή "") μιας γραμμής υπολογιστή."""
+    event = entry.get("event")
+    parts: list[str] = []
+    state = ""
+    if event == EVENT_APPROVED:
+        parts.append("Εγκρίθηκε αυτόματα")
+        origin = _title(entry.get("origin_room", ""), entry.get("origin_name", ""))
+        via = entry.get("via") or "code"
+        parts.append({"clone": f"κλώνος του {origin}",
+                      "reset": f"νέα ταυτότητα του {origin}"}.get(via, "κωδικός εγκατάστασης"))
+    elif event == EVENT_CHANGE:
+        parts.append(f"Αίτηση αλλαγής σε {_title(entry.get('to_room', ''), entry.get('to_name', ''))}")
+        state = entry.get("state") or "pending"
+        if state == "pending" and pending is not None and \
+                not pending(entry.get("client_id", ""), float(entry.get("created", 0))):
+            state = "expired"
+        parts.append(CHANGE_STATES.get(state, state))
+    elif event == EVENT_REVOKED:
+        parts.append("Ανακλήθηκε")
+        if entry.get("new_code"):
+            parts.append("νέος κωδικός εγκατάστασης")
+    else:
+        parts.append(str(event or "—"))
+    for key in ("hostname", "ip"):
+        if entry.get(key):
+            parts.append(entry[key])
+    return " · ".join(parts), state
+
+
+def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) -> dict:
+    text, state = pc_text(entry, pending=pending)
+    return {"id": entry["id"], "kind": KIND_PC, "event": entry.get("event", ""),
+            "via": entry.get("via", ""),
+            "time": time.strftime("%H:%M", time.localtime(entry["start"])),
+            "rooms": _title(entry.get("room", ""), entry.get("name", "")),
+            "text": text, "preview": text, "state": state, "duration": "", "live": False,
+            "ref": entry.get("ref", ""), "client_id": entry.get("client_id", "")}
 
 
 def delete_day(entry: dict) -> str:
@@ -247,6 +352,6 @@ def short_preview(text: str, limit: int = 90) -> str:
     return flat if len(flat) <= limit else flat[:limit - 1].rstrip() + "…"
 
 
-__all__ = ["AnnouncementLog", "EMPTY", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
+__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
            "short_preview",
            "groups", "log_path", "logs_dir", "rooms_text"]

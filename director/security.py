@@ -548,7 +548,7 @@ class SecurityModel:
         Για να ξαναμπεί, ο υπολογιστής γράφει τον κωδικό στο παράθυρό του («Επανεγγραφή»).
         """
         try:
-            self.trust.revoke(client_id, self.broadcaster)
+            self.trust.revoke(client_id, self.broadcaster, new_code=new_code)
         except RegistryError as exc:
             raise ValueError(f"Η ανάκληση απέτυχε: {exc}") from exc
         if new_code:
