@@ -222,23 +222,25 @@ class GuiTests(SponsorFixture, unittest.TestCase):
         create_application()
         self.dialogs = []
 
-    def page(self, answer=True):
-        from director.qt_security import SecurityPage
+    def page(self, answer=True, kind="rooms"):
+        """Σελίδα «Αίθουσες» (υπολογιστές) ή, με kind="security", «Ασφάλεια» (αιτήσεις)."""
+        from director.qt_security import RoomsPage, SecurityPage
 
         def hook(dialog):
             self.dialogs.append(dialog)
             return answer(dialog) if callable(answer) else answer
-        page = SecurityPage(self.model, clock=self.clock, dialog_hook=hook)
+        cls = SecurityPage if kind == "security" else RoomsPage
+        page = cls(self.model, clock=self.clock, dialog_hook=hook)
         self.addCleanup(page.deleteLater)
         page.refresh()
         return page
 
     def test_clone_card_and_clone_note(self):
         client_id, _result = self.sponsored(name="PC05")
-        page = self.page()
-        [row] = page.request_rows.values()
+        [row] = self.page(kind="security").request_rows.values()
         self.assertEqual(row.tag.text(), TAG_AUTO)
         self.assertIn("Κλώνος του C2627-Εργ · Πρότυπο", row.reason.text())
+        page = self.page()
         computer = page.computer_rows[client_id]
         self.assertFalse(computer.clone.isHidden())
         self.assertEqual(computer.clone.full_text, "κλώνος · DESKTOP-Q81LM")

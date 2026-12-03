@@ -220,12 +220,16 @@ class LiveTest:
     def s05_locked_computers(self):
         window = self.gui.window
         page = window.security_page
-        page.show_tab("Υπολογιστές")
+        page.show_tab("Αιτήσεις")
         self.gui.pump()
-        menus = [r.menu_button for r in page.computer_rows.values()]
-        menus += [h.menu_button for h in page.room_headers.values()]
-        locked = (page.closed_card.isVisible() and page.requests_lock.isVisible()
-                  and page.computers_lock.isVisible() and bool(menus)
+        closed = page.closed_card.isVisible() and page.requests_lock.isVisible()
+        # Οι υπολογιστές είναι στη σελίδα «Αίθουσες» (απόφαση χρήστη 3/12/2026).
+        window.show_page("rooms")
+        self.gui.pump()
+        rooms = window.rooms_page
+        menus = [r.menu_button for r in rooms.computer_rows.values()]
+        menus += [h.menu_button for h in rooms.room_headers.values()]
+        locked = (closed and rooms.computers_lock.isVisible() and bool(menus)
                   and not any(b.isVisible() for b in menus))
         self.gui.screenshot("03-ypologistes-efedrikos")
         return locked, (f"κλειστή κάρτα «{page.closed_note.label.text()}», "
@@ -348,7 +352,7 @@ class LiveTest:
         self.one.start(self.b.cert)
         joined = self.gui.wait(lambda: self.gui.online(self.one.client_id), timeout=40)
         page = self.gui.window.security_page
-        page.show_tab("Υπολογιστές")
+        page.show_tab("Αιτήσεις")
         # Ο κωδικός εγκατάστασης ήρθε στον B με το backup του A.
         rc = self.two.use(self.b).enroll(self.b.cert)
         model = self.gui.window.security

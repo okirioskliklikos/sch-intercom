@@ -19,7 +19,7 @@
 δουλεύουν πάνω στο προσωρινό manager-state.json.
 
 4.3C2: --notices full | duplicate | both (ψεύτικα: «γεμάτος» Manager, ίδια ταυτότητα
-στον C2627-Γ1 · Board1) και --page home | security.
+στον C2627-Γ1 · Board1) και --page home | rooms | security.
 
 5B3: --page settings --tab updates [--updates normal | off | missing | empty]
 (Ρυθμίσεις → «Ενημερώσεις» με πακέτα 1.0.6/1.0.5 υπογεγραμμένα με κλειδί επίδειξης και
@@ -529,7 +529,7 @@ def main() -> None:
                         help="5C3: και αιτήματα κλώνου / νέας ταυτότητας χωρίς κωδικό")
     parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
                         help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
-    parser.add_argument("--page", choices=("home", "security", "settings", "logs"),
+    parser.add_argument("--page", choices=("home", "rooms", "security", "settings", "logs"),
                         default="security")
     parser.add_argument("--text", choices=("none", "with", "end", "live", "closed"),
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")

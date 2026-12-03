@@ -15,7 +15,6 @@ from tests.test_security_page import FakeBroadcaster, SecurityFixture, _MicBroad
 
 try:
     from director.qt_gui import DirectorWindow, create_application, release_window
-    from director.qt_security import TAB_COMPUTERS
 except ImportError as exc:   # χωρίς PySide6
     QT_ERROR = str(exc)
 else:
@@ -166,11 +165,11 @@ class WindowTests(SecurityFixture, unittest.TestCase):
         self.assertEqual(self.window.duplicate_show.text(), TEXT_SHOW)
         self.assertTrue(self.window.duplicate_show.isVisible())
         self.window.duplicate_show.click()
-        self.assertEqual(self.window.current_page, "security")
-        self.assertEqual(self.window.security_page.current_tab, TAB_COMPUTERS)
+        # Οι υπολογιστές είναι στη σελίδα «Αίθουσες» (απόφαση χρήστη 3/12/2026).
+        self.assertEqual(self.window.current_page, "rooms")
         self.assertFalse(self.window.duplicate_show.isVisible())   # ήδη εκεί
         self.assertTrue(bar.isVisible())
-        rows = self.window.security_page.computer_rows
+        rows = self.window.rooms_page.computer_rows
         row = rows[client_id]
         self.assertEqual(row.state.text(), TEXT_DUPLICATE_STATE)
         self.assertFalse(row.alert.isHidden())
@@ -179,7 +178,7 @@ class WindowTests(SecurityFixture, unittest.TestCase):
         self.assertTrue(rows[other].alert.isHidden())
         # Όταν σταματήσει η διπλή χρήση: κανονική γραμμή, χωρίς μπάρα.
         self.broadcaster.duplicates = []
-        self.window.security_page.refresh()
+        self.window.rooms_page.refresh()
         self.window.refresh_capacity()
         self.assertEqual(row.state.text(), "Online")
         self.assertTrue(row.alert.isHidden())

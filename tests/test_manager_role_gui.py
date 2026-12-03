@@ -312,12 +312,17 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(page.closed_note.label.text(), TEXT_CLOSED_BACKUP)
         self.assertFalse(page.requests_box.isVisible())
         self.assertTrue(page.requests_lock.isVisible())
-        self.assertTrue(page.computers_lock.isVisible())
-        menus = [r.menu_button for r in page.computer_rows.values()]
-        menus += [h.menu_button for h in page.room_headers.values()]
+        # Αίθουσες: λουκέτο και κανένα μενού ⋮ (απόφαση 23/11/2026).
+        window.show_page("rooms")
+        self.settle()
+        rooms = window.rooms_page
+        self.assertTrue(rooms.computers_lock.isVisible())
+        menus = [r.menu_button for r in rooms.computer_rows.values()]
+        menus += [h.menu_button for h in rooms.room_headers.values()]
         self.assertTrue(menus)
         self.assertFalse(any(button.isVisible() for button in menus))
-        self.assertTrue(page.side_by_side)
+        window.show_page("security")
+        self.settle()
         # Αλλαγή σε Κύριο: τα μενού ⋮ και τα αιτήματα επιστρέφουν.
         self.answer = ["accept"]
         page.role_card.role_button.click()
@@ -327,6 +332,9 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.state().role, "primary")
         self.assertFalse(page.closed_card.isVisible())
         self.assertTrue(page.requests_box.isVisible())
+        window.show_page("rooms")
+        self.settle()
+        self.assertFalse(rooms.computers_lock.isVisible())
         self.assertTrue(all(button.isVisible() for button in menus))
 
     def test_card_stop_asks_first(self):

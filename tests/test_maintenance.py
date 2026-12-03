@@ -331,7 +331,7 @@ class QtTests(unittest.TestCase):
         page.show_tab(TAB_CERTIFICATES)
         self.assertEqual(page.current_tab, TAB_CERTIFICATES)
         self.assertTrue(page.tab_certificates.isChecked())
-        self.assertFalse(page.tab_computers.isChecked())
+        self.assertFalse(page.tab_requests.isChecked())
         panel = page.certificates
         identity = self.manager.model.identity()
         self.assertEqual(panel.fingerprint.text(), m.fingerprint_masked(identity.fingerprint))
