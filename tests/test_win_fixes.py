@@ -73,7 +73,7 @@ class ClientSettingsTabTests(TestCase):
 
     def test_menu_tab_and_semibold_values(self):
         from PySide6.QtGui import QFont
-        from client.qt_client import NAV_ICONS, ClientTray, TABS
+        from client.qt_client import NAV_ICONS, VALUE_WEIGHT, ClientTray, TABS
         folder = Path(tempfile.mkdtemp())
         status = st.ClientStatus(room="C2627-Γ1", name="Board1")
         history = st.History(folder / st.HISTORY_FILE).load()
@@ -83,6 +83,7 @@ class ClientSettingsTabTests(TestCase):
         self.app.processEvents()
         self.assertEqual(TABS, ("Ιστορικό", "Ρυθμίσεις"))
         self.assertEqual(NAV_ICONS, ("logs", "settings"))
+        self.assertEqual(VALUE_WEIGHT, 500)      # «λιγότερο έντονα» από 600 (4/12/2026)
         texts = [a.text() for a in tray.menu.actions() if not a.isSeparator()]
         self.assertEqual(texts[-2:], ["Ιστορικό…", "Ρυθμίσεις…"])
         self.assertNotIn("Πληροφορίες", " ".join(texts))
@@ -93,7 +94,7 @@ class ClientSettingsTabTests(TestCase):
         for label, value, _button in labels:
             label.ensurePolished()
             value.ensurePolished()
-            self.assertEqual(value.font().weight(), QFont.Weight.DemiBold, label.text())
+            self.assertEqual(value.font().weight(), QFont.Weight(VALUE_WEIGHT), label.text())
             self.assertEqual(label.font().weight(), QFont.Weight.Normal, label.text())
             if "mono" not in value.styleSheet() and "font-family" not in value.styleSheet():
                 self.assertAlmostEqual(value.font().pointSizeF(), label.font().pointSizeF())

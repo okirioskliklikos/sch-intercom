@@ -480,9 +480,10 @@ class ClientQtTests(unittest.TestCase):
                                QApplication.font().pointSizeF())
         self.assertEqual(popup.text_label.fontInfo().pointSizeF(),
                          popup.fontInfo().pointSizeF())
-        # Έντονα (bold), ίδιο μέγεθος (απόφαση χρήστη 4/12/2026).
+        # Έντονα (semibold 600), ίδιο μέγεθος (απόφαση χρήστη 4/12/2026).
         from PySide6.QtGui import QFont
-        self.assertEqual(popup.text_label.font().weight(), QFont.Weight.Bold)
+        self.assertEqual(popup.text_label.font().weight(), QFont.Weight(pp.TEXT_WEIGHT))
+        self.assertEqual(pp.TEXT_WEIGHT, 600)
 
     def test_history_row_clamps_and_expands(self):
         from client.qt_client import ClientTray

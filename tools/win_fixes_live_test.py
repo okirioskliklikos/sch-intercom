@@ -3,7 +3,7 @@
 1. Εικονίδιο .ico για το setup.exe και τις «Εφαρμογές» των Windows (build-release).
 2. Manager: δικό του AppUserModelID → εικονίδιο εφαρμογής στη γραμμή εργασιών.
 3–5. Client (χωριστή διεργασία, όπως στην πράξη): AppUserModelID, μενού tray «Ρυθμίσεις…»,
-   καρτέλα «Ρυθμίσεις» με γρανάζι, έντονες τιμές και έντονο κείμενο ανακοίνωσης χωρίς
+   καρτέλα «Ρυθμίσεις» με γρανάζι, πιο έντονες τιμές (500) και κείμενο ανακοίνωσης (600) χωρίς
    μεγαλύτερα γράμματα.
 6–8. Ανάκληση του μοναδικού υπολογιστή μιας αίθουσας: η αίθουσα φεύγει και από την κεντρική
    οθόνη (όχι μόνο από τις «Αίθουσες»).
@@ -44,7 +44,7 @@ def client_probe() -> dict:
     from PySide6.QtWidgets import QApplication
     from client import popup as pp
     from client import status as st
-    from client.qt_client import NAV_ICONS, TABS, ClientTray, setup_application
+    from client.qt_client import NAV_ICONS, TABS, VALUE_WEIGHT, ClientTray, setup_application
     from client.qt_popup import AnnouncementPopup
     from shared.ui import app_id
     app = setup_application()
@@ -82,7 +82,7 @@ def client_probe() -> dict:
         "values": values,
         "popup_weight": int(text_font.weight().value),
         "popup_pt": text_font.pointSizeF(), "app_pt": QApplication.font().pointSizeF(),
-        "bold": int(QFont.Weight.Bold.value), "demibold": int(QFont.Weight.DemiBold.value),
+        "value_weight": VALUE_WEIGHT, "text_weight": pp.TEXT_WEIGHT,
         "normal": int(QFont.Weight.Normal.value),
     }
     popup.hide()
@@ -162,19 +162,19 @@ class LiveTest:
     def s04(self):
         p = self.probe
         values = p.get("values") or []
-        bold = all(v["weight"] == p["demibold"] for v in values)
+        bold = all(v["weight"] == p["value_weight"] for v in values)
         labels = all(v["label_weight"] == p["normal"] for v in values)
         same = all(abs(v["pt"] - v["label_pt"]) < 0.01 for v in values if not v["mono"])
         return bool(values) and bold and labels and same, (
-            f"{len(values)} τιμές, semibold {bold}, ετικέτες κανονικές {labels}, "
+            f"{len(values)} τιμές, βάρος {p['value_weight']} {bold}, ετικέτες κανονικές {labels}, "
             f"ίδιο μέγεθος {same} ({values[0]['pt'] if values else '—'} pt)")
 
     def s05(self):
         p = self.probe
         if not p:
             return False, "χωρίς αποτέλεσμα από τον Client"
-        ok = p["popup_weight"] == p["bold"] and abs(p["popup_pt"] - p["app_pt"]) < 0.01
-        return ok, f"βάρος {p['popup_weight']} (bold {p['bold']}), {p['popup_pt']} pt " \
+        ok = p["popup_weight"] == p["text_weight"] and abs(p["popup_pt"] - p["app_pt"]) < 0.01
+        return ok, f"βάρος {p['popup_weight']} (αναμένεται {p['text_weight']}), {p['popup_pt']} pt " \
                    f"(εφαρμογή {p['app_pt']} pt)"
 
     def s06(self):
@@ -220,8 +220,8 @@ class LiveTest:
             ("Εικονίδιο app.ico (16–256) για setup.exe και «Εφαρμογές»", self.s01),
             ("Manager: AppUserModelID → εικονίδιο στη γραμμή εργασιών", self.s02),
             ("Client: AppUserModelID, μενού «Ρυθμίσεις…», καρτέλα «Ρυθμίσεις»", self.s03),
-            ("Client: τιμές στις Ρυθμίσεις έντονες, ίδιο μέγεθος", self.s04),
-            ("Client: κείμενο ανακοίνωσης έντονο, ίδιο μέγεθος", self.s05),
+            ("Client: τιμές στις Ρυθμίσεις πιο έντονες (500), ίδιο μέγεθος", self.s04),
+            ("Client: κείμενο ανακοίνωσης έντονο (600), ίδιο μέγεθος", self.s05),
             ("Manager με GUI + Client συνδεδεμένος: η αίθουσα στην κεντρική", self.s06),
             ("Ανάκληση του μοναδικού υπολογιστή: η αίθουσα φεύγει από κεντρική και Αίθουσες",
              self.s07),

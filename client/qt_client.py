@@ -36,8 +36,8 @@ TAB_INFO = "Ρυθμίσεις"
 #: Η σειρά των καρτελών· μια τρίτη (π.χ. «Μηνύματα», phase5.md §6) μπαίνει εδώ.
 TABS = (TAB_HISTORY, TAB_INFO)
 NAV_ICONS = ("logs", "settings")
-#: Βάρος γραμμάτων των τιμών στις Ρυθμίσεις (semibold· απόφαση χρήστη 4/12/2026).
-VALUE_WEIGHT = 600
+#: Βάρος γραμμάτων των τιμών στις Ρυθμίσεις (medium· απόφαση χρήστη 4/12/2026).
+VALUE_WEIGHT = 500
 #: Υπότιτλος κάτω από το «School Intercom» (ο Director γράφει «Director»).
 BRAND_SUB = "Client"
 HISTORY_RANGE = "Τελευταίες 30 ημέρες"
