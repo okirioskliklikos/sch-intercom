@@ -470,7 +470,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.window.show_page("rooms")
         self.rooms.refresh()
         header = self.rooms.room_headers["C2627-Γ1"]
-        self.assertEqual(header.count.text(), "2 υπολογιστές")
+        self.assertFalse(hasattr(header, "count"))   # χωρίς «N υπολογιστές» (4/12/2026)
         rows = self.rooms.computer_rows
         QApplication.processEvents()
         self.assertEqual((rows[a].state.text(), rows[b].state.text()), ("Online", "πριν 2 ώρες"))
@@ -495,10 +495,12 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertFalse(g1.updated.isHidden())
         self.assertEqual(g1.updated.toolTip(), "Ενημερωμένη: 1.0.6 (Board1)")
         self.assertTrue(g2.updated.isHidden())
-        # Δεξιά από το όνομα, πριν από το «N υπολογιστές».
+        # Δεξιά από το όνομα.
         QApplication.processEvents()
         self.assertGreaterEqual(g1.updated.geometry().left(), g1.name.geometry().right())
-        self.assertLess(g1.updated.geometry().right(), g1.count.geometry().left())
+        # ✓ τέρμα δεξιά, αμέσως αριστερά από το ⋮ (4/12/2026).
+        self.assertLess(g1.updated.geometry().right(), g1.menu_button.geometry().left())
+        self.assertLess(g1.menu_button.geometry().left() - g1.updated.geometry().right(), 20)
         # Δύο online με την έκδοση: και τα δύο ονόματα στο tooltip.
         self.broadcaster.online[b] = self.broadcaster.offline.pop(b)
         self.rooms.refresh()
