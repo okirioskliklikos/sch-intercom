@@ -58,11 +58,13 @@ class StatusTests(TestCase):
     def test_texts(self):
         snap = st.ClientStatus(room="C2627-Γ1", name="Board1").snapshot()
         snap["state"] = st.UNAPPROVED
-        self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Χωρίς εγγραφή")
+        self.assertEqual(st.tooltip(snap),
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Χωρίς εγγραφή")
         self.assertEqual(st.menu_title(snap), "C2627-Γ1 · Board1")
         self.assertEqual(st.tone(snap), "bad")
         snap["state"] = st.CONNECTED
-        self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(st.tooltip(snap),
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(st.tone(snap), "ok")
         snap["update"] = {"state": "failed", "version": "1.0.7", "detail": "x"}
         self.assertEqual(st.tone(snap), "bad")
@@ -315,7 +317,8 @@ class TrayTests(TestCase):
         self.assertEqual([item["icon"] for item in dump["menu"]], [True, True, True])
         self.assertEqual(dump["menu_tone"], "ok")
         self.assertNotIn("Έξοδος", json.dumps(dump, ensure_ascii=False))
-        self.assertEqual(dump["tooltip"], "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(dump["tooltip"],
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(dump["tone"], "ok")
         self.assertFalse(dump["window"]["visible"])
         tray.open_window()
@@ -395,7 +398,8 @@ class TrayTests(TestCase):
         worker.start()
         worker.join()
         self.flush()
-        self.assertEqual(tray.dump()["tooltip"], "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(tray.dump()["tooltip"],
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
 
 
 @skipUnless(HAVE_QT, "PySide6")

@@ -162,8 +162,13 @@ def status_label(snap: dict) -> str:
     return LABELS[snap["state"]]
 
 
+#: Πρώτη γραμμή του tooltip του tray (απόφαση χρήστη 4/12/2026).
+TOOLTIP_APP = "School Intercom Client"
+
+
 def tooltip(snap: dict) -> str:
-    text = f"{title(snap)} — {status_label(snap)}"
+    """«School Intercom Client» και από κάτω «αίθουσα · PC — κατάσταση»."""
+    text = f"{TOOLTIP_APP}\n{title(snap)} — {status_label(snap)}"
     if (snap.get("update") or {}).get("state") == "failed":
         text += " · αποτυχία ενημέρωσης"
     return text

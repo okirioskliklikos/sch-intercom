@@ -170,10 +170,11 @@ class LiveTest:
     def s03(self):
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
-        ok = (data["tooltip"].endswith(" — Χωρίς εγγραφή")
+        ok = (data["tooltip"].startswith(st.TOOLTIP_APP + "\n")
+              and data["tooltip"].endswith(" — Χωρίς εγγραφή")
               and texts[1:] == ["Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "bad"
               and not any("Έξοδ" in text for text in texts))
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}, κουκκίδα {data['menu_tone']}"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s04(self):
         mark = self.m.director.mark()
@@ -201,11 +202,11 @@ class LiveTest:
     def s06(self):
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
-        ok = (data["tooltip"] == f"{TITLE} — Συνδεδεμένος"
+        ok = (data["tooltip"] == f"{st.TOOLTIP_APP}\n{TITLE} — Συνδεδεμένος"
               and texts == [TITLE, "Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "ok"
               and data["window"]["status"] == "● Συνδεδεμένος"
               and data["window"]["alarm"] is None)
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}, κουκκίδα {data['menu_tone']}"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s07(self):
         data = self.dump()
@@ -307,10 +308,10 @@ class LiveTest:
     def s14(self):
         data = self.dump()
         enroll = data["window"]["enroll"] or {}
-        ok = (data["tooltip"] == f"{TITLE} — Ανακλήθηκε"
+        ok = (data["tooltip"] == f"{st.TOOLTIP_APP}\n{TITLE} — Ανακλήθηκε"
               and data["menu"][1]["text"] == "Ιστορικό…" and data["menu_tone"] == "bad"
               and enroll.get("title") == st.REENROLL_TITLE)
-        return ok, f"tooltip «{data['tooltip']}», κάρτα «{enroll.get('title')}»"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», κάρτα «{enroll.get('title')}»"
 
     def s15(self):
         old_id = self.device.client_id
