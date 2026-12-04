@@ -32,11 +32,17 @@ class IconTests(TestCase):
             self.assertIn(needed, sizes)
 
     def test_ico_is_readable_by_qt(self):
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
         from PySide6.QtGui import QImageReader
         with tempfile.TemporaryDirectory() as folder:
-            path = ico.write_ico(Path(folder) / "a.ico")
-            reader = QImageReader(str(path))
-            self.assertEqual(reader.imageCount(), len(ico.SIZES))
+            data = ico.write_ico(Path(folder) / "a.ico").read_bytes()
+        # Από τη μνήμη: στα Windows ανοιχτό αρχείο δεν σβήνεται (WinError 32).
+        buffer = QBuffer()
+        buffer.setData(QByteArray(data))
+        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(buffer, b"ico")
+        self.assertEqual(reader.imageCount(), len(ico.SIZES))
+        buffer.close()
 
     def test_bad_ico_rejected(self):
         with self.assertRaises(ValueError):
