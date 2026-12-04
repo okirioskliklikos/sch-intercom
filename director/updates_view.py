@@ -32,6 +32,12 @@ TEXT_NEVER = "Δεν έχει συνδεθεί"
 TEXT_ONLINE = "Online"
 TEXT_WAIT_ANNOUNCEMENT = "Αναμονή: ανακοίνωση"
 TEXT_WAIT_SLOT = "Αναμονή σειράς λήψης"
+#: 4/12/2026: πήρε εντολή (αυτόματη ή «Έναρξη τώρα») αλλά δεν άρχισε ακόμη λήψη.
+TEXT_STARTING = "Ξεκινά…"
+TEXT_IN_PROGRESS = "Σε εξέλιξη…"
+#: Μετά από τόσα δευτερόλεπτα χωρίς λήψη ξαναδείχνει «Διαθέσιμη η X» (π.χ. παλιός updater),
+#: ώστε το κουμπί να μη μένει για πάντα «Σε εξέλιξη…».
+STARTING_GRACE_SECONDS = 120
 TEXT_NO_RETRY = "δεν θα ξαναδοκιμαστεί"
 TEXT_IMPORT_TITLE = "Εισαγωγή πακέτου"
 TEXT_SIGNATURE_RELEASE = "έγκυρη (κλειδί έκδοσης)"
@@ -152,10 +158,11 @@ class UpdatesModel:
             reason = entry.get("detail") or "Η εναλλαγή απέτυχε"
             return ComputerUpdate(**base, version=version, text=f"⚠ Αποτυχία {target}",
                                   tone="fail", tooltip=f"{reason}\n{when} · {TEXT_NO_RETRY}")
+        covered = self._covered(config, computer.client_id, target)
         if not computer.online:
             return ComputerUpdate(**base, version=version,
                                   text=self._offline(computer, entry, now), tone="off",
-                                  can_start=can_act)
+                                  can_start=can_act and not covered)
         same = entry.get("available") == target
         if same and state == "downloading":
             progress = int(entry.get("progress") or 0)
@@ -169,8 +176,26 @@ class UpdatesModel:
                                   tone="run")
         if same and state == "available" and entry.get("detail") == "αναμονή σειράς λήψης":
             return ComputerUpdate(**base, version=version, text=TEXT_WAIT_SLOT, tone="wait")
+        if covered and self._recent(config, entry, now):
+            return ComputerUpdate(**base, version=version, text=TEXT_STARTING, tone="run")
         return ComputerUpdate(**base, version=version, text=f"Διαθέσιμη η {target}",
-                              tone="available", can_start=can_act)
+                              tone="available", can_start=can_act and not config["auto"])
+
+    @staticmethod
+    def _covered(config: dict, client_id: str, target: str) -> bool:
+        """Έχει άδεια να ενημερωθεί: αυτόματες ενεργές ή «Έναρξη τώρα» για αυτή την έκδοση."""
+        start = config.get("start") or {}
+        return bool(config["auto"]) or (start.get("version") == target and (
+            bool(start.get("all")) or client_id in start.get("clients", [])))
+
+    @staticmethod
+    def _recent(config: dict, entry: dict, now: float) -> bool:
+        """Η εντολή (εισαγωγή, άναμμα αυτόματων, «Έναρξη τώρα», σύνδεση) είναι πρόσφατη."""
+        current = config.get("current") or {}
+        times = [(config.get("start") or {}).get("at"), config.get("auto_at"),
+                 current.get("imported_at"), entry.get("updated_at"), entry.get("seen_at")]
+        latest = max((t for t in times if isinstance(t, (int, float))), default=0)
+        return now - latest < STARTING_GRACE_SECONDS
 
     @staticmethod
     def _offline(computer, entry: dict, now: float) -> str:
@@ -194,6 +219,14 @@ class UpdatesModel:
         for row in rows:
             counts[row.counter] += 1
         return [(counts[key], label) for key, label in COUNTER_LABELS if counts[key]]
+
+    @staticmethod
+    def start_button(rows: list[ComputerUpdate], *, auto: bool) -> tuple[bool, bool]:
+        """(σε εξέλιξη, ενεργό) για το «Έναρξη τώρα σε όλους» (απόφαση χρήστη 4/12/2026):
+        σε εξέλιξη όσο κάποιος online ξεκινά/κατεβάζει/περιμένει· με αυτόματες ενεργές
+        ποτέ ενεργό· αλλιώς ενεργό μόνο αν υπάρχει υπολογιστής που μπορεί να ξεκινήσει."""
+        busy = any(row.counter == "run" for row in rows)
+        return busy, not busy and not auto and any(row.can_start for row in rows)
 
     # --- ενέργειες ----------------------------------------------------------------
     def versions(self) -> tuple[str | None, dict[str, str]]:

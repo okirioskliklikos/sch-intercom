@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QMessageBox, QProgressBar, QSizePolicy,
                                QVBoxLayout, QWidget)
@@ -151,7 +151,9 @@ class ComputerLine(QFrame):
                 self.progress.setValue(row.progress)
             self.start_action.setEnabled(row.can_start)
             self.menu_button.setAccessibleName(f"Ενέργειες για {row.name}")
-        self.menu_button.setVisible(menus)
+        # 4/12/2026: ⋮ μόνο όταν το «Έναρξη τώρα» έχει νόημα (όχι με αυτόματες ενεργές,
+        # όχι όσο ξεκινά/κατεβάζει, όχι σε ενημερωμένους).
+        self.menu_button.setVisible(menus and row.can_start)
 
 
 class ImportPackageDialog(_Dialog):
@@ -197,6 +199,37 @@ class ImportPackageDialog(_Dialog):
                                               stroke_width=2.0))
         self.accept_button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
         self.accept_button.clicked.connect(self.accept)
+
+
+#: Κύκλος που γυρίζει στο «Σε εξέλιξη…» (απόφαση χρήστη 4/12/2026)· βήμα και ρυθμός.
+SPINNER_STEP = 30
+SPINNER_MS = 80
+
+
+def spinner_icon(color: str, size: int, angle: int = 0) -> QIcon:
+    """Δαχτυλίδι 25% και τόξο 110° στη θέση ``angle`` (ίδιο σε ενεργό/ανενεργό κουμπί)."""
+    ratio = 2
+    pm = QPixmap(size * ratio, size * ratio)
+    pm.fill(Qt.GlobalColor.transparent)
+    pm.setDevicePixelRatio(ratio)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    width = max(1.5, size * 0.12)
+    margin = size * 0.14
+    rect = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
+    faint = QColor(color)
+    faint.setAlphaF(0.25)
+    painter.setPen(QPen(faint, width))
+    painter.drawEllipse(rect)
+    pen = QPen(QColor(color), width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.drawArc(rect, (90 - angle) * 16, -110 * 16)
+    painter.end()
+    icon = QIcon()
+    for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled):
+        icon.addPixmap(pm, mode)
+    return icon
 
 
 class UpdatesPanel(QWidget):
@@ -299,7 +332,13 @@ class UpdatesPanel(QWidget):
         self.import_button = _button(uv.TEXT_IMPORT, "secondaryAction", "import")
         self.import_button.clicked.connect(self.open_import)
         self.start_button = _button(uv.TEXT_START_ALL, "primaryAction", "play", theme.WHITE)
+        self._play_icon = self.start_button.icon()
         self.start_button.clicked.connect(self.start_all)
+        self.busy = False
+        self._spin_angle = 0
+        self.spinner = QTimer(self)
+        self.spinner.setInterval(SPINNER_MS)
+        self.spinner.timeout.connect(self._spin)
         buttons.addWidget(self.import_button)
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
@@ -368,12 +407,34 @@ class UpdatesPanel(QWidget):
         self.auto.setEnabled(primary)
         self.import_button.setEnabled(primary)
         self.start_button.setVisible(imported)
-        self.start_button.setEnabled(primary and imported and info.missing is None)
+        usable = primary and imported and info.missing is None
+        busy, enabled = self.model.start_button(rows, auto=info.auto)
+        self._set_busy(usable and busy)
+        self.start_button.setEnabled(usable and enabled)
         self.backup_note.setVisible(not primary)
         self.counters.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
             f"<b>{count}</b> {label}"
             for count, label in self.model.counters(rows, imported=imported)))
         self._show_rows(rows, menus=primary and imported)
+
+    def _set_busy(self, busy: bool) -> None:
+        """«Σε εξέλιξη…» με κύκλο που γυρίζει, αντί για ▶ «Έναρξη τώρα σε όλους»."""
+        if busy == self.busy:
+            return
+        self.busy = busy
+        if busy:
+            self.start_button.setText(uv.TEXT_IN_PROGRESS)
+            self._spin_angle = 0
+            self._spin()
+            self.spinner.start()
+        else:
+            self.spinner.stop()
+            self.start_button.setText(uv.TEXT_START_ALL)
+            self.start_button.setIcon(self._play_icon)
+
+    def _spin(self) -> None:
+        self.start_button.setIcon(spinner_icon(theme.PRIMARY, px(theme.ICON), self._spin_angle))
+        self._spin_angle = (self._spin_angle + SPINNER_STEP) % 360
 
     def _show_rows(self, rows: list[uv.ComputerUpdate], *, menus: bool) -> None:
         ids = [row.client_id for row in rows]

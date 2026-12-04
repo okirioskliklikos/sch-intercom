@@ -272,6 +272,8 @@ class UpdateStore:
     def set_auto(self, enabled: bool) -> dict:
         with self._lock:
             config = self.config()
+            if enabled and not config["auto"]:
+                config["auto_at"] = int(time.time())   # «Ξεκινά…» στην οθόνη (4/12/2026)
             config["auto"] = bool(enabled)
             self._save(config)
             return config
@@ -290,7 +292,7 @@ class UpdateStore:
             config["start"] = {"seq": int(start.get("seq", 0)) + 1,
                                "version": config["current"]["version"],
                                "all": clients is None or (same and bool(start.get("all"))),
-                               "clients": sorted(selected)}
+                               "clients": sorted(selected), "at": int(time.time())}
             self._save(config)
             return config
 
