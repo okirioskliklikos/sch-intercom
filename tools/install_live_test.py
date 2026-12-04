@@ -104,6 +104,16 @@ def real_install_present() -> bool:
         return False
 
 
+def uninstall_value(name: str) -> str | None:
+    """Τιμή της καταχώρισης στις «Εφαρμογές» των Windows (π.χ. DisplayIcon)."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as key:
+            return winreg.QueryValueEx(key, name)[0]
+    except OSError:
+        return None
+
+
 def wait_for(predicate, timeout: float, step: float = 0.5):
     deadline = time.monotonic() + timeout
     while True:
@@ -180,6 +190,15 @@ class LiveTest:
         except (OSError, ValueError, KeyError):
             return None
 
+    def display_icon_ok(self) -> bool:
+        from shared.ui.ico import read_sizes
+        icon = (uninstall_value("DisplayIcon") or "").split(",")[0].strip('"')
+        try:
+            return (Path(icon).samefile(self.home / build_release.ICON_NAME)
+                    and 256 in read_sizes(Path(icon).read_bytes()))
+        except (OSError, ValueError):
+            return False
+
     def running_version(self) -> str | None:
         return (wait_for(self.status, 30) or {}).get("version")
 
@@ -209,6 +228,8 @@ class LiveTest:
             ".cmd": (self.home / "sch-intercom-client.cmd").exists(),
             "πιστοποιητικό": (self.data / "manager-ca.pem").read_bytes() == self.cert.read_bytes(),
             "Manager": settings.get("director_host") == "127.0.0.1",
+            # 4/12/2026: εικονίδιο στις «Εφαρμογές» (DisplayIcon → υπαρκτό {app}\app.ico)
+            "εικονίδιο": self.display_icon_ok(),
         }
         return all(checks.values()), ", ".join(k for k, ok in checks.items() if not ok) or "όλα"
 

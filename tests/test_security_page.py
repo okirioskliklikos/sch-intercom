@@ -64,6 +64,10 @@ class FakeBroadcaster:
         if client_id in self.online:
             self.offline[client_id] = self.online.pop(client_id)
 
+    def forget_client(self, client_id):
+        self.disconnect_client(client_id)
+        self.offline.pop(client_id, None)
+
 
 class Clock:
     def __init__(self, now=1_800_000_000.0):

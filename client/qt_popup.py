@@ -321,7 +321,10 @@ class AnnouncementPopup(QWidget):
             self.stage.setGeometry(self.stage_rect())
         # Το κείμενο έχει το μέγεθος γραμμάτων του Client (μόνο η «Κλίμακα» της εφαρμογής το
         # ορίζει· δεν μεγαλώνει ποτέ με την οθόνη ή το παράθυρο, απόφαση χρήστη 2/12/2026).
-        self.text_label.setFont(QApplication.font())
+        # Έντονα, χωρίς μεγαλύτερα γράμματα (απόφαση χρήστη 4/12/2026).
+        bold = QFont(QApplication.font())
+        bold.setWeight(QFont.Weight(pp.TEXT_WEIGHT))
+        self.text_label.setFont(bold)
         self.close_button.adjustSize()
         top, right, bottom, left = (self.px(v) for v in pp.TEXT_PAD)
         x = self.separator_x() + 1 + self.px(pp.SEPARATOR_GAP) + left

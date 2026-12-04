@@ -390,6 +390,13 @@ class AudioBroadcaster:
         if session is not None:
             self._remove_client(session)
 
+    def forget_client(self, client_id: str) -> None:
+        """Ο Client δεν είναι πια εγκεκριμένος (ανάκληση, εισαγωγή μητρώου): αποσύνδεση και
+        αφαίρεση από τους «εκτός σύνδεσης», ώστε η αίθουσά του να μη μένει στην κεντρική οθόνη."""
+        self.disconnect_client(client_id)
+        with self._lock:
+            self._offline.pop(client_id, None)
+
     def close(self) -> None:
         with self._lock:
             self._closed = True

@@ -41,6 +41,7 @@ REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "n
                 "winrt-runtime", "winrt-Windows.Media.Control", "winrt-Windows.Foundation",
                 "winrt-Windows.Foundation.Collections", "PySide6-Essentials>=6.6,<7")
 ISS = ROOT / "installer" / "sch-intercom-client.iss"
+ICON_NAME = "app.ico"   # στη ρίζα του δέντρου έκδοσης (installer: SetupIconFile, DisplayIcon)
 #: Inno Setup 7 (τρέχουσα) ή 6· προτιμάται η νεότερη.
 ISCC_CANDIDATES = tuple(
     rf"{base}\Inno Setup {major}\ISCC.exe"
@@ -94,8 +95,21 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / relative, destination)
     stamp_version(tree / "app" / "shared" / "version.py", version)
+    write_icon(tree / ICON_NAME, report=report)
     (tree / "VERSION").write_text(version + "\n", encoding="ascii")
     return tree
+
+
+def write_icon(target: Path, *, report=print) -> Path | None:
+    """app.ico από το app_icon.svg: εικονίδιο του setup.exe και στις «Εφαρμογές» των Windows."""
+    from shared.ui.offscreen import use_offscreen
+    use_offscreen()
+    try:
+        from shared.ui.ico import write_ico
+        return write_ico(target)
+    except ImportError as exc:      # χωρίς PySide6 το setup βγαίνει χωρίς δικό του εικονίδιο
+        report(f"ΠΡΟΣΟΧΗ: χωρίς {ICON_NAME} ({exc}); εγκαταστήστε το PySide6 (.[gui])")
+        return None
 
 
 def stamp_version(path: Path, version: str) -> None:

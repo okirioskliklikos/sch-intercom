@@ -170,7 +170,7 @@ def tooltip(snap: dict) -> str:
 
 
 def menu_lines(snap: dict) -> list[str]:
-    """Οι δύο γκρι γραμμές του μενού tray (ακολουθούν «Ιστορικό…» και «Πληροφορίες…»· χωρίς Έξοδο)."""
+    """Οι δύο γκρι γραμμές του μενού tray (ακολουθούν «Ιστορικό…» και «Ρυθμίσεις…»· χωρίς Έξοδο)."""
     return [title(snap), status_label(snap)]
 
 
@@ -227,7 +227,7 @@ def volume_text(snap: dict) -> str:
 
 
 def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
-    """Γραμμές της καρτέλας «Πληροφορίες» (ετικέτα, τιμή, tone, mono, σημείωση)."""
+    """Γραμμές της καρτέλας «Ρυθμίσεις» (ετικέτα, τιμή, tone, mono, σημείωση)."""
     rows = [{"label": "Κατάσταση", "value": status_label(snap), "tone": tone_name(snap),
              "dot": True, "note": f"από {clock_text(snap['since'], now=now)}"
              if snap.get("since") else ""}]

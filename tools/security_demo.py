@@ -138,6 +138,8 @@ class DemoBroadcaster:
     def disconnect_client(self, client_id):
         self.status.pop(client_id, None)
 
+    forget_client = disconnect_client
+
     def send_new_identity(self, *_args):
         return False  # κανένας πραγματικός Client: «στέλνεται στην επόμενη σύνδεση»
 

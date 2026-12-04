@@ -496,7 +496,7 @@ class RegistryTrust:
                 self.events.revoked(entry, new_code=new_code)
             self.reports.forget(client_id)
             self.changes.forget(client_id)
-            broadcaster.disconnect_client(client_id)
+            broadcaster.forget_client(client_id)
             self._context = self.registry.tls_server_context(self._certfile, self._keyfile)
 
 
@@ -518,7 +518,7 @@ class RegistryTrust:
                 current = new.get(client_id)
                 if (current is None or current["status"] != "approved" or
                         current["spki_sha256"] != previous["spki_sha256"]):
-                    broadcaster.disconnect_client(client_id)
+                    broadcaster.forget_client(client_id)
             for client_id, current in new.items():
                 if current["status"] == "approved":
                     broadcaster.update_client_info(

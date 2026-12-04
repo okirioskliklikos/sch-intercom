@@ -33,7 +33,8 @@ from director.manager_state import (load as load_manager_state,
                                     path_for as manager_state_path)
 from director.serving import ServingController, SocketServingService
 import uuid
-from shared.ui import icons, theme
+from shared.ui import app_id, icons, theme
+from shared.ui.app_id import set_app_id
 from shared.ui.style import app_style
 
 WINDOW_TITLE = "School Intercom — Manager"   # 5C2 (Client: «— αίθουσα · PC»)
@@ -1694,6 +1695,7 @@ def create_application(argv: list[str] | None = None, *,
     `ui_scale`: κλίμακα περιβάλλοντος σε % (Ρυθμίσεις → Εμφάνιση)· None = 100%.
     """
     global _metrics, _ui_scale
+    set_app_id(app_id.MANAGER)  # εικονίδιο στη γραμμή εργασιών, όχι της Python (Windows)
     app = QApplication.instance() or QApplication(argv or [])
     app.setApplicationName("School Intercom")
     app.setWindowIcon(icons.app_icon())

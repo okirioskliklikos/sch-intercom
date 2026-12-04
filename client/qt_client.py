@@ -26,22 +26,25 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGri
                                QVBoxLayout, QWidget)
 
 from client import status as st
-from shared.ui import icons, theme
+from shared.ui import app_id, icons, theme
+from shared.ui.app_id import set_app_id
 from shared.ui.style import app_style
 
 APP_NAME = "School Intercom"
 TAB_HISTORY = "Ιστορικό"
-TAB_INFO = "Πληροφορίες"
+TAB_INFO = "Ρυθμίσεις"
 #: Η σειρά των καρτελών· μια τρίτη (π.χ. «Μηνύματα», phase5.md §6) μπαίνει εδώ.
 TABS = (TAB_HISTORY, TAB_INFO)
-NAV_ICONS = ("logs", "info")
+NAV_ICONS = ("logs", "settings")
+#: Βάρος γραμμάτων των τιμών στις Ρυθμίσεις (semibold· απόφαση χρήστη 4/12/2026).
+VALUE_WEIGHT = 600
 #: Υπότιτλος κάτω από το «School Intercom» (ο Director γράφει «Director»).
 BRAND_SUB = "Client"
 HISTORY_RANGE = "Τελευταίες 30 ημέρες"
 #: Μενού tray (5C2, απόφαση χρήστη 28/11/2026): κατευθείαν στην καρτέλα· το πρώτο (έντονο)
 #: είναι και αυτό που ανοίγει με κλικ/διπλό κλικ στο εικονίδιο.
 MENU_HISTORY = "Ιστορικό…"
-MENU_INFO = "Πληροφορίες…"
+MENU_INFO = "Ρυθμίσεις…"
 TONE_COLORS = {"ok": theme.ONLINE, "wait": theme.PENDING, "bad": theme.LIVE}
 TRAY_SIZES = (16, 20, 24, 32, 40, 48, 64)
 #: Πάχος των εξωτερικών κύκλων του tray (μονάδες του SVG των 24· απόφαση χρήστη 28/11/2026).
@@ -58,6 +61,7 @@ def setup_application(argv: list[str] | None = None, *, base_pt: float | None = 
                       ui_scale: int | None = None) -> QApplication:
     """QApplication με το κοινό στυλ (όπως ο Director, χωρίς εξάρτηση από αυτόν)."""
     global _metrics
+    set_app_id(app_id.CLIENT)   # εικονίδιο στη γραμμή εργασιών, όχι της Python (Windows)
     app = QApplication.instance() or QApplication(argv or [APP_NAME])
     app.setApplicationName(APP_NAME)
     app.setStyle(app_style())  # Fusion + «Άκυρο» τέρμα δεξιά (shared/ui/style.py)
@@ -657,12 +661,14 @@ class _InfoView(QWidget):
             if row["note"]:
                 # Α3: κίτρινη σημείωση για αυτόματο «Απλό» (mockup info-auto).
                 color = NOTE_COLORS.get(row.get("note_tone", ""), theme.TEXT_MUTED)
-                text += (f' <span style="color:{color}; font-size:{small}">'
+                text += (f' <span style="color:{color}; font-size:{small}; font-weight:400">'
                          f'{_escape(row["note"])}</span>')
             value.setTextFormat(Qt.TextFormat.RichText)
             value.setText(text)
-            value.setStyleSheet(f'font-family: "{mono}"; font-size: {small};'
-                                if row["mono"] else "")
+            # Τιμές πιο έντονες, ίδιο μέγεθος (απόφαση χρήστη 4/12/2026, ui-style §10).
+            weight = f"font-weight: {VALUE_WEIGHT};"
+            value.setStyleSheet(f'font-family: "{mono}"; font-size: {small}; {weight}'
+                                if row["mono"] else weight)
             value.setWordWrap(not row["mono"])   # ID/αποτύπωμα σε μία γραμμή (mockup)
             tone = row["tone"]
             if row["dot"]:
@@ -898,7 +904,7 @@ class AnimationDialog(_Dialog):
 # --- Παράθυρο ------------------------------------------------------------------------------
 class ClientWindow(QWidget):
     """Όπως ο Director (5C2): αριστερή μπάρα με εικονίδιο, «School Intercom»/«Client»,
-    Ιστορικό/Πληροφορίες και «αίθουσα · PC» κάτω· δεξιά τίτλος ενότητας και κατάσταση."""
+    Ιστορικό/Ρυθμίσεις και «αίθουσα · PC» κάτω· δεξιά τίτλος ενότητας και κατάσταση."""
 
     def __init__(self, *, hide_on_close: bool = True,
                  on_action: Callable[[str], None] | None = None,
@@ -1219,7 +1225,7 @@ class ClientTray(QObject):
         self.toasts.append((pp.TOAST_TITLE, pp.TOAST_TEXT))
         if self.tray.isVisible():
             self.tray.showMessage(pp.TOAST_TITLE, pp.TOAST_TEXT, icons.app_icon(), 10_000)
-        self.refresh()          # Πληροφορίες «Απλό · αυτόματα…» μαζί με την ειδοποίηση
+        self.refresh()          # Ρυθμίσεις «Απλό · αυτόματα…» μαζί με την ειδοποίηση
         self.write_dump()
         self.write_dump()
 
@@ -1260,11 +1266,11 @@ class ClientTray(QObject):
         if self.popup_controller is not None and not self.popup_parts.get("no_window"):
             self.popup_controller.update(snap.get("live_since"), snap.get("live_text"))
         # Δ: ανάκληση / χωρίς εγγραφή· το παράθυρο ανοίγει μόνο του μία φορά στις
-        # Πληροφορίες, με την κάρτα του κωδικού εγκατάστασης.
+        # Ρυθμίσεις, με την κάρτα του κωδικού εγκατάστασης.
         if st.code_card(snap) is not None and self._opened_for != f"code-{snap['state']}":
             self._opened_for = f"code-{snap['state']}"
             self.open_window(TAB_INFO)
-        # 5C3: κλώνος· το παράθυρο ανοίγει μόνο του στις Πληροφορίες για το όνομα.
+        # 5C3: κλώνος· το παράθυρο ανοίγει μόνο του στις Ρυθμίσεις για το όνομα.
         naming = snap.get("naming") if snap["state"] == st.NAMING else None
         if naming and f"naming-{naming.get('deadline')}" != self._opened_for:
             self._opened_for = f"naming-{naming.get('deadline')}"

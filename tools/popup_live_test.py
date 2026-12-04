@@ -437,7 +437,7 @@ class LiveTest:
         ok = (data is not None and closed is not None and closed["popup"]["mode"] == pp.SIMPLE
               and (settings.get("animation_auto") or {}).get("reason") == "gl"
               and row.get("note") == st.ANIMATION_GL_NOTE and closed["toasts"] == [])
-        return ok, (f"Πληροφορίες: {row.get('value', '—')} {row.get('note', '')}, χωρίς "
+        return ok, (f"Ρυθμίσεις: {row.get('value', '—')} {row.get('note', '')}, χωρίς "
                     f"ειδοποίηση· {usage_text(closed)}")
 
     def s12(self):
@@ -488,14 +488,14 @@ class LiveTest:
     def run(self) -> int:
         steps = [
             ("Manager με δοκιμαστικό τόνο", self.s01),
-            ("Client με tray, εγκεκριμένος, «Animation: Φάσμα» στις Πληροφορίες", self.s02),
+            ("Client με tray, εγκεκριμένος, «Animation: Φάσμα» στις Ρυθμίσεις", self.s02),
             ("Το παράθυρο ανοίγει με τον ήχο έναρξης, πριν από τη φωνή", self.s03),
             ("Παίρνει την εστίαση και δεν κλείνει με ✕ όσο παίζει η ανακοίνωση", self.s04),
             ("Το animation τρέχει (≥ 15 καρέ/s)", self.s05),
             ("Κλείνει μόνο του ~1 s μετά τον ήχο λήξης", self.s06),
             ("Μέτρηση CPU του «Φάσματος» ≤ 15%", self.s07),
             ("Λήξη μέσα στον ήχο έναρξης: ανοίγει και κλείνει χωρίς ήχο λήξης", self.s08),
-            ("Πάνω από το όριο: μόνιμα «Απλό», μία ειδοποίηση, σημείωση στις Πληροφορίες",
+            ("Πάνω από το όριο: μόνιμα «Απλό», μία ειδοποίηση, σημείωση στις Ρυθμίσεις",
              self.s09),
             ("Επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση/ειδοποίηση", self.s10),
             ("Χωρίς OpenGL: κατευθείαν μόνιμα «Απλό», χωρίς ειδοποίηση", self.s11),
