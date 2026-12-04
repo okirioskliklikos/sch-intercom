@@ -591,7 +591,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
                     self.assertLessEqual(card.mapTo(page.scroll.viewport(),
                                                     card.rect().topRight()).x(),
                                          page.scroll.viewport().width())
-        self.assertEqual(columns[1366], 3)   # mockup aithouses/v1
+        self.assertEqual(columns[1366], 2)   # +30% πλάτος (4/12/2026)· ήταν 3 (aithouses/v1)
         self.assertGreater(columns[1920], columns[1366])
         self.assertTrue(all(columns[a] <= columns[b]
                             for a, b in ((900, 1366), (1366, 1680), (1680, 1920))))
