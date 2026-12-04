@@ -382,16 +382,15 @@ class RoomHeader(QWidget):
         # Σύντομη αίθουσα της τρέχουσας χρονιάς (π.χ. «Γ1»)· το πλήρες όνομα στο tooltip.
         self.name = ElidedLabel(short_room(room.room), tooltip=room.room)
         self.name.setObjectName("roomTitle")
-        self.count = _label(computers_text(len(room.computers)), "small")
         # ✓ «ενημερωμένη»: ≥1 online υπολογιστής έχει την τρέχουσα έκδοση πακέτου.
         self.updated = QLabel()
         self.updated.setPixmap(icons.pixmap("check", theme.CONNECTED, px(18), stroke_width=2.8))
         self.updated.setVisible(False)
+        # 4/12/2026: χωρίς «N υπολογιστές»· το ✓ δεξιά, αμέσως πριν από το ⋮.
         layout.addWidget(self.dot)
         layout.addWidget(self.name)
-        layout.addWidget(self.updated)
         layout.addStretch(1)
-        layout.addWidget(self.count)
+        layout.addWidget(self.updated)
         # Μενού αίθουσας: μετονομασία για όλους τους υπολογιστές της μαζί.
         name = room.room
         self.actions = {"rename_room": QAction(_menu_icon("edit"), "Μετονομασία αίθουσας…")}

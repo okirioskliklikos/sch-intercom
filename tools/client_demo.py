@@ -236,7 +236,7 @@ def main() -> int:
                                                     "clone-naming") or
                            args.state.startswith("revoked") or args.state == "reenrolled" or
                            args.state.startswith("change") or args.dialog else "history")
-        window.show_tab("Πληροφορίες" if tab == "info" else "Ιστορικό")
+        window.show_tab("Ρυθμίσεις" if tab == "info" else "Ιστορικό")
         if args.tray:
             sizes = (16, 24, 32, 64)
             # Πάνω φωτεινή γραμμή εργασιών (μαύρα κύματα), κάτω σκούρα (λευκά).

@@ -271,11 +271,11 @@ class LiveTest:
         time.sleep(2)
         nothing = not self.m.director.seen(APPROVED, since=mark)
         ok = (detected and data is not None and window.get("visible")
-              and window.get("tab") == "Πληροφορίες"
+              and window.get("tab") == "Ρυθμίσεις"
               and (naming.get("room"), naming.get("name")) == (ROOM, hostname)
               and "Αποστέλλεται αυτόματα σε" in naming.get("countdown", "")
               and window.get("enroll") is None and nothing)
-        return ok, (f"ανίχνευση {detected}, παράθυρο ανοιχτό στις Πληροφορίες "
+        return ok, (f"ανίχνευση {detected}, παράθυρο ανοιχτό στις Ρυθμίσεις "
                     f"{window.get('visible')}, πεδία {naming.get('room')} · {naming.get('name')}, "
                     f"«{naming.get('countdown')}», καμία έγκριση ακόμη {nothing}")
 

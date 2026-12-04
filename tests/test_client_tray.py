@@ -58,11 +58,13 @@ class StatusTests(TestCase):
     def test_texts(self):
         snap = st.ClientStatus(room="C2627-Γ1", name="Board1").snapshot()
         snap["state"] = st.UNAPPROVED
-        self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Χωρίς εγγραφή")
-        self.assertEqual(st.menu_lines(snap), ["C2627-Γ1 · Board1", "Χωρίς εγγραφή"])
+        self.assertEqual(st.tooltip(snap),
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Χωρίς εγγραφή")
+        self.assertEqual(st.menu_title(snap), "C2627-Γ1 · Board1")
         self.assertEqual(st.tone(snap), "bad")
         snap["state"] = st.CONNECTED
-        self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(st.tooltip(snap),
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(st.tone(snap), "ok")
         snap["update"] = {"state": "failed", "version": "1.0.7", "detail": "x"}
         self.assertEqual(st.tone(snap), "bad")
@@ -308,11 +310,15 @@ class TrayTests(TestCase):
         status.set_state(st.CONNECTED)
         self.flush()
         dump = tray.dump()
+        # 4/12/2026: χωρίς γραμμή «Συνδεδεμένος»· κουκκίδα δίπλα στον τίτλο, εικονίδια.
         self.assertEqual([item["text"] for item in dump["menu"]],
-                         ["C2627-Γ1 · Board1", "Συνδεδεμένος", "Ιστορικό…", "Πληροφορίες…"])
-        self.assertEqual([item["enabled"] for item in dump["menu"]], [False, False, True, True])
+                         ["C2627-Γ1 · Board1", "Ιστορικό…", "Ρυθμίσεις…"])
+        self.assertEqual([item["enabled"] for item in dump["menu"]], [False, True, True])
+        self.assertEqual([item["icon"] for item in dump["menu"]], [True, True, True])
+        self.assertEqual(dump["menu_tone"], "ok")
         self.assertNotIn("Έξοδος", json.dumps(dump, ensure_ascii=False))
-        self.assertEqual(dump["tooltip"], "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(dump["tooltip"],
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(dump["tone"], "ok")
         self.assertFalse(dump["window"]["visible"])
         tray.open_window()
@@ -354,7 +360,7 @@ class TrayTests(TestCase):
     def test_history_rows_and_tabs(self):
         status, history, tray = self.make(room="C2627-Γ1", name="Board1")
         window = tray.window
-        self.assertEqual(window.dump()["tabs"], ["Ιστορικό", "Πληροφορίες"])
+        self.assertEqual(window.dump()["tabs"], ["Ιστορικό", "Ρυθμίσεις"])
         self.assertEqual(window.dump()["history"], [{"empty": st.EMPTY_HISTORY}])
         history.begin()
         status.update(live_since=time.time())
@@ -369,7 +375,7 @@ class TrayTests(TestCase):
         self.assertFalse(rows[0]["live"])
         self.assertEqual(rows[0]["kind"], "Ζωντανή ανακοίνωση")
         self.assertTrue(window.range.isVisibleTo(window) or window.range.isHidden() is False)
-        window.show_tab("Πληροφορίες")
+        window.show_tab("Ρυθμίσεις")
         self.assertTrue(window.range.isHidden())
         labels = [row["label"] for row in window.dump()["info_rows"]]
         self.assertIn("ID υπολογιστή", labels)
@@ -392,7 +398,8 @@ class TrayTests(TestCase):
         worker.start()
         worker.join()
         self.flush()
-        self.assertEqual(tray.dump()["tooltip"], "C2627-Γ1 · Board1 — Συνδεδεμένος")
+        self.assertEqual(tray.dump()["tooltip"],
+                         "School Intercom Client\nC2627-Γ1 · Board1 — Συνδεδεμένος")
 
 
 @skipUnless(HAVE_QT, "PySide6")
@@ -429,8 +436,8 @@ class ChangeWindowTests(TestCase):
         self.assertEqual(window["brand_sub"], "Client")
         self.assertEqual(window["title"], "C2627-Γ1 · Board1")
         self.assertEqual(window["page_title"], "Ιστορικό")
-        tray.window.show_tab("Πληροφορίες")
-        self.assertEqual(tray.window.dump()["page_title"], "Πληροφορίες")
+        tray.window.show_tab("Ρυθμίσεις")
+        self.assertEqual(tray.window.dump()["page_title"], "Ρυθμίσεις")
         rows = {row["label"]: row for row in tray.window.dump()["info_rows"]}
         labels = list(rows)
         self.assertEqual(labels[:5], ["Κατάσταση", "Αίθουσα", "Υπολογιστής", "Κλίμακα",
@@ -446,12 +453,12 @@ class ChangeWindowTests(TestCase):
 
     def test_tray_menu_opens_tabs(self):
         status, _history, tray = self.make(room="C2627-Γ1", name="Board1")
-        tray.window.show_tab("Πληροφορίες")
-        tray.menu.actions()[-1].trigger()            # «Πληροφορίες…»
-        self.assertEqual(tray.window.current_tab, "Πληροφορίες")
+        tray.window.show_tab("Ρυθμίσεις")
+        tray.menu.actions()[-1].trigger()            # «Ρυθμίσεις…»
+        self.assertEqual(tray.window.current_tab, "Ρυθμίσεις")
         tray.open_action.trigger()                   # «Ιστορικό…»
         self.assertEqual(tray.window.current_tab, "Ιστορικό")
-        tray.window.show_tab("Πληροφορίες")
+        tray.window.show_tab("Ρυθμίσεις")
         from PySide6.QtWidgets import QSystemTrayIcon
         tray._activated(QSystemTrayIcon.ActivationReason.DoubleClick)
         self.assertEqual(tray.window.current_tab, "Ιστορικό")
@@ -489,7 +496,7 @@ class ChangeWindowTests(TestCase):
         from client.qt_client import ScaleDialog
         from shared.ui import theme
         status, _history, tray = self.make(room="C2627-Γ1", name="Board1", scale=100)
-        tray.window.show_tab("Πληροφορίες")
+        tray.window.show_tab("Ρυθμίσεις")
         old = tray.window
 
         def hook(dialog):
@@ -505,7 +512,7 @@ class ChangeWindowTests(TestCase):
             tray.action(st.ACTION_SCALE)
             self.assertEqual(self.scales, [125])
             self.assertIsNot(tray.window, old)
-            self.assertEqual(tray.window.current_tab, "Πληροφορίες")
+            self.assertEqual(tray.window.current_tab, "Ρυθμίσεις")
             rows = {r["label"]: r for r in tray.window.dump()["info_rows"]}
             self.assertEqual(rows["Κλίμακα"]["value"], "125%")
         finally:

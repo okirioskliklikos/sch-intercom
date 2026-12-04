@@ -2,7 +2,7 @@
 
 Ένας προσωρινός Manager και ένας Client με tray. Ο Client γράφει με το κρυφό
 ``--status-dump`` τι δείχνουν πραγματικά το εικονίδιο tray (κουκκίδα, tooltip, μενού) και
-το παράθυρο (κάρτα κωδικού, Ιστορικό, Πληροφορίες)· η δοκιμή το διαβάζει. Ο κωδικός
+το παράθυρο (κάρτα κωδικού, Ιστορικό, Ρυθμίσεις)· η δοκιμή το διαβάζει. Ο κωδικός
 εγκατάστασης «πληκτρολογείται» στην κάρτα «Εγγραφή»/«Επανεγγραφή» με το κρυφό
 ``--test-code-file`` (Δ, 2/12/2026).
 
@@ -170,10 +170,11 @@ class LiveTest:
     def s03(self):
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
-        ok = (data["tooltip"].endswith(" — Χωρίς εγγραφή")
-              and texts[1:] == ["Χωρίς εγγραφή", "Ιστορικό…", "Πληροφορίες…"]
+        ok = (data["tooltip"].startswith(st.TOOLTIP_APP + "\n")
+              and data["tooltip"].endswith(" — Χωρίς εγγραφή")
+              and texts[1:] == ["Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "bad"
               and not any("Έξοδ" in text for text in texts))
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s04(self):
         mark = self.m.director.mark()
@@ -201,11 +202,11 @@ class LiveTest:
     def s06(self):
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
-        ok = (data["tooltip"] == f"{TITLE} — Συνδεδεμένος"
-              and texts == [TITLE, "Συνδεδεμένος", "Ιστορικό…", "Πληροφορίες…"]
+        ok = (data["tooltip"] == f"{st.TOOLTIP_APP}\n{TITLE} — Συνδεδεμένος"
+              and texts == [TITLE, "Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "ok"
               and data["window"]["status"] == "● Συνδεδεμένος"
               and data["window"]["alarm"] is None)
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s07(self):
         data = self.dump()
@@ -307,10 +308,10 @@ class LiveTest:
     def s14(self):
         data = self.dump()
         enroll = data["window"]["enroll"] or {}
-        ok = (data["tooltip"] == f"{TITLE} — Ανακλήθηκε"
-              and data["menu"][1]["text"] == "Ανακλήθηκε"
+        ok = (data["tooltip"] == f"{st.TOOLTIP_APP}\n{TITLE} — Ανακλήθηκε"
+              and data["menu"][1]["text"] == "Ιστορικό…" and data["menu_tone"] == "bad"
               and enroll.get("title") == st.REENROLL_TITLE)
-        return ok, f"tooltip «{data['tooltip']}», κάρτα «{enroll.get('title')}»"
+        return ok, f"tooltip «{data['tooltip'].replace(chr(10), ' / ')}», κάρτα «{enroll.get('title')}»"
 
     def s15(self):
         old_id = self.device.client_id
@@ -340,11 +341,11 @@ class LiveTest:
             ("Manager με δοκιμαστικό τόνο", self.s01),
             ("Χωρίς εγγραφή: το παράθυρο ανοίγει μόνο του με την κάρτα «Εγγραφή», κόκκινη "
              "κουκκίδα", self.s02),
-            ("Tooltip/μενού «Χωρίς εγγραφή» + Ιστορικό…/Πληροφορίες…, χωρίς Έξοδο", self.s03),
+            ("Tooltip «Χωρίς εγγραφή», μενού με κόκκινη κουκκίδα + Ιστορικό…/Ρυθμίσεις…, χωρίς Έξοδο", self.s03),
             ("Λάθος κωδικός: «Ο κωδικός δεν έγινε δεκτός», τίποτα δεν αλλάζει", self.s04),
             ("Σωστός κωδικός: αυτόματη έγκριση, πράσινη κουκκίδα και μπάρα", self.s05),
             ("Tooltip/μενού «Συνδεδεμένος»", self.s06),
-            ("Πληροφορίες: αίθουσα, PC, Manager, αποτύπωμα, έκδοση, ID", self.s07),
+            ("Ρυθμίσεις: αίθουσα, PC, Manager, αποτύπωμα, έκδοση, ID", self.s07),
             ("Βάση σύγκρισης: ανακοίνωση με τον Client χωρίς tray", self.s08),
             ("Ανακοίνωση με tray: γραμμή «σε εξέλιξη» στο Ιστορικό", self.s09),
             ("Ήχος με tray και ανοιχτό παράθυρο όσο καλός όσο χωρίς tray", self.s10),

@@ -97,6 +97,7 @@ class LogicTests(Fixture, unittest.TestCase):
 
     def test_states_follow_reports_and_connection(self):
         self.import_versions("1.0.6")
+        self.store.set_auto(False)      # με αυτόματες ενεργές δεν υπάρχει «Έναρξη τώρα»
         self.add("ok", app="1.0.6", state="current")
         self.add("dl", app="1.0.5", state="downloading", available="1.0.6", progress=45)
         self.add("wait", app="1.0.5", state="waiting", available="1.0.6")
@@ -129,6 +130,42 @@ class LogicTests(Fixture, unittest.TestCase):
         self.assertEqual(self.model.counters(self.model.computers()),
                          [(1, "ενημερωμένοι"), (1, "διαθέσιμη"), (4, "σε εξέλιξη"),
                           (1, "αποτυχία"), (2, "εκτός σύνδεσης")])
+
+    def test_starting_and_start_button(self):
+        """4/12/2026: «Ξεκινά…» μετά από εντολή, «Σε εξέλιξη…» στο κουμπί, όχι με αυτόματες."""
+        import time as _time
+        self.import_versions("1.0.6")
+        self.store.set_auto(False)
+        now = _time.time()
+        self.model.clock = lambda: now
+        self.add("ok", app="1.0.6", state="current")
+        self.add("new", app="1.0.5", state="available", available="1.0.6")
+        self.add("off", online=False, last_seen=now - 60, app="1.0.5", state="current")
+        rows = self.model.computers()
+        # Η εισαγωγή είναι πρόσφατη, αλλά με αυτόματες ανενεργές δεν ξεκινά κανείς.
+        self.assertEqual(self.row("new").text, "Διαθέσιμη η 1.0.6")
+        self.assertEqual(uv.UpdatesModel.start_button(rows, auto=False), (False, True))
+        self.model.start_all()
+        rows = self.model.computers()
+        self.assertEqual((self.row("new").text, self.row("new").tone), (uv.TEXT_STARTING, "run"))
+        self.assertFalse(self.row("new").can_start)
+        self.assertFalse(self.row("off").can_start)        # θα ξεκινήσει όταν συνδεθεί
+        self.assertEqual(uv.UpdatesModel.start_button(rows, auto=False), (True, False))
+        # Χωρίς λήψη για πολύ: ξανά «Διαθέσιμη» και το κουμπί ξανά ενεργό (νέα προσπάθεια),
+        # ώστε να μη μένει για πάντα «Σε εξέλιξη…».
+        self.model.clock = lambda: now + uv.STARTING_GRACE_SECONDS + 5
+        rows = self.model.computers()
+        self.assertEqual(self.row("new").text, "Διαθέσιμη η 1.0.6")
+        self.assertEqual(uv.UpdatesModel.start_button(rows, auto=False), (False, True))
+        # Με αυτόματες ενεργές: πρόσφατη ενεργοποίηση → «Ξεκινά…», το κουμπί ποτέ ενεργό.
+        self.model.clock = lambda: now
+        self.store.set_auto(True)
+        rows = self.model.computers()
+        self.assertEqual(self.row("new").text, uv.TEXT_STARTING)
+        self.assertFalse(self.row("off").can_start)
+        self.status.update("id-new", app="1.0.6", state="current")
+        rows = self.model.computers()
+        self.assertEqual(uv.UpdatesModel.start_button(rows, auto=True), (False, False))
 
     def test_versions_for_room_check(self):
         a = self.add("a", app="1.0.6", state="current")
@@ -255,6 +292,36 @@ class PanelTests(Fixture, unittest.TestCase):
         line.start_action.trigger()
         self.assertEqual(self.store.config()["start"]["clients"], ["id-Board1"])
         self.assertEqual(self.informed, [])
+
+    def test_start_button_busy_spinner(self):
+        """4/12/2026 (mockups enimeroseis-koumpi): «Σε εξέλιξη…» με κύκλο, ανενεργό."""
+        import time as _time
+        self.import_versions("1.0.6")
+        self.store.set_auto(False)
+        self.model.clock = _time.time
+        self.add("Board1", app="1.0.5", state="available", available="1.0.6")
+        panel = self.make()
+        line = panel.lines["id-Board1"]
+        self.assertTrue(panel.start_button.isEnabled())
+        self.assertEqual(panel.start_button.text(), uv.TEXT_START_ALL)
+        self.assertTrue(line.menu_button.isVisibleTo(panel))
+        panel.start_button.click()
+        self.assertEqual(panel.start_button.text(), uv.TEXT_IN_PROGRESS)
+        self.assertFalse(panel.start_button.isEnabled())
+        self.assertTrue(panel.spinner.isActive())
+        self.assertEqual(line.state.text(), uv.TEXT_STARTING)
+        self.assertFalse(line.menu_button.isVisibleTo(panel))
+        self.status.update("id-Board1", app="1.0.6", state="current")
+        panel.refresh()
+        self.assertEqual(panel.start_button.text(), uv.TEXT_START_ALL)
+        self.assertFalse(panel.spinner.isActive())
+        self.assertFalse(panel.start_button.isEnabled())          # κανείς να ενημερωθεί
+        # Αυτόματες ενεργές: ποτέ ενεργό, χωρίς ⋮.
+        self.add("PC", app="1.0.5", state="current", available="1.0.6")
+        panel.auto.setChecked(True)
+        panel.refresh()
+        self.assertFalse(panel.start_button.isEnabled())
+        self.assertFalse(panel.lines["id-PC"].menu_button.isVisibleTo(panel))
 
     def test_rejected_and_bad_import(self):
         self.import_versions("1.0.6")

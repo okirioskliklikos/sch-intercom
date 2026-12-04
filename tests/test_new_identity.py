@@ -360,7 +360,7 @@ class CloneNamingTests(unittest.TestCase):
         QApplication.processEvents()
         window = tray.window
         self.assertTrue(window.isVisible())
-        self.assertEqual(window.current_tab, "Πληροφορίες")
+        self.assertEqual(window.current_tab, "Ρυθμίσεις")
         dump = window.dump()
         self.assertEqual((dump["naming"]["room"], dump["naming"]["name"]),
                          ("C2627-Γ1", "PC-ΓΡΑΦΕΙΟ"))

@@ -162,16 +162,22 @@ def status_label(snap: dict) -> str:
     return LABELS[snap["state"]]
 
 
+#: Πρώτη γραμμή του tooltip του tray (απόφαση χρήστη 4/12/2026).
+TOOLTIP_APP = "School Intercom Client"
+
+
 def tooltip(snap: dict) -> str:
-    text = f"{title(snap)} — {status_label(snap)}"
+    """«School Intercom Client» και από κάτω «αίθουσα · PC — κατάσταση»."""
+    text = f"{TOOLTIP_APP}\n{title(snap)} — {status_label(snap)}"
     if (snap.get("update") or {}).get("state") == "failed":
         text += " · αποτυχία ενημέρωσης"
     return text
 
 
-def menu_lines(snap: dict) -> list[str]:
-    """Οι δύο γκρι γραμμές του μενού tray (ακολουθούν «Ιστορικό…» και «Πληροφορίες…»· χωρίς Έξοδο)."""
-    return [title(snap), status_label(snap)]
+def menu_title(snap: dict) -> str:
+    """Η γκρι γραμμή του μενού tray, με κουκκίδα ``tone`` (4/12/2026: χωρίς δεύτερη γραμμή
+    κατάστασης· ακολουθούν «Ιστορικό…» και «Ρυθμίσεις…», χωρίς Έξοδο)."""
+    return title(snap)
 
 
 def clock_text(when: float, *, now: float | None = None) -> str:
@@ -227,7 +233,7 @@ def volume_text(snap: dict) -> str:
 
 
 def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
-    """Γραμμές της καρτέλας «Πληροφορίες» (ετικέτα, τιμή, tone, mono, σημείωση)."""
+    """Γραμμές της καρτέλας «Ρυθμίσεις» (ετικέτα, τιμή, tone, mono, σημείωση)."""
     rows = [{"label": "Κατάσταση", "value": status_label(snap), "tone": tone_name(snap),
              "dot": True, "note": f"από {clock_text(snap['since'], now=now)}"
              if snap.get("since") else ""}]

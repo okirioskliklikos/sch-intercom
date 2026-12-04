@@ -43,6 +43,12 @@ MinVersion=10.0
 CloseApplications=no
 SetupLogging=yes
 UninstallDisplayName=School Intercom Client
+#if FileExists(AddBackslash(SourceDir) + "app.ico")
+; Εικονίδιο του setup.exe και στις «Εφαρμογές» των Windows (απόφαση χρήστη 4/12/2026).
+; Το {app}\app.ico μένει σταθερό και μετά από αυτόματες ενημερώσεις (versions\<έκδοση>).
+SetupIconFile={#SourceDir}\app.ico
+UninstallDisplayIcon={app}\app.ico
+#endif
 
 [Languages]
 #if FileExists(AddBackslash(CompilerPath) + "Languages\Greek.isl")
@@ -56,6 +62,9 @@ Name: "defender"; Description: "Εξαίρεση του φακέλου στο Wi
 
 [Files]
 Source: "install-check.ps1"; Flags: dontcopy
+#if FileExists(AddBackslash(SourceDir) + "app.ico")
+Source: "{#SourceDir}\app.ico"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "{#SourceDir}\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]

@@ -196,6 +196,8 @@ class RegistrySyncTests(unittest.TestCase):
             def disconnect_client(self, client_id):
                 self.disconnected.append(client_id)
 
+            forget_client = disconnect_client
+
             def update_client_info(self, client_id, room, name):
                 self.updated.append((client_id, room, name))
 

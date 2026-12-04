@@ -64,6 +64,10 @@ class FakeBroadcaster:
         if client_id in self.online:
             self.offline[client_id] = self.online.pop(client_id)
 
+    def forget_client(self, client_id):
+        self.disconnect_client(client_id)
+        self.offline.pop(client_id, None)
+
 
 class Clock:
     def __init__(self, now=1_800_000_000.0):
@@ -466,7 +470,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.window.show_page("rooms")
         self.rooms.refresh()
         header = self.rooms.room_headers["C2627-Γ1"]
-        self.assertEqual(header.count.text(), "2 υπολογιστές")
+        self.assertFalse(hasattr(header, "count"))   # χωρίς «N υπολογιστές» (4/12/2026)
         rows = self.rooms.computer_rows
         QApplication.processEvents()
         self.assertEqual((rows[a].state.text(), rows[b].state.text()), ("Online", "πριν 2 ώρες"))
@@ -491,10 +495,12 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertFalse(g1.updated.isHidden())
         self.assertEqual(g1.updated.toolTip(), "Ενημερωμένη: 1.0.6 (Board1)")
         self.assertTrue(g2.updated.isHidden())
-        # Δεξιά από το όνομα, πριν από το «N υπολογιστές».
+        # Δεξιά από το όνομα.
         QApplication.processEvents()
         self.assertGreaterEqual(g1.updated.geometry().left(), g1.name.geometry().right())
-        self.assertLess(g1.updated.geometry().right(), g1.count.geometry().left())
+        # ✓ τέρμα δεξιά, αμέσως αριστερά από το ⋮ (4/12/2026).
+        self.assertLess(g1.updated.geometry().right(), g1.menu_button.geometry().left())
+        self.assertLess(g1.menu_button.geometry().left() - g1.updated.geometry().right(), 20)
         # Δύο online με την έκδοση: και τα δύο ονόματα στο tooltip.
         self.broadcaster.online[b] = self.broadcaster.offline.pop(b)
         self.rooms.refresh()
@@ -587,7 +593,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
                     self.assertLessEqual(card.mapTo(page.scroll.viewport(),
                                                     card.rect().topRight()).x(),
                                          page.scroll.viewport().width())
-        self.assertEqual(columns[1366], 3)   # mockup aithouses/v1
+        self.assertEqual(columns[1366], 2)   # +30% πλάτος (4/12/2026)· ήταν 3 (aithouses/v1)
         self.assertGreater(columns[1920], columns[1366])
         self.assertTrue(all(columns[a] <= columns[b]
                             for a, b in ((900, 1366), (1366, 1680), (1680, 1920))))
