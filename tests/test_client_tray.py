@@ -59,7 +59,7 @@ class StatusTests(TestCase):
         snap = st.ClientStatus(room="C2627-Γ1", name="Board1").snapshot()
         snap["state"] = st.UNAPPROVED
         self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Χωρίς εγγραφή")
-        self.assertEqual(st.menu_lines(snap), ["C2627-Γ1 · Board1", "Χωρίς εγγραφή"])
+        self.assertEqual(st.menu_title(snap), "C2627-Γ1 · Board1")
         self.assertEqual(st.tone(snap), "bad")
         snap["state"] = st.CONNECTED
         self.assertEqual(st.tooltip(snap), "C2627-Γ1 · Board1 — Συνδεδεμένος")
@@ -308,9 +308,12 @@ class TrayTests(TestCase):
         status.set_state(st.CONNECTED)
         self.flush()
         dump = tray.dump()
+        # 4/12/2026: χωρίς γραμμή «Συνδεδεμένος»· κουκκίδα δίπλα στον τίτλο, εικονίδια.
         self.assertEqual([item["text"] for item in dump["menu"]],
-                         ["C2627-Γ1 · Board1", "Συνδεδεμένος", "Ιστορικό…", "Ρυθμίσεις…"])
-        self.assertEqual([item["enabled"] for item in dump["menu"]], [False, False, True, True])
+                         ["C2627-Γ1 · Board1", "Ιστορικό…", "Ρυθμίσεις…"])
+        self.assertEqual([item["enabled"] for item in dump["menu"]], [False, True, True])
+        self.assertEqual([item["icon"] for item in dump["menu"]], [True, True, True])
+        self.assertEqual(dump["menu_tone"], "ok")
         self.assertNotIn("Έξοδος", json.dumps(dump, ensure_ascii=False))
         self.assertEqual(dump["tooltip"], "C2627-Γ1 · Board1 — Συνδεδεμένος")
         self.assertEqual(dump["tone"], "ok")

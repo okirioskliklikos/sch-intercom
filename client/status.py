@@ -169,9 +169,10 @@ def tooltip(snap: dict) -> str:
     return text
 
 
-def menu_lines(snap: dict) -> list[str]:
-    """Οι δύο γκρι γραμμές του μενού tray (ακολουθούν «Ιστορικό…» και «Ρυθμίσεις…»· χωρίς Έξοδο)."""
-    return [title(snap), status_label(snap)]
+def menu_title(snap: dict) -> str:
+    """Η γκρι γραμμή του μενού tray, με κουκκίδα ``tone`` (4/12/2026: χωρίς δεύτερη γραμμή
+    κατάστασης· ακολουθούν «Ιστορικό…» και «Ρυθμίσεις…», χωρίς Έξοδο)."""
+    return title(snap)
 
 
 def clock_text(when: float, *, now: float | None = None) -> str:

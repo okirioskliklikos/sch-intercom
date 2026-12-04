@@ -171,9 +171,9 @@ class LiveTest:
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
         ok = (data["tooltip"].endswith(" — Χωρίς εγγραφή")
-              and texts[1:] == ["Χωρίς εγγραφή", "Ιστορικό…", "Ρυθμίσεις…"]
+              and texts[1:] == ["Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "bad"
               and not any("Έξοδ" in text for text in texts))
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}"
+        return ok, f"tooltip «{data['tooltip']}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s04(self):
         mark = self.m.director.mark()
@@ -202,10 +202,10 @@ class LiveTest:
         data = self.dump()
         texts = [item["text"] for item in data["menu"]]
         ok = (data["tooltip"] == f"{TITLE} — Συνδεδεμένος"
-              and texts == [TITLE, "Συνδεδεμένος", "Ιστορικό…", "Ρυθμίσεις…"]
+              and texts == [TITLE, "Ιστορικό…", "Ρυθμίσεις…"] and data["menu_tone"] == "ok"
               and data["window"]["status"] == "● Συνδεδεμένος"
               and data["window"]["alarm"] is None)
-        return ok, f"tooltip «{data['tooltip']}», μενού {texts}"
+        return ok, f"tooltip «{data['tooltip']}», μενού {texts}, κουκκίδα {data['menu_tone']}"
 
     def s07(self):
         data = self.dump()
@@ -308,7 +308,7 @@ class LiveTest:
         data = self.dump()
         enroll = data["window"]["enroll"] or {}
         ok = (data["tooltip"] == f"{TITLE} — Ανακλήθηκε"
-              and data["menu"][1]["text"] == "Ανακλήθηκε"
+              and data["menu"][1]["text"] == "Ιστορικό…" and data["menu_tone"] == "bad"
               and enroll.get("title") == st.REENROLL_TITLE)
         return ok, f"tooltip «{data['tooltip']}», κάρτα «{enroll.get('title')}»"
 
@@ -340,7 +340,7 @@ class LiveTest:
             ("Manager με δοκιμαστικό τόνο", self.s01),
             ("Χωρίς εγγραφή: το παράθυρο ανοίγει μόνο του με την κάρτα «Εγγραφή», κόκκινη "
              "κουκκίδα", self.s02),
-            ("Tooltip/μενού «Χωρίς εγγραφή» + Ιστορικό…/Ρυθμίσεις…, χωρίς Έξοδο", self.s03),
+            ("Tooltip «Χωρίς εγγραφή», μενού με κόκκινη κουκκίδα + Ιστορικό…/Ρυθμίσεις…, χωρίς Έξοδο", self.s03),
             ("Λάθος κωδικός: «Ο κωδικός δεν έγινε δεκτός», τίποτα δεν αλλάζει", self.s04),
             ("Σωστός κωδικός: αυτόματη έγκριση, πράσινη κουκκίδα και μπάρα", self.s05),
             ("Tooltip/μενού «Συνδεδεμένος»", self.s06),

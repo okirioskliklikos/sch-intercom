@@ -77,6 +77,8 @@ def client_probe() -> dict:
     result = {
         "app_id": app_id.current_app_id(),
         "menu": [a.text() for a in tray.menu.actions() if not a.isSeparator()],
+        "menu_icons": [not a.icon().isNull() for a in tray.menu.actions() if not a.isSeparator()],
+        "menu_tone": tray.dump()["menu_tone"],
         "tabs": list(TABS), "icons": list(NAV_ICONS),
         "page_title": tray.window.dump()["page_title"],
         "values": values,
@@ -151,12 +153,15 @@ class LiveTest:
         self.probe = json.loads(line[6:])
         p = self.probe
         app_ok = (not WINDOWS) or p["app_id"] == "SchoolIntercom.Client"
-        ok = (app_ok and p["menu"][-2:] == ["Ιστορικό…", "Ρυθμίσεις…"]
+        ok = (app_ok and len(p["menu"]) == 3 and p["menu"][0].endswith(" · Board1")
+              and p["menu"][1:] == ["Ιστορικό…", "Ρυθμίσεις…"]
+              and all(p["menu_icons"]) and p["menu_tone"] == "ok"
               and p["tabs"] == ["Ιστορικό", "Ρυθμίσεις"] and p["icons"][-1] == "settings"
               and p["page_title"] == "Ρυθμίσεις"
               and not any("Πληροφορίες" in text for text in p["menu"]))
         app_text = f"AppUserModelID «{p['app_id']}»" if WINDOWS else "AppUserModelID SKIP"
-        return ok, (f"{app_text}, μενού {p['menu'][-2:]}, καρτέλες {p['tabs']}, "
+        return ok, (f"{app_text}, μενού {p['menu']} (κουκκίδα {p['menu_tone']}, εικονίδια "
+                    f"{all(p['menu_icons'])}), καρτέλες {p['tabs']}, "
                     f"εικονίδιο «{p['icons'][-1]}»")
 
     def s04(self):
@@ -219,7 +224,8 @@ class LiveTest:
         steps = [
             ("Εικονίδιο app.ico (16–256) για setup.exe και «Εφαρμογές»", self.s01),
             ("Manager: AppUserModelID → εικονίδιο στη γραμμή εργασιών", self.s02),
-            ("Client: AppUserModelID, μενού «Ρυθμίσεις…», καρτέλα «Ρυθμίσεις»", self.s03),
+            ("Client: AppUserModelID, μενού tray (κουκκίδα, εικονίδια, «Ρυθμίσεις…»), καρτέλα",
+             self.s03),
             ("Client: τιμές στις Ρυθμίσεις πιο έντονες (500), ίδιο μέγεθος", self.s04),
             ("Client: κείμενο ανακοίνωσης έντονο (600), ίδιο μέγεθος", self.s05),
             ("Manager με GUI + Client συνδεδεμένος: η αίθουσα στην κεντρική", self.s06),
