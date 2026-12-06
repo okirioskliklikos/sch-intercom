@@ -265,6 +265,7 @@ QMainWindow, #page {{
 #brandSub {{
     color: {TEXT_MUTED};
     font-size: {m.font_pt(FONT_SMALL)}pt;
+    font-weight: 700;
 }}
 #sidebarRule {{
     background: {CARD_BORDER};
