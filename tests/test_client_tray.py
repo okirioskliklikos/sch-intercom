@@ -16,6 +16,7 @@ from shared.identity import ManagerFull, ProtocolMismatch
 try:
     from shared.ui.offscreen import use_offscreen
     use_offscreen()
+    from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication  # noqa: F401
     HAVE_QT = True
 except ImportError:  # pragma: no cover — χωρίς PySide6
@@ -434,6 +435,8 @@ class ChangeWindowTests(TestCase):
         window = tray.window.dump()
         self.assertEqual(window["window_title"], "School Intercom — C2627-Γ1 · Board1")
         self.assertEqual(window["brand_sub"], "Client")
+        tray.window.brand_sub.ensurePolished()   # bold 700 όπως ο Manager (6/12/2026)
+        self.assertEqual(tray.window.brand_sub.font().weight(), QFont.Weight.Bold)
         self.assertEqual(window["title"], "C2627-Γ1 · Board1")
         self.assertEqual(window["page_title"], "Ιστορικό")
         tray.window.show_tab("Ρυθμίσεις")
