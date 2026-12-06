@@ -62,6 +62,13 @@ CLOSE = "Κλείσιμο"
 #: Βάρος γραμμάτων του κειμένου ανακοίνωσης: semibold, ίδιο μέγεθος (απόφαση χρήστη 4/12/2026).
 TEXT_WEIGHT = 600
 DONE = "Ολοκληρώθηκε · {time}"
+#: Διακοσμητικό εικονίδιο πάνω δεξιά στη στήλη του κειμένου (απόφαση χρήστη 6/12/2026,
+#: mockup eikonidia/size-48): αρχείο του shared/ui/assets/third_party/ (βλ.
+#: shared/third_party.json), 48 px × «Κλίμακα» του Client· όπως το κείμενο, δεν μεγαλώνει
+#: με την οθόνη. Το κείμενο αφήνει χώρο δεξιά όσο το εικονίδιο + INFO_ICON_GAP.
+INFO_ICON = "info.png"
+INFO_ICON_SIZE = 48
+INFO_ICON_GAP = 10
 TEXT_WITH = "with"
 TEXT_END = "end"
 

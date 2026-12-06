@@ -360,7 +360,7 @@ class TrayTests(TestCase):
     def test_history_rows_and_tabs(self):
         status, history, tray = self.make(room="C2627-Γ1", name="Board1")
         window = tray.window
-        self.assertEqual(window.dump()["tabs"], ["Ιστορικό", "Ρυθμίσεις"])
+        self.assertEqual(window.dump()["tabs"], ["Ιστορικό", "Ρυθμίσεις", "Πληροφορίες"])
         self.assertEqual(window.dump()["history"], [{"empty": st.EMPTY_HISTORY}])
         history.begin()
         status.update(live_since=time.time())

@@ -26,16 +26,20 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGri
                                QVBoxLayout, QWidget)
 
 from client import status as st
+from shared import third_party
 from shared.ui import app_id, icons, theme
+from shared.ui.about import AboutPanel
 from shared.ui.app_id import set_app_id
 from shared.ui.style import app_style
 
 APP_NAME = "School Intercom"
 TAB_HISTORY = "Ιστορικό"
 TAB_INFO = "Ρυθμίσεις"
-#: Η σειρά των καρτελών· μια τρίτη (π.χ. «Μηνύματα», phase5.md §6) μπαίνει εδώ.
-TABS = (TAB_HISTORY, TAB_INFO)
-NAV_ICONS = ("logs", "settings")
+#: Άδειες, εικονίδια και λογισμικό τρίτων (απόφαση χρήστη 6/12/2026, shared/ui/about.py).
+TAB_ABOUT = "Πληροφορίες"
+#: Η σειρά των καρτελών· μια ακόμη (π.χ. «Μηνύματα», phase5.md §6) μπαίνει εδώ.
+TABS = (TAB_HISTORY, TAB_INFO, TAB_ABOUT)
+NAV_ICONS = ("logs", "settings", "info")
 #: Βάρος γραμμάτων των τιμών στις Ρυθμίσεις (medium· απόφαση χρήστη 4/12/2026).
 VALUE_WEIGHT = 500
 #: Υπότιτλος κάτω από το «School Intercom» (ο Director γράφει «Director»).
@@ -969,8 +973,16 @@ class ClientWindow(QWidget):
         self.pages = QStackedWidget()
         self.history = _HistoryView()
         self.info = _InfoView(on_action)
+        self.about = AboutPanel(third_party.CLIENT, px)
+        about_scroll = QScrollArea()
+        about_scroll.setObjectName("aboutScroll")
+        about_scroll.setWidgetResizable(True)
+        about_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        about_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        about_scroll.setWidget(self.about)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.info)
+        self.pages.addWidget(about_scroll)
         layout.addWidget(self.pages, 1)
         root.addWidget(content, 1)
         self.show_tab(TAB_HISTORY)
@@ -1054,6 +1066,7 @@ class ClientWindow(QWidget):
         self.naming_card.set_naming(snap.get("naming") if snap["state"] == st.NAMING else None)
         self.history.render(st.history_groups(events))
         self.info.render(st.info_rows(snap))
+        self.about.set_version(snap.get("version") or "")
 
     def closeEvent(self, event) -> None:   # noqa: N802 (Qt)
         if self.hide_on_close:
@@ -1091,6 +1104,7 @@ class ClientWindow(QWidget):
             "info_rows": [{"label": row["label"], "value": row["value"],
                            "note": row["note"], "action": row["action"]}
                           for row in self.info.rows],
+            "about": self.about.dump(),
         }
 
 

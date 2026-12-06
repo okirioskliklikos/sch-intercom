@@ -183,7 +183,7 @@ class PanelTests(Fixture, unittest.TestCase):
                             layout_settings=self.root / "gui.json", sounds=self.model,
                             sounds_options={"player": FakePlayer()})
         self.addCleanup(page.deleteLater)
-        self.assertEqual(page.tab_names, ["Εμφάνιση", TAB_SOUNDS, "Συντήρηση"])
+        self.assertEqual(page.tab_names, ["Εμφάνιση", TAB_SOUNDS, "Συντήρηση", "Πληροφορίες"])
         page.show_tab(TAB_SOUNDS)
         self.assertIs(page.stack.currentWidget(), page.sounds_scroll)
 

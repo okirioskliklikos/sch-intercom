@@ -13,6 +13,8 @@ Mockup: zontani-anakoinosi c-ribbon («Φάσμα») και A3/popup-apl («Απ
 - Α4, ανακοίνωση με κείμενο: animation αριστερά (35%), κείμενο δεξιά. «Μαζί» από την αρχή,
   «Στο τέλος» μόλις τελειώσει. Με κείμενο **δεν κλείνει ποτέ μόνο του**: στο τέλος το
   animation σταματά, γράφει «Ολοκληρώθηκε · ΩΩ:ΛΛ» και κάτω δεξιά βγαίνει «Κλείσιμο».
+  Πάνω δεξιά στη στήλη του κειμένου το διακοσμητικό εικονίδιο «info» (6/12/2026, 48 px ×
+  «Κλίμακα» του Client, άδεια/αναφορά στο shared/third_party.json).
 - «Φάσμα» σε GPU (``qt_spectrum_gl``)· χωρίς OpenGL κατευθείαν «Απλό». Η σχεδίαση QPainter του
   «Φάσματος» εδώ μένει μόνο για τα μικρά καρέ του διαλόγου (ίδια εικόνα).
 """
@@ -30,6 +32,7 @@ from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPainter, QPa
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QScrollArea, QWidget
 
 from client import popup as pp
+from shared import third_party
 from shared.ui import icons, theme
 
 #: Αποχρώσεις του token ``spectrum`` στην κορδέλα (όπως το demo 33 που εγκρίθηκε).
@@ -128,6 +131,12 @@ class AnnouncementPopup(QWidget):
         self.text_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.text_view.setWidget(self.text_label)
         self.text_view.hide()
+        # Διακοσμητικό εικονίδιο του κειμένου (6/12/2026)· μόνο όταν φαίνεται κείμενο.
+        self.info_icon = QLabel(self)
+        self.info_icon.setObjectName("popupInfoIcon")
+        self.info_icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.info_icon.hide()
+        self._info_icon_size = 0
         self.close_button = QPushButton(pp.CLOSE, self)
         self.close_button.setObjectName("primaryAction")
         self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -335,9 +344,20 @@ class AnnouncementPopup(QWidget):
                                           bottom_edge - button.height(),
                                           button.width(), button.height())
             bottom_edge -= button.height() + self.px(12)
-        self.text_view.setGeometry(x, top, max(1, self.width() - right - x),
+        size = self.info_icon_size()
+        icon_room = size + max(1, round(pp.INFO_ICON_GAP * self.base_scale))
+        self.text_view.setGeometry(x, top, max(1, self.width() - right - x - icon_room),
                                    max(1, bottom_edge - top))
         self.text_view.setVisible(self.split)
+        if size != self._info_icon_size:
+            self._info_icon_size = size
+            self.info_icon.setPixmap(info_icon_pixmap(size, self.devicePixelRatioF()))
+        self.info_icon.setGeometry(self.width() - right - size, top, size, size)
+        self.info_icon.setVisible(self.split)
+
+    def info_icon_size(self) -> int:
+        """48 px × «Κλίμακα» του Client (όχι × μέγεθος οθόνης, όπως και το κείμενο)."""
+        return max(1, round(pp.INFO_ICON_SIZE * self.base_scale))
 
     def changeEvent(self, event) -> None:   # noqa: N802 (Qt)
         """Ελαχιστοποίηση όσο παίζει η ανακοίνωση (Linux: το κουμπί το βάζει ο window manager)
@@ -517,7 +537,26 @@ class AnnouncementPopup(QWidget):
                 "text_chars": len((self.text_data or {}).get("text", "")),
                 "text_shown": self.isVisible() and self.text_view.isVisible(),
                 "ended": self.ended, "close_button": self.close_button.isVisible(),
+                "info_icon": _rect(self.info_icon) if self.info_icon.isVisible() else None,
+                "text_rect": _rect(self.text_view) if self.text_view.isVisible() else None,
                 "close_reason": self.close_reason}
+
+
+def _rect(widget: QWidget) -> list[int]:
+    geometry = widget.geometry()
+    return [geometry.x(), geometry.y(), geometry.width(), geometry.height()]
+
+
+def info_icon_pixmap(size: int, ratio: float = 1.0) -> QPixmap:
+    """Το εικονίδιο του κειμένου (PNG 512 px) σε ``size`` λογικά px, καθαρό σε HiDPI."""
+    source = QPixmap(str(third_party.icon_path(pp.INFO_ICON)))
+    if source.isNull():
+        return QPixmap()
+    device = max(1, round(size * ratio))
+    scaled = source.scaled(device, device, Qt.AspectRatioMode.KeepAspectRatio,
+                           Qt.TransformationMode.SmoothTransformation)
+    scaled.setDevicePixelRatio(ratio)
+    return scaled
 
 
 def _screen_size() -> list[int] | None:

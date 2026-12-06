@@ -41,6 +41,7 @@ REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "n
                 "winrt-runtime", "winrt-Windows.Media.Control", "winrt-Windows.Foundation",
                 "winrt-Windows.Foundation.Collections", "PySide6-Essentials>=6.6,<7")
 ISS = ROOT / "installer" / "sch-intercom-client.iss"
+THIRD_PARTY_NAME = "THIRD-PARTY.txt"   # στη ρίζα του δέντρου έκδοσης (installer, .sicu)
 ICON_NAME = "app.ico"   # στη ρίζα του δέντρου έκδοσης (installer: SetupIconFile, DisplayIcon)
 #: Inno Setup 7 (τρέχουσα) ή 6· προτιμάται η νεότερη.
 ISCC_CANDIDATES = tuple(
@@ -50,13 +51,14 @@ ISCC_CANDIDATES = tuple(
 
 
 def code_files(root: Path = ROOT) -> list[Path]:
-    """.py (και πόροι: εικονίδια shared/ui, ήχοι shared/sounds) των πακέτων του Client."""
+    """.py (και πόροι: εικονίδια shared/ui, ήχοι shared/sounds, λίστα και κείμενα αδειών
+    τρίτων shared/third_party.json + shared/licenses) των πακέτων του Client."""
     found = []
     for package in PACKAGES:
         for path in sorted((root / package).rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
-            if path.suffix in (".py", ".svg", ".mp3"):
+            if path.suffix in (".py", ".svg", ".mp3", ".png", ".json", ".txt"):
                 found.append(path.relative_to(root))
     return found
 
@@ -97,7 +99,16 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
     stamp_version(tree / "app" / "shared" / "version.py", version)
     write_icon(tree / ICON_NAME, report=report)
     (tree / "VERSION").write_text(version + "\n", encoding="ascii")
+    write_third_party(tree / THIRD_PARTY_NAME)
     return tree
+
+
+def write_third_party(target: Path) -> Path:
+    """THIRD-PARTY.txt (αναφορές εικονιδίων, λογισμικό, πλήρη κείμενα αδειών) από τη λίστα
+    shared/third_party.json· το Flaticon ζητά την αναφορά εκεί που διανέμεται η εφαρμογή."""
+    from shared import third_party
+    target.write_text(third_party.third_party_txt(third_party.CLIENT), encoding="utf-8")
+    return target
 
 
 def write_icon(target: Path, *, report=print) -> Path | None:
