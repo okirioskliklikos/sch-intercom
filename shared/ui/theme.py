@@ -216,6 +216,13 @@ DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
 KV_GAP = 18                 # απόσταση ετικέτας–τιμής
+# «Πληροφορίες» (Client και Director, 6/12/2026, mockup eikonidia/plirofories).
+ABOUT_APP_ICON = 44         # εικονίδιο εφαρμογής στην κάρτα έκδοσης
+ABOUT_SOURCE_LOGO = 40      # λογότυπο πηγής εικονιδίων (π.χ. Flaticon)
+ABOUT_COLUMN_GAP = 34       # στήλες λογισμικό / άδεια / σύνδεσμος
+LICENSES_DIALOG_W = 900     # διάλογος «Κείμενα αδειών» (γραμμές ~72 χαρακτήρων χωρίς αναδίπλωση)
+LICENSES_DIALOG_H = 560
+LICENSES_LIST_W = 230
 # Client — tray και παράθυρο (ui-style.md §10, 5C1)
 CLIENT_WINDOW_W = 780       # 5C2: με αριστερή μπάρα όπως ο Director (SIDEBAR_WIDTH)
 CLIENT_WINDOW_H = 600
@@ -894,8 +901,27 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 QDialog#maintenanceDialog {{
     background: {WINDOW_BG};
 }}
+QListWidget#licenseList, QPlainTextEdit#licenseText {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: 6px;
+    padding: 4px;
+}}
+QListWidget#licenseList {{
+    background: {SIDEBAR_BG};
+    outline: 0;
+}}
+QListWidget#licenseList::item {{
+    padding: 5px 8px;
+    border-radius: 5px;
+}}
+QListWidget#licenseList::item:selected {{
+    background: {PRIMARY_LIGHT};
+    color: {PRIMARY};
+    font-weight: 600;
+}}
 QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #maintenanceBody, #appearanceBody, #updatesBody,
-#soundsBody {{
+#soundsBody, #aboutBody {{
     background: transparent;
     border: none;
 }}

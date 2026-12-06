@@ -25,13 +25,17 @@ from director import registry_sync
 from director.backup import EXTENSION, BackupError
 from director.qt_gui import (ElidedLabel, _repolish, current_ui_scale, fit_tab_text,
                              load_layout_settings, load_ui_scale, px, save_layout_settings)
+from shared import third_party
 from shared.ui import icons, theme
+from shared.version import APP_VERSION
 
 SETTINGS_TITLE = "Ρυθμίσεις"
 TAB_MAINTENANCE = "Συντήρηση"
 TAB_APPEARANCE = "Εμφάνιση"
 TAB_UPDATES = "Ενημερώσεις"
 TAB_SOUNDS = "Ήχοι"
+#: Άδειες και λογισμικό τρίτων (απόφαση χρήστη 6/12/2026), πάντα τελευταίο.
+TAB_ABOUT = "Πληροφορίες"
 SCALE_TITLE = "Κλίμακα περιβάλλοντος"
 SCALE_NOTE = "Ισχύει μετά από επανεκκίνηση"
 RESTART_NOW = "Επανεκκίνηση τώρα"
@@ -1038,7 +1042,8 @@ class SettingsPage(QWidget):
         # 5B3: τρίτο tab «Ενημερώσεις» όταν υπάρχει θύρα ενημερώσεων (UpdatesModel).
         # Α1: «Ήχοι» μετά την «Εμφάνιση» όταν υπάρχει SoundsModel.
         self.tab_names = ([TAB_APPEARANCE] + ([TAB_SOUNDS] if sounds else [])
-                          + [TAB_MAINTENANCE] + ([TAB_UPDATES] if updates else []))
+                          + [TAB_MAINTENANCE] + ([TAB_UPDATES] if updates else [])
+                          + [TAB_ABOUT])
         for name in self.tab_names:
             button = QPushButton(name)
             button.setObjectName("tab")
@@ -1098,6 +1103,11 @@ class SettingsPage(QWidget):
             self.updates_panel = UpdatesPanel(updates, **options)
             self.updates_scroll = _scroll(self.updates_panel)
             self.stack.addWidget(self.updates_scroll)
+        from shared.ui.about import AboutPanel
+        self.about_panel = AboutPanel(third_party.DIRECTOR, px, version=APP_VERSION,
+                                      dialog_hook=dialog_hook)
+        self.about_scroll = _scroll(self.about_panel)
+        self.stack.addWidget(self.about_scroll)
         self.show_tab(TAB_APPEARANCE)
 
     # --- tabs ----------------------------------------------------------------

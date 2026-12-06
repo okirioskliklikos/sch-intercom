@@ -17,9 +17,10 @@ gui = ["PySide6-Essentials>=6.6,<7"]
 include = ["director*", "client*", "shared*"]
 
 [tool.setuptools.package-data]
-"shared.ui" = ["assets/*.svg"]
-# Ζωντανή ανακοίνωση Α1: προκαθορισμένοι ήχοι έναρξης/λήξης/συναγερμού.
-"shared" = ["sounds/*.mp3"]
+"shared.ui" = ["assets/*.svg", "assets/third_party/*.png"]
+# Ζωντανή ανακοίνωση Α1: προκαθορισμένοι ήχοι έναρξης/λήξης/συναγερμού· «Πληροφορίες»
+# (6/12/2026): λίστα εικονιδίων/λογισμικού τρίτων και κείμενα αδειών.
+"shared" = ["sounds/*.mp3", "third_party.json", "licenses/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

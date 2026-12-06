@@ -422,7 +422,7 @@ class SettingsDialogsTests(unittest.TestCase):
             dialog.create.click()
 
         page = self.page(fill)
-        self.assertEqual(page.tab_names, ["Εμφάνιση", "Συντήρηση", TAB_UPDATES])
+        self.assertEqual(page.tab_names, ["Εμφάνιση", "Συντήρηση", TAB_UPDATES, "Πληροφορίες"])
         page.show_tab(TAB_UPDATES)
         self.assertEqual(page.current_tab, TAB_UPDATES)
         self.assertIs(page.stack.currentWidget(), page.updates_scroll)

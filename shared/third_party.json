@@ -1,0 +1,21 @@
+{
+  "_comment": "Κοινή λίστα εικονιδίων και λογισμικού τρίτων (docs/third-party-assets.md). Κάθε εικονίδιο του shared/ui/assets/third_party/ έχει εγγραφή εδώ· αν αντικατασταθεί, σβήνεται η εγγραφή και η αναφορά του δημιουργού φεύγει μόνη της από τη σελίδα «Πληροφορίες», το THIRD-PARTY.txt και το README.",
+  "icons": [],
+  "licenses": {},
+  "software": [
+    {"name": "Python", "license": "PSF License", "url": "https://www.python.org", "texts": ["python.txt"], "apps": ["client", "director"]},
+    {"name": "Qt / PySide6 · Shiboken6", "license": "LGPL v3", "url": "https://www.qt.io", "texts": ["LGPL-3.0.txt", "GPL-3.0.txt"], "apps": ["client", "director"]},
+    {"name": "NumPy", "license": "BSD 3-Clause", "url": "https://numpy.org", "texts": ["numpy.txt"], "apps": ["client", "director"]},
+    {"name": "cryptography", "license": "Apache 2.0 / BSD", "url": "https://cryptography.io", "texts": ["cryptography.txt"], "apps": ["client", "director"]},
+    {"name": "sounddevice", "license": "MIT", "url": "https://github.com/spatialaudio/python-sounddevice", "texts": ["sounddevice.txt"], "apps": ["client", "director"]},
+    {"name": "PortAudio", "license": "MIT", "url": "https://www.portaudio.com", "texts": ["portaudio.txt"], "apps": ["client", "director"]},
+    {"name": "miniaudio", "license": "MIT", "url": "https://github.com/irmen/pyminiaudio", "texts": ["miniaudio.txt"], "apps": ["client", "director"]},
+    {"name": "CFFI", "license": "MIT-0", "url": "https://cffi.readthedocs.io", "texts": ["cffi.txt"], "apps": ["client", "director"]},
+    {"name": "pycparser", "license": "BSD 3-Clause", "url": "https://github.com/eliben/pycparser", "texts": ["pycparser.txt"], "apps": ["client", "director"]},
+    {"name": "pycaw (Windows)", "license": "MIT", "url": "https://github.com/AndreMiras/pycaw", "texts": ["pycaw.txt"], "apps": ["client"]},
+    {"name": "comtypes (Windows)", "license": "MIT", "url": "https://github.com/enthought/comtypes", "texts": ["comtypes.txt"], "apps": ["client"]},
+    {"name": "psutil", "license": "BSD 3-Clause", "url": "https://github.com/giampaolo/psutil", "texts": ["psutil.txt"], "apps": ["client"]},
+    {"name": "PyWinRT (Windows)", "license": "MIT", "url": "https://github.com/pywinrt/pywinrt", "texts": ["pywinrt.txt"], "apps": ["client"]},
+    {"name": "typing_extensions", "license": "PSF License", "url": "https://github.com/python/typing_extensions", "texts": ["typing_extensions.txt"], "apps": ["client"]}
+  ]
+}

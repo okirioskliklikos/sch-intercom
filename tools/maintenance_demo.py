@@ -88,7 +88,7 @@ def build(root: Path, log=print):
 def main() -> None:
     from tools import security_demo
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--page", choices=("maintenance", "appearance", "certificates"),
+    parser.add_argument("--page", choices=("maintenance", "appearance", "certificates", "about"),
                         default="maintenance")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
@@ -135,6 +135,8 @@ def main() -> None:
                     window.show_page("settings")
                     if args.page == "maintenance":
                         window.settings_page.show_tab("Συντήρηση")
+                    elif args.page == "about":
+                        window.settings_page.show_tab("Πληροφορίες")
                 print("Κλείστε το παράθυρο για τέλος· όλα τα δεδομένα επίδειξης σβήνονται.")
                 app.exec()
             window.close()
@@ -167,6 +169,9 @@ def screenshots(app, window, backup_path: Path, out: Path) -> None:
     settle()
     window.grab().save(str(out / "emfanisi-allagi.png"))
     page.scale_buttons[page.applied_scale].click()
+    page.show_tab("Πληροφορίες")
+    settle()
+    window.grab().save(str(out / "plirofories.png"))
     page.show_tab("Συντήρηση")
     settle()
     window.grab().save(str(out / "syntirisi.png"))

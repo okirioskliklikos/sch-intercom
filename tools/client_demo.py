@@ -10,6 +10,7 @@
     python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]
         (Α4: παράθυρο με κείμενο· --popup-ended: στιγμιότυπο μετά το τέλος, με «Κλείσιμο»)
     python -m tools.client_demo --state history-text   (Α4: Ιστορικό με κείμενα, 2 γραμμές)
+    python -m tools.client_demo --tab about [--licenses]   (Πληροφορίες· διάλογος αδειών)
 
 Χωρίς --screenshot ανοίγει το παράθυρο (και το εικονίδιο tray, αν υπάρχει)· τα δεδομένα
 είναι προσωρινά και σβήνονται στο κλείσιμο.
@@ -193,7 +194,7 @@ def run_popup(app, tray, parts, args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--state", choices=STATES, default="connected")
-    parser.add_argument("--tab", choices=("history", "info"), default=None)
+    parser.add_argument("--tab", choices=("history", "info", "about"), default=None)
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135),
                         default=None)
     parser.add_argument("--dialog", choices=("change", "scale", "animation"), default=None,
@@ -210,6 +211,8 @@ def main() -> int:
                         help="Α4: κείμενο ανακοίνωσης (Μαζί / Στο τέλος / μακρύ)")
     parser.add_argument("--popup-ended", action="store_true",
                         help="Α4: στιγμιότυπο μετά το τέλος (2 s ήχου)")
+    parser.add_argument("--licenses", action="store_true",
+                        help="«Πληροφορίες» με ανοιχτό τον διάλογο «Κείμενα αδειών» (6/12/2026)")
     parser.add_argument("--screenshot", type=Path, default=None,
                         help="μόνο στιγμιότυπο παραθύρου (offscreen) και έξοδος")
     parser.add_argument("--tray", type=Path, default=None,
@@ -236,7 +239,21 @@ def main() -> int:
                                                     "clone-naming") or
                            args.state.startswith("revoked") or args.state == "reenrolled" or
                            args.state.startswith("change") or args.dialog else "history")
-        window.show_tab("Ρυθμίσεις" if tab == "info" else "Ιστορικό")
+        window.show_tab({"info": "Ρυθμίσεις", "about": "Πληροφορίες"}.get(tab, "Ιστορικό"))
+        if args.licenses:
+            window.show_tab("Πληροφορίες")
+
+            def licenses_hook(dialog):
+                dialog.list.setCurrentRow(1)        # Qt / PySide6 (LGPL), όπως στο mockup
+                dialog.show()
+                for _ in range(5):
+                    app.processEvents()
+                if args.screenshot:
+                    target = args.screenshot.with_name(
+                        f"{args.screenshot.stem}-licenses{args.screenshot.suffix}")
+                    dialog.grab().save(str(target))
+                    print(f"Διάλογος: {target}")
+            window.about.dialog_hook = licenses_hook
         if args.tray:
             sizes = (16, 24, 32, 64)
             # Πάνω φωτεινή γραμμή εργασιών (μαύρα κύματα), κάτω σκούρα (λευκά).
@@ -260,6 +277,8 @@ def main() -> int:
                 app.processEvents()
             window.grab().save(str(args.screenshot))
             print(f"Στιγμιότυπο: {args.screenshot}")
+            if args.licenses:
+                window.about.open_licenses()
             if args.dialog:
                 def hook(dialog):
                     dialog.show()

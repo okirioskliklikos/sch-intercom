@@ -87,8 +87,9 @@ class ClientSettingsTabTests(TestCase):
         self.addCleanup(tray.window.deleteLater)
         status.set_state(st.CONNECTED)
         self.app.processEvents()
-        self.assertEqual(TABS, ("Ιστορικό", "Ρυθμίσεις"))
-        self.assertEqual(NAV_ICONS, ("logs", "settings"))
+        # «Πληροφορίες» (άδειες/λογισμικό τρίτων) τρίτη, 6/12/2026· όχι στο μενού του tray.
+        self.assertEqual(TABS, ("Ιστορικό", "Ρυθμίσεις", "Πληροφορίες"))
+        self.assertEqual(NAV_ICONS, ("logs", "settings", "info"))
         self.assertEqual(VALUE_WEIGHT, 500)      # «λιγότερο έντονα» από 600 (4/12/2026)
         texts = [a.text() for a in tray.menu.actions() if not a.isSeparator()]
         self.assertEqual(texts[-2:], ["Ιστορικό…", "Ρυθμίσεις…"])
