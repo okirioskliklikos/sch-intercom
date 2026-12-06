@@ -105,7 +105,7 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
 
 def write_third_party(target: Path) -> Path:
     """THIRD-PARTY.txt (αναφορές εικονιδίων, λογισμικό, πλήρη κείμενα αδειών) από τη λίστα
-    shared/third_party.json· το Flaticon ζητά την αναφορά εκεί που διανέμεται η εφαρμογή."""
+    shared/third_party.json· πηγές όπως το Flaticon ζητούν την αναφορά εκεί που διανέμεται η εφαρμογή."""
     from shared import third_party
     target.write_text(third_party.third_party_txt(third_party.CLIENT), encoding="utf-8")
     return target

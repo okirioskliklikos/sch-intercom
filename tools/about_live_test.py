@@ -1,4 +1,4 @@
-"""Αυτόματη πραγματική δοκιμή: εικονίδιο ανακοίνωσης και σελίδες «Πληροφορίες» (6/12/2026).
+"""Αυτόματη πραγματική δοκιμή: τίτλος του παραθύρου ανακοίνωσης και σελίδες «Πληροφορίες» (6/12/2026).
 
 Ανοίγει τα πραγματικά παράθυρα (Client: παράθυρο ανακοίνωσης και «Πληροφορίες»· Manager:
 Ρυθμίσεις → «Πληροφορίες») στην οθόνη του υπολογιστή, μετρά θέσεις/μεγέθη, σώζει
@@ -25,7 +25,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 SCREENS = Path.home() / "sch-intercom-test-screens"
-TOTAL = 11
+TOTAL = 13
 TEXT = ("Λόγω της βροχής, το διάλειμμα των 11:00 θα γίνει μέσα στις αίθουσες.\n\n"
         "Οι μαθητές παραμένουν στις τάξεις τους μέχρι νεωτέρας.")
 
@@ -68,28 +68,30 @@ class LiveTest:
         from shared import third_party as tp
         found = tp.problems()
         icons = [entry["file"] for entry in tp.icons()]
-        return not found, "; ".join(found) or f"εικονίδια: {', '.join(icons)}"
+        return not found, "; ".join(found) or f"εικονίδια τρίτων: {', '.join(icons) or 'κανένα'}"
 
     def s02_readme(self):
         from shared import third_party as tp
         readme = Path(__file__).resolve().parents[1] / "README.md"
         text = readme.read_text(encoding="utf-8")
-        current = tp.update_readme(text) == text
-        return current, ("ενημερωμένο" if current
+        current = tp.update_readme(text) == text and "Flaticon" not in text
+        return current, ("ενημερωμένο, χωρίς Flaticon" if current
                          else "όχι ενημερωμένο: python -m shared.third_party --readme")
 
     def s03_package(self):
         from tools import build_release as br
         files = {path.as_posix() for path in br.code_files()}
-        need = {"shared/third_party.json", "shared/ui/assets/third_party/info.png",
-                "shared/ui/assets/third_party/flaticon.png", "shared/licenses/LGPL-3.0.txt"}
+        need = {"shared/third_party.json", "shared/licenses/LGPL-3.0.txt"}
         missing = sorted(need - files)
+        leftovers = sorted(name for name in files if "flaticon" in name.lower()
+                           or name.startswith("shared/ui/assets/third_party/"))
         target = br.write_third_party(self.temp / br.THIRD_PARTY_NAME)
         text = target.read_text(encoding="utf-8")
-        phrase = "Info icons created by Magnific - Flaticon: https://www.flaticon.com/free-icons/info"
-        ok = not missing and phrase in text and "GNU LESSER GENERAL PUBLIC LICENSE" in text
-        return ok, (f"λείπουν: {missing}" if missing else
-                    f"THIRD-PARTY.txt {len(text.splitlines())} γραμμές, {len(files)} αρχεία πακέτου")
+        ok = (not missing and not leftovers and "Flaticon" not in text
+              and "GNU LESSER GENERAL PUBLIC LICENSE" in text)
+        return ok, (f"λείπουν: {missing}" if missing else f"περισσεύουν: {leftovers}" if leftovers
+                    else f"THIRD-PARTY.txt {len(text.splitlines())} γραμμές, χωρίς Flaticon, "
+                         f"{len(files)} αρχεία πακέτου")
 
     # ------------------------------------------------------------ παράθυρο ανακοίνωσης
     def popup(self, scale: float):
@@ -104,30 +106,50 @@ class LiveTest:
                                   gl=lambda: None)
         return popup, presence, clock
 
-    def check_icon(self, popup, scale: float) -> tuple[bool, str]:
+    def check_with_text(self, popup, short: bool) -> tuple[bool, str]:
+        """Τίτλος πάνω στο κέντρο της περιοχής του κειμένου· κείμενο σε όλο το πλάτος,
+        κεντραρισμένο στο κέντρο του κύκλου (μεγάλο: αμέσως κάτω από τον τίτλο)."""
         from client import popup as pp
         dump = popup.dump()
-        if dump["info_icon"] is None:
-            return False, "δεν φαίνεται το εικονίδιο"
-        x, y, width, height = dump["info_icon"]
+        if dump["heading"] is None or dump["text_rect"] is None:
+            return False, "δεν φαίνεται τίτλος ή κείμενο"
+        hx, hy, hwidth, hheight = dump["heading"]
         tx, ty, twidth, _ = dump["text_rect"]
-        size = round(pp.INFO_ICON_SIZE * scale)
-        right = popup.width() - popup.px(pp.TEXT_PAD[1])
-        gap = x - (tx + twidth)
-        ok = ((width, height) == (size, size) and x + width == right and y == ty
-              and gap >= round(pp.INFO_ICON_GAP * scale)
-              and not popup.info_icon.pixmap().isNull())
-        return ok, (f"εικονίδιο {width}×{height} px (αναμενόμενο {size}), πάνω δεξιά "
-                    f"x={x} y={y}, κενό από το κείμενο {gap} px, παράθυρο {popup.width()}×"
-                    f"{popup.height()}")
+        area = popup.separator_x() + 1
+        off = (hx + hwidth / 2) - (area + popup.width()) / 2
+        full = tx + twidth == popup.width() - popup.px(pp.TEXT_PAD[1])
+        first = hy + hheight + popup.px(pp.HEADING_GAP)
+        if short:
+            middle = ty + popup.text_label.heightForWidth(twidth) / 2
+            place = abs(middle - popup.center_y()) <= 1 and ty >= first
+            where = f"κέντρο κειμένου y={middle:.0f}, κύκλου y={popup.center_y()}"
+        else:
+            place = ty == first
+            where = f"κείμενο από y={ty} (κάτω από τον τίτλο: {first})"
+        ok = (popup.heading.text() == "Ανακοίνωση" and abs(off) <= 1 and hy == popup.px(pp.TEXT_PAD[0])
+              and full and place and not hasattr(popup, "info_icon"))
+        return ok, (f"τίτλος {hwidth}×{hheight} στο κέντρο της περιοχής (απόκλιση {off:+.0f} px), "
+                    f"κείμενο σε όλο το πλάτος: {full}, {where}, χωρίς εικονίδιο")
 
-    def popup_with(self, scale: float, name: str):
+    def check_solo(self, popup) -> tuple[bool, str]:
+        from client import popup as pp
+        dump = popup.dump()
+        if dump["heading"] is None:
+            return False, "δεν φαίνεται ο τίτλος"
+        hx, hy, hwidth, _ = dump["heading"]
+        off = hx + hwidth / 2 - popup.width() / 2
+        ok = (dump["text_rect"] is None and abs(off) <= 1 and hy == popup.px(pp.HEADING_TOP_SOLO)
+              and popup.center_y() == popup.px(pp.CENTER_Y_SOLO))
+        return ok, (f"τίτλος στο κέντρο (απόκλιση {off:+.0f} px) y={hy}, κύκλος y="
+                    f"{popup.center_y()} (με κείμενο {popup.px(pp.CENTER_Y)})")
+
+    def show_popup(self, scale: float, text, name: str, check):
         popup, presence, _ = self.popup(scale)
         try:
             presence.set_active(True)
-            popup.begin({"id": "t", "mode": "with", "text": TEXT})
+            popup.begin(text)
             popup.timer.stop()
-            outcome = self.check_icon(popup, scale)
+            outcome = check(popup)
             self.shot(popup, name)
             return outcome
         finally:
@@ -135,32 +157,42 @@ class LiveTest:
             popup.deleteLater()
 
     def s04_popup_100(self):
-        return self.popup_with(1.0, "anakoinosi-100")
+        return self.show_popup(1.0, {"id": "t", "mode": "with", "text": TEXT}, "anakoinosi-100",
+                               lambda popup: self.check_with_text(popup, short=True))
 
     def s05_popup_90(self):
-        return self.popup_with(0.9, "anakoinosi-90")
+        return self.show_popup(0.9, {"id": "t", "mode": "with", "text": TEXT}, "anakoinosi-90",
+                               lambda popup: self.check_with_text(popup, short=True))
 
-    def s06_popup_end(self):
+    def s06_popup_long(self):
+        return self.show_popup(1.0, {"id": "t", "mode": "with", "text": (TEXT + "\n\n") * 6},
+                               "anakoinosi-megalo",
+                               lambda popup: self.check_with_text(popup, short=False))
+
+    def s07_popup_solo(self):
+        return self.show_popup(1.0, None, "anakoinosi-xoris-keimeno", self.check_solo)
+
+    def s08_popup_end(self):
         popup, presence, clock = self.popup(1.0)
         try:
             presence.set_active(True)
             popup.begin({"id": "t", "mode": "end", "text": TEXT})
             popup.timer.stop()
-            hidden = not popup.info_icon.isVisible()
+            before, before_detail = self.check_solo(popup)
             presence.set_active(False)
             popup.tick()
             clock.now += 2
             popup.tick()
-            ok, detail = self.check_icon(popup, 1.0)
+            ok, detail = self.check_with_text(popup, short=True)
             self.shot(popup, "anakoinosi-telos")
-            ok = ok and hidden and popup.close_button.isVisible()
-            return ok, f"πριν από το τέλος κρυφό: {hidden}; μετά: {detail}"
+            ok = ok and before and popup.close_button.isVisible()
+            return ok, f"πριν από το τέλος: {before_detail}; μετά: {detail}"
         finally:
             popup.finish()
             popup.deleteLater()
 
     # ------------------------------------------------------------ Client «Πληροφορίες»
-    def s07_client_about(self):
+    def s09_client_about(self):
         from client import status as st
         from client.qt_client import ClientTray
         from shared import third_party as tp
@@ -179,12 +211,12 @@ class LiveTest:
         titles = [row["title"] for row in about["icons"]]
         ok = (dump["tabs"] == ["Ιστορικό", "Ρυθμίσεις", "Πληροφορίες"]
               and about["version"] == "Έκδοση 1.0.6"
-              and titles == ["Icons created by Magnific - Flaticon"]
+              and titles == []
               and len(about["software"]) == len(tp.software(tp.CLIENT)))
-        return ok, (f"{about['app']} · {about['version']} · εικονίδια: {titles} · "
+        return ok, (f"{about['app']} · {about['version']} · χωρίς κάρτα «Εικονίδια» · "
                     f"λογισμικό: {len(about['software'])} γραμμές")
 
-    def s08_licenses(self):
+    def s10_licenses(self):
         from PySide6.QtGui import QGuiApplication
         about = self.tray.window.about
         seen = {}
@@ -202,10 +234,10 @@ class LiveTest:
         copied = QGuiApplication.clipboard().text() == text
         dialog.close()
         ok = ("GNU LESSER GENERAL PUBLIC LICENSE" in text and "GNU GENERAL PUBLIC LICENSE" in text
-              and copied and names[-1] == "Flaticon License")
+              and copied and "Flaticon License" not in names)
         return ok, f"{len(names)} άδειες, αντιγραφή: {'ναι' if copied else 'όχι'}"
 
-    def s09_links(self):
+    def s11_links(self):
         from PySide6.QtWidgets import QLabel
         from shared import third_party as tp
         labels = [label for label in self.tray.window.about.findChildren(QLabel)
@@ -219,7 +251,7 @@ class LiveTest:
         return hrefs == expected and opens, f"{len(labels)} σύνδεσμοι, ανοίγουν στον browser: {opens}"
 
     # ------------------------------------------------------------ Manager
-    def s10_manager(self):
+    def s12_manager(self):
         from director.qt_gui import create_application
         from director.qt_maintenance import TAB_ABOUT, SettingsPage
         from shared import third_party as tp
@@ -240,27 +272,29 @@ class LiveTest:
         return ok, (f"καρτέλες: {', '.join(page.tab_names)} · χωρίς κάρτα «Εικονίδια» · "
                     f"λογισμικό: {len(about['software'])}")
 
-    def s11_visual(self):
+    def s13_visual(self):
         print("Στιγμιότυπα:", *[f"  {path}" for path in self.shots], sep="\n", flush=True)
         if not self.ask:
             return True, "χωρίς ερώτηση (--no-ask)"
-        answer = input("Ανοίξτε τα στιγμιότυπα. Φαίνονται σωστά (εικονίδιο πάνω δεξιά, "
+        answer = input("Ανοίξτε τα στιγμιότυπα. Φαίνονται σωστά (τίτλος «Ανακοίνωση», "
                        "σελίδες «Πληροφορίες»); [ν/ο]: ").strip().lower()
         return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
 
     def run(self) -> int:
         steps = [
-            ("Λίστα εικονιδίων/αδειών συμφωνεί με τα αρχεία", self.s01_list),
-            ("README: ενότητα τρίτων ενημερωμένη", self.s02_readme),
-            ("Πακέτο Client: λίστα, εικονίδια, άδειες και THIRD-PARTY.txt", self.s03_package),
-            ("Ανακοίνωση «Μαζί» 100%: εικονίδιο 48 px πάνω δεξιά, χωρίς επικάλυψη", self.s04_popup_100),
-            ("Ανακοίνωση «Μαζί» 90%: εικονίδιο 43 px", self.s05_popup_90),
-            ("Ανακοίνωση «Στο τέλος»: εικονίδιο μόνο μετά το τέλος, με «Κλείσιμο»", self.s06_popup_end),
-            ("Client → «Πληροφορίες»: έκδοση, Flaticon ανά δημιουργό, λογισμικό", self.s07_client_about),
-            ("«Κείμενα αδειών…»: LGPL + GPL, αντιγραφή", self.s08_licenses),
-            ("Σύνδεσμοι: σωστές διευθύνσεις, ανοίγουν στον browser", self.s09_links),
-            ("Manager → Ρυθμίσεις → «Πληροφορίες» (τελευταία καρτέλα)", self.s10_manager),
-            ("Οπτικός έλεγχος στιγμιοτύπων", self.s11_visual),
+            ("Λίστα τρίτων συμφωνεί με τα αρχεία (κανένα εικονίδιο τρίτων)", self.s01_list),
+            ("README: ενότητα τρίτων ενημερωμένη, χωρίς Flaticon", self.s02_readme),
+            ("Πακέτο Client: λίστα, άδειες, THIRD-PARTY.txt χωρίς Flaticon", self.s03_package),
+            ("Ανακοίνωση «Μαζί» 100%: τίτλος στο κέντρο, κείμενο στο ύψος του κύκλου", self.s04_popup_100),
+            ("Ανακοίνωση «Μαζί» 90%: ίδια διάταξη", self.s05_popup_90),
+            ("Μεγάλο κείμενο: ξεκινά κάτω από τον τίτλο", self.s06_popup_long),
+            ("Χωρίς κείμενο: τίτλος στο κέντρο, κύκλος πιο κάτω", self.s07_popup_solo),
+            ("«Στο τέλος»: χωρίς κείμενο ως το τέλος, μετά τίτλος + κείμενο + «Κλείσιμο»", self.s08_popup_end),
+            ("Client → «Πληροφορίες»: έκδοση, λογισμικό, χωρίς κάρτα «Εικονίδια»", self.s09_client_about),
+            ("«Κείμενα αδειών…»: LGPL + GPL, αντιγραφή, χωρίς Flaticon", self.s10_licenses),
+            ("Σύνδεσμοι: σωστές διευθύνσεις, ανοίγουν στον browser", self.s11_links),
+            ("Manager → Ρυθμίσεις → «Πληροφορίες» (τελευταία καρτέλα)", self.s12_manager),
+            ("Οπτικός έλεγχος στιγμιοτύπων", self.s13_visual),
         ]
         try:
             for name, action in steps:

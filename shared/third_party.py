@@ -167,12 +167,16 @@ def third_party_txt(app: str = CLIENT) -> str:
 
 def readme_section() -> str:
     """Η ενότητα του README ανάμεσα στα README_BEGIN/README_END."""
-    lines = [README_BEGIN, "", "### Εικονίδια", ""]
+    lines = [README_BEGIN, ""]
+    if icons():
+        lines += ["### Εικονίδια", ""]
     for entry in icons():
         lines.append(f'- <a href="{entry["attribution_url"]}" '
                      f'title="{entry["attribution"].split(" icons ", 1)[0].lower()} icons">'
                      f'{entry["attribution"]}</a> ({entry["file"]}: {entry["used_in"]})')
-    lines += ["", "### Λογισμικό ανοιχτού κώδικα", "",
+    if icons():
+        lines.append("")
+    lines += ["### Λογισμικό ανοιχτού κώδικα", "",
               "| Λογισμικό | Άδεια | Εφαρμογές |", "|---|---|---|"]
     for entry in data()["software"]:
         apps = ", ".join("Client" if app == CLIENT else "Manager" for app in entry["apps"])
@@ -196,7 +200,8 @@ def update_readme(text: str) -> str:
 def problems() -> list[str]:
     """Ελέγχει ότι λίστα και αρχεία συμφωνούν (tests/test_third_party.py)."""
     found = []
-    files = {path.name for path in ICONS_DIR.iterdir() if path.is_file()}
+    files = ({path.name for path in ICONS_DIR.iterdir() if path.is_file()}
+             if ICONS_DIR.is_dir() else set())
     listed = [entry["file"] for entry in data()["icons"]]
     for name in sorted(files - set(listed)):
         found.append(f"εικονίδιο χωρίς εγγραφή: {name}")

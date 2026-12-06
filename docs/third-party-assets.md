@@ -44,7 +44,8 @@ desktop apps) το Flaticon ζητά τη φράση με το link «εκεί �
 
 ## Εικονίδια σήμερα
 
-| Αρχείο | Πού | Πηγή |
-|---|---|---|
-| `info.png` | Client: παράθυρο ανακοίνωσης με κείμενο, πάνω δεξιά (48 px × «Κλίμακα») | Flaticon, Magnific, πακέτο GDPR, «Detailed Rounded Lineal Color» |
-| `flaticon.png` | λογότυπο Flaticon στη σελίδα «Πληροφορίες» | Flaticon, Magnific («rebranding») |
+Κανένα. Το εικονίδιο «info» του Flaticon (Magnific, πακέτο GDPR) δοκιμάστηκε στο παράθυρο ανακοίνωσης με
+κείμενο και αφαιρέθηκε (απόφαση χρήστη 6/12/2026) μαζί με το λογότυπο Flaticon, την άδεια και τις αναφορές· η
+κάρτα «Εικονίδια» της σελίδας «Πληροφορίες» δεν εμφανίζεται. Για νέο εικονίδιο Flaticon: λογότυπο Flaticon
+(εικονίδιο «rebranding» του Magnific, με τη δική του αναφορά, `logo_of: "Flaticon"`), κλειδί `flaticon` στο
+`licenses` και `shared/licenses/flaticon.txt` με το σημείο `{attributions}` (εκεί μπαίνουν αυτόματα οι φράσεις).

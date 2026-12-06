@@ -4,11 +4,6 @@
 
 <!-- third-party:begin (παράγεται από shared/third_party.json) -->
 
-### Εικονίδια
-
-- <a href="https://www.flaticon.com/free-icons/info" title="info icons">Info icons created by Magnific - Flaticon</a> (info.png: Client: παράθυρο ανακοίνωσης με κείμενο, πάνω δεξιά)
-- <a href="https://www.flaticon.com/free-icons/rebranding" title="rebranding icons">Rebranding icons created by Magnific - Flaticon</a> (flaticon.png: Client και Manager: λογότυπο Flaticon στη σελίδα «Πληροφορίες»)
-
 ### Λογισμικό ανοιχτού κώδικα
 
 | Λογισμικό | Άδεια | Εφαρμογές |
