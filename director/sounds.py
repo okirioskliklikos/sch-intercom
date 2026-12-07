@@ -2,6 +2,8 @@
 
 Φάκελος ``<δεδομένα Manager>/sounds/``:
     sounds.json               ποιος ρόλος έχει δικό μας ήχο (λείπει ρόλος = προκαθορισμένος)
+                              και η ένταση ανακοινώσεων στους Clients («volume», 40–100%,
+                              λείπει = 95%, shared.announcement_volume)
     <ρόλος>-<sha16>.mp3       τα δικά μας MP3, ελεγμένα κατά την «Αλλαγή…»
 
 Ο Manager που εξυπηρετεί (Κύριος) στέλνει στη σύνδεση ήχου κάθε Client τη λίστα ήχων
@@ -10,7 +12,10 @@
 (μετράνε μόνο οι συνδεδεμένοι υπολογιστές· αίθουσα «έχει» τον ήχο όταν τον έχουν όλοι οι
 συνδεδεμένοι της).
 
-Γραμμή εντολών: ``python -m director.sounds status | set <ρόλος> <αρχείο.mp3> | default <ρόλος>``.
+Η ένταση ανακοινώσεων πηγαίνει με τον ίδιο τρόπο σε κάθε σύνδεση (MESSAGE_ANNOUNCEMENT_VOLUME).
+
+Γραμμή εντολών: ``python -m director.sounds status | set <ρόλος> <αρχείο.mp3> | default <ρόλος>
+| volume [40–100]``.
 """
 from __future__ import annotations
 
@@ -26,7 +31,8 @@ import sys
 import threading
 import time
 
-from shared.audio import encode_sounds
+from shared import announcement_volume as av
+from shared.audio import encode_announcement_volume, encode_sounds
 from shared.default_sounds import (DEFAULT_LABELS, MAX_BYTES, MAX_SECONDS, ROLE_TITLES, ROLES,
                                    default_entry, default_path, duration_text, is_hash,
                                    sha256_file)
@@ -144,6 +150,8 @@ class SoundStore:
                         config["sounds"] = {role: entry for role, entry
                                             in loaded["sounds"].items()
                                             if role in ROLES and valid_entry(entry)}
+                    if isinstance(loaded, dict) and av.valid(loaded.get("volume")):
+                        config["volume"] = loaded["volume"]
                 self._config, self._stamp = config, stamp
             return json.loads(json.dumps(self._config))
 
@@ -188,7 +196,23 @@ class SoundStore:
                 return item.path
         return None
 
+    def volume(self) -> int:
+        """Ένταση ανακοινώσεων στους Clients (%)."""
+        return self.config().get("volume", av.DEFAULT)
+
     # -- αλλαγές ----------------------------------------------------------------------
+    def set_volume(self, value: int) -> int:
+        value = av.check(value)
+        with self._lock:
+            config = self.config()
+            if config.get("volume", av.DEFAULT) != value:
+                if value == av.DEFAULT:
+                    config.pop("volume", None)
+                else:
+                    config["volume"] = value
+                self._save(config)
+        return value
+
     def set_custom(self, role: str, source: Path) -> SoundInfo:
         if role not in ROLES:
             raise SoundError(f"Άγνωστος ήχος: {role}")
@@ -273,6 +297,7 @@ class SoundDistributor:
         self._have: dict[str, frozenset[str]] = {}
         self._pushed: dict[str, float] = {}
         self._manifest: dict | None = None
+        self._volume: int | None = None
         self._broadcaster = None
         self._transfers = threading.BoundedSemaphore(max_transfers)
         self.transfers = 0
@@ -283,6 +308,7 @@ class SoundDistributor:
         with self._lock:
             self._broadcaster = broadcaster
             self._manifest = None
+            self._volume = None
         self.poll()
 
     @property
@@ -296,6 +322,7 @@ class SoundDistributor:
             broadcaster, self._broadcaster = self._broadcaster, None
         if broadcaster is not None:
             broadcaster.clear_sounds()
+            broadcaster.clear_volume()
 
     def poll(self) -> None:
         """Από το νήμα παρακολούθησης της θύρας 50560 (ανά 2 s)."""
@@ -303,6 +330,15 @@ class SoundDistributor:
         if broadcaster is None:
             return
         manifest = self.store.manifest()
+        volume = self.store.volume()
+        with self._lock:
+            volume_changed = volume != self._volume
+            volume_first = self._volume is None
+            self._volume = volume
+        if volume_changed:
+            broadcaster.set_volume(encode_announcement_volume(volume))
+            if not volume_first:
+                self.log(f"[Ήχοι] Ένταση ανακοινώσεων {volume}%: στέλνεται στους Clients.")
         now = self.clock()
         with self._lock:
             changed = manifest != self._manifest
@@ -419,6 +455,7 @@ def describe(store: SoundStore) -> str:
         source = (f"Προκαθορισμένος · {item.name}" if item.default else item.name)
         lines.append(f"{item.title}: {source} ({duration_text(item.duration)}, "
                      f"sha256 {item.sha256[:12]}…)" + (f" — {item.error}" if item.error else ""))
+    lines.append(f"Ένταση ανακοινώσεων: {store.volume()}%")
     return "\n".join(lines)
 
 
@@ -434,6 +471,9 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("file", type=Path)
     reset = commands.add_parser("default", help="Επιστροφή στον προκαθορισμένο")
     reset.add_argument("role", choices=ROLES)
+    level = commands.add_parser("volume", help="Ένταση ανακοινώσεων στους Clients")
+    level.add_argument("percent", type=int, nargs="?", default=None,
+                       help=f"{av.MINIMUM}–{av.MAXIMUM} (χωρίς τιμή: εμφάνιση)")
     args = parser.parse_args(argv)
     store = SoundStore(sounds_dir(args.registry_file.parent))
     try:
@@ -441,6 +481,15 @@ def main(argv: list[str] | None = None) -> int:
             item = store.set_custom(args.role, args.file)
             print(f"{item.title}: {item.name} ({duration_text(item.duration)}). "
                   "Ο Manager που εξυπηρετεί τον στέλνει στους Clients.")
+        elif args.command == "volume":
+            if args.percent is not None:
+                try:
+                    store.set_volume(args.percent)
+                except ValueError as exc:
+                    raise SoundError(str(exc)) from exc
+            print(f"Ένταση ανακοινώσεων: {store.volume()}%"
+                  + (". Ο Manager που εξυπηρετεί τη στέλνει στους Clients."
+                     if args.percent is not None else ""))
         elif args.command == "default":
             item = store.set_default(args.role)
             print(f"{item.title}: Προκαθορισμένος · {item.name}")

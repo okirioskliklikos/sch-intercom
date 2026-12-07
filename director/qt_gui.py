@@ -59,7 +59,6 @@ HINT_CHIME_END = "Ήχος λήξης…"
 NAV_ITEMS = [
     ("home", "Κεντρική"),
     ("rooms", "Αίθουσες"),
-    ("announcements", "Ανακοινώσεις"),
     ("scenarios", "Σενάρια"),
     ("logs", "Καταγραφές"),
     ("security", "Ασφάλεια"),
@@ -1874,9 +1873,7 @@ class GuiRuntime:
         if self.updates is not None and getattr(self.updates, "sounds", None) is not None:
             from director.sounds_view import SoundsModel
             distributor = self.updates.sounds
-            sounds_model = SoundsModel(distributor.store, distributor,
-                                       online=self.broadcaster.clients_snapshot,
-                                       local=self.sounds_local)
+            sounds_model = SoundsModel(distributor.store, local=self.sounds_local)
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
         self.window = DirectorWindow(

@@ -55,7 +55,7 @@ class Fixture:
         self.online = [("a", "C2627-Γ1"), ("b", "C2627-Γ1"), ("c", "C2627-Γ2")]
         from unittest import mock
         self.distributor.attach(mock.Mock(clients_snapshot=lambda: self.online))
-        self.model = sv.SoundsModel(self.store, self.distributor, online=lambda: self.online)
+        self.model = sv.SoundsModel(self.store)
         self.custom = self.root / "ληξη-σχολικη.mp3"
         self.custom.write_bytes(ds.default_path("start").read_bytes() * 2)
 
@@ -67,29 +67,28 @@ class Fixture:
 
 
 class ModelTests(Fixture, unittest.TestCase):
-    def test_rows_texts_and_distribution(self):
+    def test_rows_texts_without_distribution_line(self):
         rows = {row.role: row for row in self.model.rows()}
         self.assertEqual([row.title for row in self.model.rows()],
                          ["Έναρξη ανακοίνωσης", "Λήξη ανακοίνωσης", "Συναγερμός"])
         self.assertEqual(rows["start"].file_text, "Προκαθορισμένος · Ντιν-ντον")
         self.assertEqual(rows["alarm"].file_text, "Προκαθορισμένος · Σειρήνα")
         self.assertEqual(rows["start"].duration, "0:03")
-        self.assertEqual((rows["start"].dist_text, rows["start"].dist_tone),
-                         ("σε 0/2 ενεργές αίθουσες", "warn"))
-        self.report_all()
-        self.assertEqual(self.model.rows()[0].dist_text, sv.TEXT_ALL_ROOMS)
+        # Χωρίς ένδειξη διανομής ανά ήχο (απόφαση χρήστη 07/12/2026).
+        self.assertFalse(hasattr(rows["start"], "dist_text"))
         self.model.change("end", self.custom)
         row = self.model.rows()[1]
         self.assertEqual((row.file_text, row.default), ("ληξη-σχολικη.mp3", False))
-        self.assertEqual((row.dist_text, row.dist_tone), ("σε 0/2 ενεργές αίθουσες", "warn"))
-        self.report_all(but=("b",))
-        row = self.model.rows()[1]
-        self.assertEqual(row.dist_text, "σε 1/2 ενεργές αίθουσες")
-        self.assertEqual(row.dist_tooltip, sv.TEXT_MISSING_ROOMS + "C2627-Γ1")
-        self.online = []
-        self.assertEqual(self.model.rows()[1].dist_text, sv.TEXT_NO_ROOMS)
-        self.distributor.detach()
-        self.assertEqual(self.model.rows()[1].dist_text, sv.TEXT_NOT_SERVING)
+
+    def test_volume_default_snap_and_saved(self):
+        from shared import announcement_volume as av
+        self.assertEqual(self.model.volume(), 95)
+        self.assertEqual(self.model.set_volume(72), 70)          # ανά 5%
+        self.assertEqual(SoundStore(self.root / "sounds").volume(), 70)
+        self.assertEqual(self.model.set_volume(10), av.MINIMUM)  # όχι κάτω από 40%
+        self.assertEqual(self.model.set_volume(120), 100)
+        self.model.set_volume(95)                                # προεπιλογή: χωρίς κλειδί
+        self.assertNotIn("volume", self.store.config())
 
     def test_rejected_change_keeps_previous_with_error(self):
         self.assertIsNone(self.model.change("start", long_mp3(self.root, 3, "μεγάλο.mp3")))
@@ -136,7 +135,6 @@ class PanelTests(Fixture, unittest.TestCase):
         self.assertEqual(self.player.path, ds.default_path("start"))
         self.assertEqual(line.play.text(), sv.TEXT_STOP)
         self.assertFalse(line.progress.isHidden())
-        self.assertTrue(line.dist.isHidden())
         self.player.value = 0.5
         self.panel._tick()
         self.assertEqual(line.progress.value(), 500)
@@ -148,6 +146,31 @@ class PanelTests(Fixture, unittest.TestCase):
         self.panel._tick()
         self.assertEqual(self.panel.lines["alarm"].play.text(), sv.TEXT_PLAY)
         self.assertIsNone(self.panel.playing_role)
+
+    def test_volume_slider_saves_and_follows_store(self):
+        volume = self.panel.volume
+        self.assertEqual((volume.slider.minimum(), volume.slider.maximum()), (40, 100))
+        self.assertEqual((volume.slider.value(), volume.value.text()), (95, "95%"))
+        volume.slider.setValue(80)              # πληκτρολόγιο/κλικ: αποθήκευση αμέσως
+        self.assertEqual(self.store.volume(), 80)
+        self.assertEqual(volume.value.text(), "80%")
+        volume.slider.setValue(63)              # ανά 5%
+        self.assertEqual((volume.slider.value(), self.store.volume()), (65, 65))
+        self.store.set_volume(50)               # π.χ. από τη γραμμή εντολών
+        self.panel.refresh()
+        self.assertEqual((volume.slider.value(), volume.value.text()), (50, "50%"))
+
+    def test_preferences_row_and_texts(self):
+        self.model.local = sv.LocalOption(True)
+        panel = SoundsPanel(self.model, player=self.player)
+        self.addCleanup(panel.deleteLater)
+        from PySide6.QtWidgets import QLabel
+        texts = [label.text() for label in panel.card.findChildren(QLabel)]
+        self.assertIn(sv.TEXT_PREFERENCES, texts)
+        self.assertIn(sv.TEXT_VOLUME, texts)
+        self.assertNotIn("σε όλες τις ενεργές αίθουσες", texts)
+        self.assertEqual(sv.TEXT_LOCAL,
+                         "Οι ήχοι ανακοινώσεων να ακούγονται και σε αυτόν τον υπολογιστή")
 
     def test_local_option_checkbox_saves(self):
         self.assertIsNone(self.panel.local)               # χωρίς επιλογή στο μοντέλο: καμία γραμμή

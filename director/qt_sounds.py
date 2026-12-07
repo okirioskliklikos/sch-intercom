@@ -1,7 +1,9 @@
 """Ρυθμίσεις → «Ήχοι» (Ζωντανή ανακοίνωση Α1, εγκεκριμένο mockup, ui-style.md §10).
 
-Μία κάρτα «Ήχοι ανακοινώσεων» 760 px: ανά ήχο εικονίδιο, όνομα, αρχείο με την ένδειξη
-διανομής από κάτω, διάρκεια δεξιά, και τα κουμπιά σε δεύτερη γραμμή στοιχισμένα δεξιά.
+Μία κάρτα «Ήχοι ανακοινώσεων» 760 px: ανά ήχο εικονίδιο, όνομα, αρχείο και διάρκεια στην
+ίδια γραμμή, και τα κουμπιά σε δεύτερη γραμμή στοιχισμένα δεξιά. Μετά «Ένταση ανακοίνωσης»
+(slider 40–100% ανά 5%, μέχρι δεξιά, «95%» δίπλα) και «Προτιμήσεις» (το κουτί «Οι ήχοι
+ανακοινώσεων να ακούγονται και σε αυτόν τον υπολογιστή»). Mockup entasi/entasi-A7 (07/12/2026).
 Η λογική είναι στο `director/sounds_view.py`.
 """
 from __future__ import annotations
@@ -11,16 +13,81 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QProgressBar, QPushButton, QVBoxLayout, QWidget)
+                               QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 from director import sounds_view as sv
 from director.qt_gui import ElidedLabel, _repolish, px
 from director.qt_maintenance import _Busy, _card, _label, _set_elided
 from director.sounds import SoundError
+from shared import announcement_volume as av
 from shared.ui import icons, theme
 
 REFRESH_MS = 1000
 PROGRESS_MS = 100
+
+
+def _row_icon(name: str) -> QLabel:
+    icon = QLabel()
+    icon.setPixmap(icons.pixmap(name, theme.TEXT_MUTED, px(20)))
+    icon.setFixedWidth(px(24))
+    return icon
+
+
+def _row_name(text: str) -> QLabel:
+    label = _label(text, "soundName")
+    label.setFixedWidth(px(theme.SOUNDS_NAME_COLUMN))
+    return label
+
+
+class VolumeLine(QFrame):
+    """«Ένταση ανακοίνωσης»: slider 40–100% ανά 5% μέχρι δεξιά και η τιμή δίπλα.
+    Η αλλαγή αποθηκεύεται όταν αφεθεί η λαβή (ή αμέσως με πληκτρολόγιο/κλικ)."""
+
+    def __init__(self, model: sv.SoundsModel, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setObjectName("soundRow")
+        box = QHBoxLayout(self)
+        box.setContentsMargins(0, px(12), 0, px(12))
+        box.setSpacing(px(14))
+        box.addWidget(_row_icon("volume"))
+        box.addWidget(_row_name(sv.TEXT_VOLUME))
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setObjectName("volumeSlider")
+        self.slider.setRange(av.MINIMUM, av.MAXIMUM)
+        self.slider.setSingleStep(av.STEP)
+        self.slider.setPageStep(av.STEP)
+        self.slider.setAccessibleName(sv.TEXT_VOLUME)
+        self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        box.addWidget(self.slider, 1)
+        box.addSpacing(px(theme.SOUNDS_VALUE_GAP) - px(14))
+        self.value = _label("", "soundName")
+        self.value.setFixedWidth(self.value.fontMetrics().horizontalAdvance("100%") + px(2))
+        box.addWidget(self.value)
+        self.show_value(model.volume())
+        self.slider.valueChanged.connect(self._moved)
+        self.slider.sliderReleased.connect(self._save)
+
+    def show_value(self, value: int) -> None:
+        if self.slider.isSliderDown():
+            return
+        self.slider.blockSignals(True)
+        self.slider.setValue(value)
+        self.slider.blockSignals(False)
+        self.value.setText(f"{value}%")
+
+    def _moved(self, value: int) -> None:
+        snapped = av.snap(value)
+        if snapped != value:            # ανά 5% και με το ποντίκι
+            self.slider.setValue(snapped)
+            return
+        self.value.setText(f"{snapped}%")
+        if not self.slider.isSliderDown():
+            self._save()
+
+    def _save(self) -> None:
+        value = self.model.set_volume(self.slider.value())
+        self.value.setText(f"{value}%")
 
 
 def _pill(text: str, icon: str) -> QPushButton:
@@ -45,38 +112,31 @@ class SoundLine(QFrame):
         grid.setContentsMargins(0, px(12), 0, px(12))
         grid.setHorizontalSpacing(px(14))
         grid.setVerticalSpacing(0)
-        icon = QLabel()
-        icon.setPixmap(icons.pixmap(sv.ICONS[role], theme.TEXT_MUTED, px(20)))
-        icon.setFixedWidth(px(24))
-        grid.addWidget(icon, 0, 0, Qt.AlignmentFlag.AlignVCenter)
+        # Γραμμή 0: εικονίδιο, όνομα, αρχείο και διάρκεια στην ίδια γραμμή κειμένου.
+        grid.addWidget(_row_icon(sv.ICONS[role]), 0, 0, Qt.AlignmentFlag.AlignVCenter)
         self.name = _label("", "soundName")
         self.name.setFixedWidth(px(theme.SOUNDS_NAME_COLUMN))
         grid.addWidget(self.name, 0, 1, Qt.AlignmentFlag.AlignVCenter)
-        column = QVBoxLayout()
-        column.setSpacing(px(2))
         self.file = ElidedLabel("")
         self.file.setObjectName("soundFile")
-        column.addWidget(self.file)
-        self.dist = _label("", "soundDist")
-        column.addWidget(self.dist)
+        grid.addWidget(self.file, 0, 2, Qt.AlignmentFlag.AlignVCenter)
+        grid.setColumnStretch(2, 1)
+        self.duration = _label("", "soundDuration")
+        self.duration.setFixedWidth(px(theme.SOUNDS_DURATION_COLUMN))
+        self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(self.duration, 0, 3, Qt.AlignmentFlag.AlignVCenter)
         self.progress = QProgressBar()
         self.progress.setObjectName("updProgress")
         self.progress.setTextVisible(False)
         self.progress.setRange(0, 1000)
         self.progress.setFixedSize(px(theme.SOUNDS_PROGRESS), px(4))
         self.progress.hide()
-        column.addWidget(self.progress)
-        grid.addLayout(column, 0, 2)
-        grid.setColumnStretch(2, 1)
-        self.duration = _label("", "soundDuration")
-        self.duration.setFixedWidth(px(theme.SOUNDS_DURATION_COLUMN))
-        self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        grid.addWidget(self.duration, 0, 3, Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(self.progress, 1, 2, Qt.AlignmentFlag.AlignLeft)
         self.error = _label("", "soundError")
         self.error.setWordWrap(True)
         self.error.setContentsMargins(0, px(8), 0, 0)
         self.error.hide()
-        grid.addWidget(self.error, 1, 1, 1, 3)
+        grid.addWidget(self.error, 2, 1, 1, 3)
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, px(10), 0, 0)
         buttons.setSpacing(px(8))
@@ -86,16 +146,13 @@ class SoundLine(QFrame):
         self.reset = _pill(sv.TEXT_DEFAULT, "restore")
         for button in (self.play, self.change, self.reset):
             buttons.addWidget(button)
-        grid.addLayout(buttons, 2, 1, 1, 3)
+        grid.addLayout(buttons, 3, 1, 1, 3)
         self.playing = False
 
     def show_row(self, row: sv.SoundRow) -> None:
         self.name.setText(row.title)
         _set_elided(self.file, row.file_text)
         _repolish(self.file, default="true" if row.default else "false")
-        self.dist.setText(row.dist_text)
-        self.dist.setToolTip(row.dist_tooltip)
-        _repolish(self.dist, tone=row.dist_tone)
         self.duration.setText(row.duration)
         self.error.setText(row.error or "")
         self.error.setVisible(bool(row.error))
@@ -110,7 +167,6 @@ class SoundLine(QFrame):
             self.play.setIcon(icons.icon("stop" if playing else "play_outline", color,
                                          size=px(theme.ICON)))
             _repolish(self.play, playing="true" if playing else "false")
-            self.dist.setVisible(not playing)
             self.progress.setVisible(playing)
         if playing:
             self.progress.setValue(int(progress * 1000))
@@ -142,13 +198,18 @@ class SoundsPanel(QWidget):
             line.reset.clicked.connect(lambda _=False, role=row.role: self.reset(role))
             layout.addWidget(line)
             self.lines[row.role] = line
+        self.volume = VolumeLine(model)
+        layout.addWidget(self.volume)
         self.local = None
         if model.local is not None:
-            # Α2: τελευταία γραμμή της κάρτας, με την ίδια διαχωριστική γραμμή.
+            # Α2: τελευταία γραμμή «Προτιμήσεις», με την ίδια διαχωριστική γραμμή.
             row = QFrame()
             row.setObjectName("soundRow")
             box = QHBoxLayout(row)
             box.setContentsMargins(0, px(12), 0, 0)
+            box.setSpacing(px(14))
+            box.addWidget(_row_icon("settings"))
+            box.addWidget(_row_name(sv.TEXT_PREFERENCES))
             self.local = QCheckBox(sv.TEXT_LOCAL)
             self.local.setChecked(model.local.value)
             self.local.toggled.connect(model.local.set)
@@ -167,6 +228,7 @@ class SoundsPanel(QWidget):
     def refresh(self) -> None:
         for row in self.model.rows():
             self.lines[row.role].show_row(row)
+        self.volume.show_value(self.model.volume())   # π.χ. αλλαγή από τη γραμμή εντολών
 
     # -- ενέργειες ------------------------------------------------------------------
     def _choose_open(self, parent: QWidget, current: Path) -> Path | None:

@@ -214,8 +214,9 @@ def _valid_update_entry(entry) -> bool:
 
 
 def _sounds_section(base: Path) -> dict | None:
-    """Α1: οι δικοί μας ήχοι ανακοινώσεων (≤2 MB ο καθένας) μέσα στο κρυπτογραφημένο backup.
-    Χωρίς δικό μας ήχο δεν γράφεται ενότητα (επαναφορά = προκαθορισμένοι)."""
+    """Α1: οι δικοί μας ήχοι ανακοινώσεων (≤2 MB ο καθένας) μέσα στο κρυπτογραφημένο backup,
+    και η ένταση ανακοινώσεων («volume» στο sounds.json). Χωρίς δικό μας ήχο και με
+    προκαθορισμένη ένταση δεν γράφεται ενότητα (επαναφορά = προκαθορισμένα)."""
     from director.sounds import SoundStore, sounds_dir
     store = SoundStore(sounds_dir(base))
     config = store.config()
@@ -231,7 +232,7 @@ def _sounds_section(base: Path) -> dict | None:
             del config["sounds"][role]
             continue
         files[entry["file"]] = _b64(data)
-    if not config["sounds"]:
+    if not config["sounds"] and "volume" not in config:
         return None
     return {"schema": 1, "config": config, "files": files}
 
@@ -267,6 +268,10 @@ def _valid_sounds(section: dict) -> bool:
     if not isinstance(config, dict) or not isinstance(config.get("sounds"), dict) \
             or not isinstance(files, dict):
         return False
+    if "volume" in config:
+        from shared.announcement_volume import valid
+        if not valid(config["volume"]):
+            return False
     entries = config["sounds"]
     if any(role not in ROLES or not valid_entry(entry) for role, entry in entries.items()):
         return False

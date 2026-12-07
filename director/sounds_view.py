@@ -1,8 +1,10 @@
 """Λογική (χωρίς Qt) για Ρυθμίσεις → «Ήχοι» (Ζωντανή ανακοίνωση Α1, εγκεκριμένο mockup
 zontani-anakoinosi/s-default, s-custom, s-error).
 
-Μία κάρτα «Ήχοι ανακοινώσεων» με τρεις γραμμές (έναρξη, λήξη, συναγερμός): αρχείο, διάρκεια,
-σε πόσες ενεργές αίθουσες έχει φτάσει, και «Ακρόαση» / «Αλλαγή…» / «Προεπιλογή».
+Μία κάρτα «Ήχοι ανακοινώσεων» με τρεις γραμμές (έναρξη, λήξη, συναγερμός): αρχείο, διάρκεια
+και «Ακρόαση» / «Αλλαγή…» / «Προεπιλογή»· μετά «Ένταση ανακοίνωσης» (slider 40–100%) και
+«Προτιμήσεις» (εγκεκριμένο mockup entasi/entasi-A7, 07/12/2026). Η διανομή στους Clients
+γίνεται στο παρασκήνιο, χωρίς ένδειξη ανά ήχο (απόφαση χρήστη 07/12/2026).
 """
 from __future__ import annotations
 
@@ -10,7 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from director.sounds import SoundDistributor, SoundError, SoundInfo, SoundStore
+from director.sounds import SoundError, SoundInfo, SoundStore
+from shared import announcement_volume as av
 from shared.chime import ChimeError, ChimePlayer
 from shared.default_sounds import duration_text
 
@@ -21,13 +24,11 @@ TEXT_CHANGE = "Αλλαγή…"
 TEXT_DEFAULT = "Προεπιλογή"
 TEXT_DEFAULT_PREFIX = "Προκαθορισμένος · "
 TEXT_KEPT = "Κρατήθηκε ο προηγούμενος."
-TEXT_ALL_ROOMS = "σε όλες τις ενεργές αίθουσες"
-TEXT_NO_ROOMS = "καμία ενεργή αίθουσα"
-TEXT_NOT_SERVING = "Τους στέλνει μόνο ο Κύριος όταν εξυπηρετεί"
-TEXT_MISSING_ROOMS = "Δεν τους έχουν λάβει ακόμη: "
 TEXT_CHOOSE = "Επιλογή ήχου MP3"
 #: Α2: η έναρξη/λήξη ακούγεται και στον Director (από προεπιλογή ναι).
-TEXT_LOCAL = "Να ακούγονται και σε αυτόν τον υπολογιστή"
+TEXT_LOCAL = "Οι ήχοι ανακοινώσεων να ακούγονται και σε αυτόν τον υπολογιστή"
+TEXT_PREFERENCES = "Προτιμήσεις"
+TEXT_VOLUME = "Ένταση ανακοίνωσης"
 FILTER = "Ήχος MP3 (*.mp3)"
 ICONS = {"start": "bell", "end": "bell", "alarm": "alert"}
 
@@ -39,48 +40,33 @@ class SoundRow:
     file_text: str          # «Προκαθορισμένος · Ντιν-ντον» ή το όνομα του αρχείου
     default: bool
     duration: str           # «0:03»
-    dist_text: str
-    dist_tone: str          # muted | warn
-    dist_tooltip: str = ""
     error: str | None = None
     path: Path | None = None
 
 
 class SoundsModel:
-    """Για το SoundsPanel. ``online``: (UUID, αίθουσα) των συνδεδεμένων Clients."""
+    """Για το SoundsPanel (ήχοι, ένταση ανακοινώσεων στους Clients και τοπική προτίμηση)."""
 
-    def __init__(self, store: SoundStore, distributor: SoundDistributor | None = None, *,
-                 online: Callable[[], list[tuple[str, str]]] = lambda: [],
-                 local: "LocalOption | None" = None):
+    def __init__(self, store: SoundStore, *, local: "LocalOption | None" = None):
         self.store = store
         self.local = local
-        self.distributor = distributor
-        self.online = online
         #: Τελευταίο σφάλμα «Αλλαγή…» ανά ρόλο (κόκκινη γραμμή μέχρι την επόμενη ενέργεια).
         self.errors: dict[str, str] = {}
 
     def rows(self) -> list[SoundRow]:
-        coverage = None
-        if self.distributor is not None and self.distributor.attached:
-            coverage = self.distributor.coverage(self.online())
-        rows = []
-        for item in self.store.all():
-            text, tone, tip = TEXT_NOT_SERVING, "muted", ""
-            if coverage is not None:
-                cover = coverage[item.role]
-                if cover.total == 0:
-                    text = TEXT_NO_ROOMS
-                elif cover.ok == cover.total:
-                    text = TEXT_ALL_ROOMS
-                else:
-                    text, tone = f"σε {cover.ok}/{cover.total} ενεργές αίθουσες", "warn"
-                    tip = TEXT_MISSING_ROOMS + ", ".join(cover.missing)
-            rows.append(SoundRow(
-                item.role, item.title,
-                TEXT_DEFAULT_PREFIX + item.name if item.default else item.name,
-                item.default, duration_text(item.duration), text, tone, tip,
-                self.errors.get(item.role) or item.error, item.path))
-        return rows
+        return [SoundRow(item.role, item.title,
+                         TEXT_DEFAULT_PREFIX + item.name if item.default else item.name,
+                         item.default, duration_text(item.duration),
+                         self.errors.get(item.role) or item.error, item.path)
+                for item in self.store.all()]
+
+    # -- ένταση ανακοινώσεων ----------------------------------------------------------
+    def volume(self) -> int:
+        return self.store.volume()
+
+    def set_volume(self, value: int) -> int:
+        """Αποθηκεύεται αμέσως· ο Manager που εξυπηρετεί τη στέλνει στους Clients (≤2 s)."""
+        return self.store.set_volume(av.snap(value))
 
     def change(self, role: str, path: Path) -> SoundInfo | None:
         """None αν απορρίφθηκε (το σφάλμα μένει στο ``errors``)."""
