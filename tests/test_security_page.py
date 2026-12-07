@@ -403,8 +403,10 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual((window.current_page, window.page_title.text()),
                          ("home", "Κεντρική λειτουργία"))
         self.assertFalse(window.nav_buttons["security"].isChecked())
-        for key in ("announcements", "scenarios", "logs", "settings"):
+        for key in ("scenarios", "logs", "settings"):
             self.assertFalse(window.nav_buttons[key].isEnabled())
+        # Χωρίς «Ανακοινώσεις» (απόφαση χρήστη 07/12/2026): Κεντρική, Καταγραφές, Ρυθμίσεις → Ήχοι.
+        self.assertNotIn("announcements", window.nav_buttons)
         # Αίθουσες: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026).
         window.nav_buttons["rooms"].click()
         self.assertEqual((window.current_page, window.page_title.text()), ("rooms", "Αίθουσες"))

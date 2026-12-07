@@ -47,6 +47,10 @@ MESSAGE_CHIME = 8
 #: Α4 (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): κείμενο ανακοίνωσης σε κομμάτια ≤ MAX_SETTINGS_BYTES
 #: (shared.announcement_text), πριν από τον ήχο έναρξης, μόνο στους επιλεγμένους.
 MESSAGE_TEXT = 9
+#: Ένταση ανακοινώσεων (χωρίς αλλαγή πρωτοκόλλου σύνδεσης): JSON {volume} από τις Ρυθμίσεις →
+#: Ήχοι του Manager (shared.announcement_volume). Σε κάθε σύνδεση και σε κάθε αλλαγή.
+#: Παλιότερος Client το αγνοεί.
+MESSAGE_ANNOUNCEMENT_VOLUME = 10
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
@@ -199,6 +203,21 @@ def decode_sounds(payload: bytes) -> dict:
         raise ValueError("Invalid sounds message") from exc
     from shared.default_sounds import check_manifest
     return check_manifest(data)
+
+
+def encode_announcement_volume(volume: int) -> bytes:
+    """Director → Client: η ένταση των ανακοινώσεων (% της εξόδου Windows)."""
+    from shared.announcement_volume import encode_payload
+    payload = encode_payload(volume)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_ANNOUNCEMENT_VOLUME, len(payload), 0, 0) + payload
+
+
+def decode_announcement_volume(payload: bytes) -> int:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Volume payload too large")
+    from shared.announcement_volume import decode_payload
+    return decode_payload(payload)
 
 
 def encode_chime(role: str, sha256: str) -> bytes:

@@ -72,6 +72,7 @@ class AudioBroadcaster:
         self.clock: Callable[[], float] = time.monotonic
         #: Α1: τελευταία λίστα ήχων (MESSAGE_SOUNDS)· πηγαίνει και σε κάθε νέα σύνδεση.
         self._sounds_frame: bytes | None = None
+        self._volume_frame: bytes | None = None
 
     @property
     def client_count(self) -> int:
@@ -214,6 +215,8 @@ class AudioBroadcaster:
                 session.enqueue(encode_change_status(**change_status))
             if self._sounds_frame is not None:
                 session.enqueue(self._sounds_frame)
+            if self._volume_frame is not None:
+                session.enqueue(self._volume_frame)
             self._sessions[client_id] = session
             if host and _ip(address) is not None:
                 self._hosts[(client_id, _ip(address))] = host
@@ -359,6 +362,19 @@ class AudioBroadcaster:
         """Α1: ο Manager σταμάτησε να διανέμει (π.χ. έγινε Εφεδρικός)."""
         with self._lock:
             self._sounds_frame = None
+
+    def set_volume(self, frame: bytes) -> int:
+        """Ένταση ανακοινώσεων σε όλους τους συνδεδεμένους και στις επόμενες συνδέσεις."""
+        with self._lock:
+            self._volume_frame = frame
+            sessions = list(self._sessions.values())
+            for session in sessions:
+                session.enqueue(frame)
+        return len(sessions)
+
+    def clear_volume(self) -> None:
+        with self._lock:
+            self._volume_frame = None
 
     def send_selected(self, frame: bytes) -> int:
         """Α2: μήνυμα (ήχος έναρξης/λήξης) μόνο στους επιλεγμένους, στη σειρά των PCM."""

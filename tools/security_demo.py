@@ -102,6 +102,12 @@ class DemoBroadcaster:
     def clear_sounds(self):
         pass
 
+    def set_volume(self, frame):
+        return 0
+
+    def clear_volume(self):
+        pass
+
     def resend_sounds(self, client_ids):
         return 0
 
@@ -379,29 +385,18 @@ def build_updates(root: Path, model, broadcaster, scenario: str):
 
 
 def build_sounds(root: Path, broadcaster, scenario: str):
-    """Α1: Ρυθμίσεις → «Ήχοι». custom/error: δικός μας ήχος λήξης που δεν έχει φτάσει
-    σε δύο ενεργές αίθουσες· error: και απορριφθέν αρχείο μεγάλης διάρκειας."""
-    from director.sounds import SoundDistributor, SoundStore, sounds_dir
+    """Α1: Ρυθμίσεις → «Ήχοι». custom/error: δικός μας ήχος λήξης· error: και απορριφθέν
+    αρχείο μεγάλης διάρκειας."""
+    from director.sounds import SoundStore, sounds_dir
     from director.sounds_view import SoundsModel
     from shared.default_sounds import default_path
     store = SoundStore(sounds_dir(root))
-    distributor = SoundDistributor(store)
-    distributor.attach(broadcaster)
     if scenario in ("custom", "error"):
         custom = root / "ληξη-σχολικη.mp3"
         custom.write_bytes(default_path("end").read_bytes())
         store.set_custom("end", custom)
-    online = broadcaster.clients_snapshot()
-    rooms = sorted({room for _, room in online})
-    late = set(rooms[:2]) if scenario in ("custom", "error") else set()
-    manifest = store.manifest()
-    for client_id, room in online:
-        have = [entry["sha256"] for role, entry in manifest.items()
-                if not (role == "end" and room in late)]
-        distributor.record(client_id, have)
     from director.sounds_view import LocalOption
-    model = SoundsModel(store, distributor, online=broadcaster.clients_snapshot,
-                        local=LocalOption(True))
+    model = SoundsModel(store, local=LocalOption(True))
     if scenario == "error":
         model.errors["end"] = ("«ληξη-μεγαλη.mp3» διαρκεί 0:48 (όριο 0:15). "
                                "Κρατήθηκε ο προηγούμενος.")

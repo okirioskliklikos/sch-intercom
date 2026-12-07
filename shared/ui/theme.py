@@ -212,6 +212,9 @@ SOUNDS_CARD = 760           # Ρυθμίσεις → Ήχοι: κάρτα «Ήχ
 SOUNDS_NAME_COLUMN = 200    # στήλη ονόματος ήχου
 SOUNDS_DURATION_COLUMN = 44 # στήλη διάρκειας «0:03»
 SOUNDS_PROGRESS = 220       # μπάρα «Ακρόαση» 220×4
+SOUNDS_VALUE_GAP = 8        # κενό slider έντασης → «95%» (07/12/2026)
+SLIDER_GROOVE = 4           # slider: γραμμή 4px, λαβή κύκλος 14px με περίγραμμα 2px primary
+SLIDER_HANDLE = 14
 DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
@@ -244,6 +247,9 @@ def stylesheet(metrics: Metrics | None = None) -> str:
     pill_radius = (2 * px(6) + px(20) + 2) // 2
     pill_small_radius = (2 * px(2) + px(16) + 2) // 2
     pill_compact_radius = (2 * px(4) + px(20) + 2) // 2
+    # Slider έντασης: λαβή κύκλος (άρτιο μέγεθος ώστε το κέντρο να πέφτει στη γραμμή).
+    slider_handle = px(SLIDER_HANDLE) // 2 * 2
+    slider_groove = max(2, px(SLIDER_GROOVE) // 2 * 2)
     check = (ASSETS_DIR / "check.svg").as_posix()
     radio_dot = (ASSETS_DIR / "radio_dot.svg").as_posix()
     return f"""
@@ -663,12 +669,28 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 #soundFile[default="false"] {{
     font-weight: 600;
 }}
-#soundDist {{
-    color: {TEXT_MUTED};
-    font-size: {m.font_pt(FONT_SMALL)}pt;
+#volumeSlider {{
+    min-height: {slider_handle + 8}px;
 }}
-#soundDist[tone="warn"] {{
-    color: {PENDING_TEXT};
+#volumeSlider::groove:horizontal {{
+    height: {slider_groove}px;
+    background: {CARD_BORDER};
+    border-radius: {slider_groove // 2}px;
+}}
+#volumeSlider::sub-page:horizontal {{
+    background: {PRIMARY};
+    border-radius: {slider_groove // 2}px;
+}}
+#volumeSlider::handle:horizontal {{
+    background: {CARD_BG};
+    border: 2px solid {PRIMARY};
+    width: {slider_handle}px;
+    height: {slider_handle}px;
+    margin: -{(slider_handle + 4 - slider_groove) // 2}px 0;
+    border-radius: {(slider_handle + 4) // 2}px;
+}}
+#volumeSlider::sub-page:horizontal:disabled {{
+    background: {TEXT_MUTED};
 }}
 #soundError {{
     color: {LIVE};

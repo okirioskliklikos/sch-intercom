@@ -85,6 +85,9 @@ _PATHS = {
     "swap": '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
     "play": '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
     "play_outline": '<path d="M7 4.5v15l12-7.5z"/>',
+    # Ένταση ανακοίνωσης (Ρυθμίσεις → Ήχοι, 07/12/2026): μεγάφωνο με δύο κύματα.
+    "volume": ('<path d="M3 10v4h4l6 5V5L7 10z"/><path d="M16 9a4 4 0 0 1 0 6"/>'
+               '<path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>'),
     "bell": ('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/>'
              '<path d="M10 20a2 2 0 0 0 4 0"/>'),
     "folder": ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5'

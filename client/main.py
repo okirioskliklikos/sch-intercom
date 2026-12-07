@@ -13,6 +13,7 @@ from pathlib import Path
 import importlib.util
 import socket
 import ssl
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_NEW_IDENTITY, decode_new_identity,
                           MESSAGE_SOUNDS, decode_sounds,
                           MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
+                          MESSAGE_ANNOUNCEMENT_VOLUME, decode_announcement_volume,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
@@ -125,6 +127,7 @@ def pump_frames(
     sounds: Callable[[dict], None] | None = None,
     chimes=None,
     text: Callable[[dict], None] | None = None,
+    announcement_volume: Callable[[int], None] | None = None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -137,6 +140,7 @@ def pump_frames(
     επανέρχεται αφού τελειώσουν.
     sounds: Α1, λίστα ήχων ανακοινώσεων του Manager ({ρόλος: {sha256, size}}).
     text: Α4, κείμενο της επόμενης ανακοίνωσης ({id, mode, text}), πριν από τον ήχο έναρξης.
+    announcement_volume: ένταση ανακοινώσεων (%) από τις Ρυθμίσεις → Ήχοι του Manager.
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     from shared.announcement_text import TextAssembler
@@ -205,6 +209,14 @@ def pump_frames(
                     sounds(decode_sounds(message.payload))
                 except ValueError as exc:
                     print(f"[Ήχοι] Αγνοείται λίστα ήχων: {exc}", flush=True)
+        elif message.kind == MESSAGE_ANNOUNCEMENT_VOLUME:
+            try:
+                level = decode_announcement_volume(message.payload)
+            except ValueError as exc:
+                print(f"[ήχος] Αγνοείται ένταση ανακοινώσεων: {exc}", flush=True)
+            else:
+                if announcement_volume is not None:
+                    announcement_volume(level)
         elif message.kind == MESSAGE_TEXT:
             # Α4: κομμάτια κειμένου πριν από τον ήχο έναρξης· ολόκληρο → text({id, mode, text}).
             try:
@@ -310,9 +322,16 @@ def play_stream(
     taps=None,
     presence=None,
     text: Callable[[dict], None] | None = None,
+    volume_setting=None,
+    volume_changed: Callable[[int], None] | None = None,
 ) -> None:
     """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
-    ανακοίνωσης (client.popup)."""
+    ανακοίνωσης (client.popup).
+
+    ``volume_setting``: η ένταση ανακοινώσεων του Manager (shared.announcement_volume.
+    ClientVolume)· νέα τιμή από τον Manager αποθηκεύεται, ισχύει από την επόμενη ανακοίνωση
+    και αναφέρεται στο ``volume_changed``. ``announcement_volume`` είναι η τιμή εκκίνησης
+    (None = καμία αλλαγή έντασης, π.χ. στο Linux)."""
     import sounddevice as sd
     from client.chimes import ClientChimes
     from shared.chime import ChimePlayer
@@ -334,6 +353,16 @@ def play_stream(
             announcement_volume, device=device, recovery_path=journal,
             apps=ApplicationAudio(log=lambda msg: print(msg, flush=True))
             if mute_others else None))
+
+    def on_volume(level: int) -> None:
+        if volume_setting is None or not volume_setting.set(level):
+            return
+        if volume is not None:
+            volume.set_target(level)
+        print(f"[ήχος] Ένταση ανακοινώσεων από τον Manager: {level}% "
+              "(από την επόμενη ανακοίνωση)", flush=True)
+        if volume_changed is not None:
+            volume_changed(level)
 
     output_latency_us = int(DEFAULT_LATENCY * 1_000_000)
 
@@ -402,7 +431,8 @@ def play_stream(
                         settings_callback=settings_callback, test_report=test_report,
                         announcement=announcement, update_check=update_check,
                         change_status=change_status, new_identity=new_identity,
-                        sounds=sounds, chimes=chimes, text=text)
+                        sounds=sounds, chimes=chimes, text=text,
+                        announcement_volume=on_volume)
         finally:
             if presence is not None:
                 presence.attach(None)
@@ -731,16 +761,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--resume-fade-ms", type=int, default=DEFAULT_RESUME_FADE_MS,
         help=f"Fade-in μετά από κενό δικτύου σε ms (default {DEFAULT_RESUME_FADE_MS})",
     )
-    parser.add_argument(
-        "--announcement-volume", type=int, default=None, metavar="0-100",
-        help="Προαιρετική προσωρινή ένταση εξόδου Windows κατά την ανακοίνωση "
-             "(αν παραλειφθεί, καμία αλλαγή στην ένταση του λειτουργικού)",
-    )
-    parser.add_argument(
-        "--mute-others", action="store_true",
-        help="Πειραματικό: μειώνει προσωρινά τις άλλες εφαρμογές στο 0%% και "
-             "κάνει pause στα διαθέσιμα media (απαιτεί --announcement-volume)",
-    )
+    # Η ένταση ανακοινώσεων ορίζεται ΜΟΝΟ στον Manager (Ρυθμίσεις → Ήχοι, απόφαση χρήστη
+    # 07/12/2026) και οι άλλες εφαρμογές σιγούν πάντα. Μόνο για τις αυτόματες δοκιμές:
+    # σταθερή ένταση που δεν αλλάζει ο Manager· με αυτήν η σίγαση μόνο με --mute-others.
+    parser.add_argument("--announcement-volume", type=int, default=None,
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--mute-others", action="store_true", help=argparse.SUPPRESS)
     # Μόνο για αυτόματες δοκιμές: αρχείο ανάκαμψης έντασης εκτός της κανονικής εγκατάστασης.
     parser.add_argument("--volume-recovery-file", type=Path, default=None,
                         help=argparse.SUPPRESS)
@@ -914,9 +940,17 @@ def main() -> None:
     except ValueError:
         ui_scale = None
     from shared.ui.theme import default_ui_scale
+    # Ένταση ανακοινώσεων από τον Manager (τελευταία γνωστή, 95% πριν μάθει κάποια)· οι άλλες
+    # εφαρμογές σιγούν πάντα. Το κρυφό --announcement-volume (δοκιμές) την κρατά σταθερή.
+    from shared.announcement_volume import CLIENT_FILE, ClientVolume
+    volume_setting = ClientVolume(data_folder / CLIENT_FILE, fixed=args.announcement_volume)
+    mute_others = args.mute_others if args.announcement_volume is not None else True
+    # Αλλαγή έντασης μόνο στα Windows (ή ρητά για δοκιμή)· αλλού καμία αλλαγή.
+    apply_volume = sys.platform == "win32" or args.announcement_volume is not None
     status = st.ClientStatus(
         room=hints.get("room") or ident["room"], name=hints.get("name"),
-        client_id=client_id, volume=args.announcement_volume, mute_others=args.mute_others,
+        client_id=client_id, volume=volume_setting.value if apply_volume else None,
+        mute_others=mute_others and apply_volume,
         approved_before=args.registry_seen_file.exists(),
         scale=ui_scale or default_ui_scale())
     changes = ChangeController(change_file, client_id, status=status)
@@ -1199,8 +1233,11 @@ def main() -> None:
                         buffer_ms=args.buffer_ms, max_buffer_ms=args.max_buffer_ms,
                         latency=args.latency,
                         fade_ms=args.fade_ms, resume_fade_ms=args.resume_fade_ms,
-                        announcement_volume=args.announcement_volume,
-                        mute_others=args.mute_others,
+                        announcement_volume=volume_setting.value if apply_volume else None,
+                        mute_others=mute_others,
+                        volume_setting=volume_setting,
+                        volume_changed=lambda level: status.update(
+                            volume=level if apply_volume else None),
                         recovery_path=args.volume_recovery_file,
                         settings_callback=on_settings,
                         on_output=on_output,

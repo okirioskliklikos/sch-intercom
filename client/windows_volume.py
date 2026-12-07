@@ -180,6 +180,7 @@ class AudioPolicyWorker:
         self._want = False
         self._applied = False
         self._closed = False
+        self._target: int | None = None     # νέα ένταση από τον Manager (επόμενη ανακοίνωση)
         self._thread = threading.Thread(target=self._run, name="client-audio-policy",
                                         daemon=True)
         if start:
@@ -201,6 +202,13 @@ class AudioPolicyWorker:
         with self._cond:
             self._want = False
             self._cond.notify_all()
+
+    def set_target(self, percent: int) -> None:
+        """Νέα ένταση ανακοίνωσης. Ισχύει από την επόμενη ανακοίνωση· όχι στη μέση μιας."""
+        if not 0 <= percent <= 100:
+            raise ValueError("Η ένταση ανακοίνωσης πρέπει να είναι 0–100%")
+        with self._cond:
+            self._target = percent
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Μόνο για tests/τερματισμό: περιμένει να εφαρμοστεί η επιθυμητή κατάσταση."""
@@ -231,6 +239,12 @@ class AudioPolicyWorker:
                     target = self._want
                     if target == self._applied:  # κλείσιμο χωρίς εκκρεμότητα
                         return
+                    percent = None
+                    if target:      # η νέα τιμή εφαρμόζεται μόνο στην αρχή ανακοίνωσης
+                        percent, self._target = self._target, None
+                if percent is not None and controller is not None \
+                        and not getattr(controller, "active", False):
+                    controller.target = percent / 100
                 try:
                     if controller is not None:
                         controller.begin() if target else controller.end()
