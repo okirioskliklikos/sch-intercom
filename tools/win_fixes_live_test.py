@@ -43,7 +43,7 @@ def client_probe() -> dict:
     from PySide6.QtWidgets import QApplication
     from client import popup as pp
     from client import status as st
-    from client.qt_client import NAV_ICONS, TABS, VALUE_WEIGHT, ClientTray, setup_application
+    from client.qt_client import NAV_ICONS, TAB_INFO, TABS, VALUE_WEIGHT, ClientTray, setup_application
     from client.qt_popup import AnnouncementPopup
     from shared.ui import app_id
     app = setup_application()
@@ -52,7 +52,8 @@ def client_probe() -> dict:
     tray = ClientTray(status, st.History(folder / st.HISTORY_FILE).load(), tray_available=True)
     status.set_state(st.CONNECTED)
     app.processEvents()
-    tray.window.show_tab(TABS[-1])
+    # Οι Ρυθμίσεις με το όνομά τους, όχι «η τελευταία καρτέλα» (το PR 106 πρόσθεσε «Πληροφορίες»).
+    tray.window.show_tab(TAB_INFO)
     tray.window.show()
     app.processEvents()
     values = []
@@ -78,7 +79,8 @@ def client_probe() -> dict:
         "menu": [a.text() for a in tray.menu.actions() if not a.isSeparator()],
         "menu_icons": [not a.icon().isNull() for a in tray.menu.actions() if not a.isSeparator()],
         "menu_tone": tray.dump()["menu_tone"],
-        "tabs": list(TABS), "icons": list(NAV_ICONS),
+        "tabs": list(TABS), "icons": list(NAV_ICONS), "tab_info": TAB_INFO,
+        "info_icon": NAV_ICONS[TABS.index(TAB_INFO)],
         "page_title": tray.window.dump()["page_title"],
         "values": values,
         "popup_weight": int(text_font.weight().value),
@@ -155,13 +157,14 @@ class LiveTest:
         ok = (app_ok and len(p["menu"]) == 3 and p["menu"][0].endswith(" · Board1")
               and p["menu"][1:] == ["Ιστορικό…", "Ρυθμίσεις…"]
               and all(p["menu_icons"]) and p["menu_tone"] == "ok"
-              and p["tabs"] == ["Ιστορικό", "Ρυθμίσεις"] and p["icons"][-1] == "settings"
+              and p["tabs"][:2] == ["Ιστορικό", "Ρυθμίσεις"] and p["tab_info"] == "Ρυθμίσεις"
+              and len(p["icons"]) == len(p["tabs"]) and p["info_icon"] == "settings"
               and p["page_title"] == "Ρυθμίσεις"
               and not any("Πληροφορίες" in text for text in p["menu"]))
         app_text = f"AppUserModelID «{p['app_id']}»" if WINDOWS else "AppUserModelID SKIP"
         return ok, (f"{app_text}, μενού {p['menu']} (κουκκίδα {p['menu_tone']}, εικονίδια "
                     f"{all(p['menu_icons'])}), καρτέλες {p['tabs']}, "
-                    f"εικονίδιο «{p['icons'][-1]}»")
+                    f"εικονίδιο Ρυθμίσεων «{p['info_icon']}», σελίδα «{p['page_title']}»")
 
     def s04(self):
         p = self.probe
