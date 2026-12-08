@@ -11,6 +11,7 @@
 | [Python](https://www.python.org) | PSF License | Client, Manager |
 | [Qt / PySide6 · Shiboken6](https://www.qt.io) | LGPL v3 | Client, Manager |
 | [NumPy](https://numpy.org) | BSD 3-Clause | Client, Manager |
+| [Pillow](https://python-pillow.github.io) | MIT-CMU (HPND) | Client, Manager |
 | [cryptography](https://cryptography.io) | Apache 2.0 / BSD | Client, Manager |
 | [sounddevice](https://github.com/spatialaudio/python-sounddevice) | MIT | Client, Manager |
 | [PortAudio](https://www.portaudio.com) | MIT | Client, Manager |

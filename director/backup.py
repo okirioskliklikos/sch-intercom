@@ -39,7 +39,8 @@ MAGIC = b"SIBK"
 #: Επέκταση αρχείων backup (απόφαση χρήστη 23/11/2026· το .sib το χρησιμοποιεί το Sibelius).
 EXTENSION = ".sicb"
 FORMAT = 1
-MAX_FILE = 16 * 1024 * 1024
+#: Σενάρια (9/12/2026): τα αρχεία των σεναρίων (MP3, εικόνες) μπαίνουν στο backup.
+MAX_FILE = 256 * 1024 * 1024
 MAX_HEADER = 4096
 KDF_N = 1 << 17
 INTERRUPTED = 130  # κωδικός εξόδου μετά από Ctrl+C/διακοπή (όπως τα shells)
@@ -64,7 +65,8 @@ LEGACY_SECTIONS = {"enrollment_pending"}
 LAST_BACKUP = "last-backup.json"
 LAST_RESTORE = "last-restore.json"
 SECTION_NAMES = frozenset({"tls_identity", "client_registry", *FILES, "media_manifest",
-                           "updates_manifest", "sounds", "logs", "install_code"})
+                           "updates_manifest", "sounds", "logs", "install_code",
+                           "scenarios"})
 #: 5B3: ρύθμιση ενημερώσεων Client (auto, τρέχον/προηγούμενο πακέτο). Τα .sicu ΔΕΝ μπαίνουν
 #: στο κρυπτογραφημένο backup (16 MiB όριο)· προαιρετικό αντίγραφο στον φάκελο «<όνομα>-updates».
 UPDATES_LABELS = ("current", "previous")
@@ -237,6 +239,43 @@ def _sounds_section(base: Path) -> dict | None:
     return {"schema": 1, "config": config, "files": files}
 
 
+def _scenarios_section(base: Path) -> dict | None:
+    """Σενάρια (docs/scenarios.md §10): scenarios.json και τα αρχεία τους. Χωρίς σενάρια και
+    χωρίς εξαιρέσεις δεν γράφεται ενότητα."""
+    from director.scenarios import ScenarioStore, scenarios_dir
+    store = ScenarioStore(scenarios_dir(base))
+    doc = store.doc()
+    if not doc["scenarios"] and not doc["exceptions"]:
+        return None
+    files = store.backup_files()
+    present = {name.split(".")[0] for name in files}
+    doc["files"] = {sha: entry for sha, entry in doc["files"].items() if sha in present}
+    return {"schema": 1, "config": doc, "files": {name: _b64(data) for name, data in files.items()}}
+
+
+def _valid_scenarios(section: dict) -> bool:
+    from director.scenarios import check_doc
+    from shared.scenario import ScenarioError
+    config, files = section.get("config"), section.get("files")
+    if not isinstance(config, dict) or not isinstance(files, dict):
+        return False
+    try:
+        doc = check_doc(config)
+    except ScenarioError:
+        return False
+    expected = {f"{sha}.{entry['ext']}": sha for sha, entry in doc["files"].items()}
+    if set(files) != set(expected):
+        return False
+    for name, encoded in files.items():
+        try:
+            data = _un64(encoded)
+        except (ValueError, TypeError):
+            return False
+        if hashlib.sha256(data).hexdigest() != expected[name]:
+            return False
+    return True
+
+
 def _logs_section(base: Path) -> dict | None:
     """Α4: οι Καταγραφές (logs/announcements.jsonl). Χωρίς αρχείο δεν γράφεται ενότητα."""
     from director.announcement_log import FILE, log_path
@@ -333,6 +372,9 @@ def _validate_contents(contents: dict) -> tuple[dict, dict, list[str]]:
         elif name == "sounds":
             if not _valid_sounds(section):
                 raise BackupError("Μη έγκυρη ενότητα ήχων.")
+        elif name == "scenarios":
+            if not _valid_scenarios(section):
+                raise BackupError("Μη έγκυρη ενότητα σεναρίων.")
         elif name == "logs":
             if not _valid_logs(section):
                 raise BackupError("Μη έγκυρη ενότητα καταγραφών.")
@@ -415,6 +457,9 @@ def create(out: Path, password: str, *, registry_file: Path, tls_cert: Path,
     logs = _logs_section(registry_file.parent)
     if logs is not None:
         sections["logs"] = logs
+    scenarios = _scenarios_section(registry_file.parent)
+    if scenarios is not None:
+        sections["scenarios"] = scenarios
     # Δ: ο κωδικός εγκατάστασης ακρυπτογράφητος μόνο μέσα στο κρυπτογραφημένο payload
     # (το DPAPI δεν μεταφέρεται σε άλλο υπολογιστή).
     from shared.install_code import InstallCodeStore, store_path as install_code_path
@@ -441,7 +486,7 @@ def create(out: Path, password: str, *, registry_file: Path, tls_cert: Path,
     prefix = MAGIC + struct.pack(">I", len(header)) + header
     encrypted = prefix + AESGCM(_key(secret, salt, kdf_n)).encrypt(nonce, payload, prefix)
     if len(encrypted) > MAX_FILE:
-        raise BackupError("Το backup υπερβαίνει τα 16 MiB.")
+        raise BackupError("Το backup υπερβαίνει τα 256 MiB.")
     out = Path(out)
     if out.is_dir() or not out.suffix:
         out = out / ("sch-intercom-backup-" + datetime.now().strftime("%Y%m%d-%H%M") + EXTENSION)
@@ -581,6 +626,7 @@ def _summary(manifest: dict, sections: dict, warnings: list[str]) -> dict:
             "updates": [e["version"] for e in update_packages(sections.get("updates_manifest"))],
             "sounds": sorted(sections.get("sounds", {}).get("config", {}).get("sounds", {})),
             "logs": _logs_count(sections.get("logs")),
+            "scenarios": len(sections.get("scenarios", {}).get("config", {}).get("scenarios", [])),
             "warnings": warnings}
 
 
@@ -821,6 +867,32 @@ def restore(path: Path, password: str, *, registry_file: Path, tls_cert: Path,
                               "stage": None if log_stage is None else str(log_stage.resolve()),
                               "previous": str((previous_dir / "logs" / LOG_FILE).resolve()),
                               "had_previous": log_target.exists()})
+            # Σενάρια: scenarios.json + αρχεία. Backup χωρίς ενότητα = κενή βιβλιοθήκη (το
+            # scenarios.json φεύγει· τα αρχεία που δεν αναφέρονται σβήνονται στην επόμενη αλλαγή).
+            from director.scenarios import CONFIG_FILE as SCEN_CONFIG, FILES_DIR as SCEN_FILES, \
+                scenarios_dir
+            scen_target = scenarios_dir(base)
+            scen_files = {}
+            if sections.get("scenarios"):
+                scen_files = {f"{SCEN_FILES}/{name}": _un64(encoded)
+                              for name, encoded in sections["scenarios"]["files"].items()}
+                scen_files[SCEN_CONFIG] = json.dumps(
+                    sections["scenarios"]["config"], ensure_ascii=False, indent=2,
+                    sort_keys=True).encode("utf-8")
+            elif (scen_target / SCEN_CONFIG).exists():
+                scen_files[SCEN_CONFIG] = None
+            for relative, content in sorted(scen_files.items()):
+                target = scen_target / relative
+                if content is not None and target.is_file() and relative != SCEN_CONFIG:
+                    continue        # ίδιο όνομα = ίδιο SHA-256: υπάρχει ήδη
+                stage = None
+                if content is not None:
+                    stage = staging / "scenarios" / relative
+                    _write_exclusive(stage, content)
+                moves.append({"target": str(target.resolve()),
+                              "stage": None if stage is None else str(stage.resolve()),
+                              "previous": str((previous_dir / "scenarios" / relative).resolve()),
+                              "had_previous": target.exists()})
             # Δ: κωδικός εγκατάστασης, κρυπτογραφημένος για ΑΥΤΟΝ τον υπολογιστή (DPAPI).
             # Παλιό backup χωρίς ενότητα: το αρχείο φεύγει και ο Manager φτιάχνει νέο κωδικό.
             from shared.install_code import file_bytes, state_data, store_path as install_code_path

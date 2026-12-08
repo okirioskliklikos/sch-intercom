@@ -31,7 +31,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("client", "shared", "director", "tools")
-REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "pycaw")
+REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "Pillow>=10", "pycaw")
 EMBED_URL = "https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
 ZIP_NAME = "sch-intercom-client.zip"
 FOLDER = "sch-intercom-client"

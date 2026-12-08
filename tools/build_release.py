@@ -37,7 +37,7 @@ PACKAGES = ("client", "shared")
 #: PySide6-Essentials για το tray και το παράθυρο του Client, 5C1· miniaudio για τους ήχους
 #: έναρξης/λήξης ανακοίνωσης, Ζωντανή ανακοίνωση Α1/Α2· numpy για το animation του
 #: παραθύρου ανακοίνωσης, Α3).
-REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "pycaw", "comtypes", "psutil",
+REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "Pillow>=10", "pycaw", "comtypes", "psutil",
                 "winrt-runtime", "winrt-Windows.Media.Control", "winrt-Windows.Foundation",
                 "winrt-Windows.Foundation.Collections", "PySide6-Essentials>=6.6,<7")
 ISS = ROOT / "installer" / "sch-intercom-client.iss"

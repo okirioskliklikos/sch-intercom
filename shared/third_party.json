@@ -6,6 +6,7 @@
     {"name": "Python", "license": "PSF License", "url": "https://www.python.org", "texts": ["python.txt"], "apps": ["client", "director"]},
     {"name": "Qt / PySide6 · Shiboken6", "license": "LGPL v3", "url": "https://www.qt.io", "texts": ["LGPL-3.0.txt", "GPL-3.0.txt"], "apps": ["client", "director"]},
     {"name": "NumPy", "license": "BSD 3-Clause", "url": "https://numpy.org", "texts": ["numpy.txt"], "apps": ["client", "director"]},
+    {"name": "Pillow", "license": "MIT-CMU (HPND)", "url": "https://python-pillow.github.io", "texts": ["pillow.txt"], "apps": ["client", "director"]},
     {"name": "cryptography", "license": "Apache 2.0 / BSD", "url": "https://cryptography.io", "texts": ["cryptography.txt"], "apps": ["client", "director"]},
     {"name": "sounddevice", "license": "MIT", "url": "https://github.com/spatialaudio/python-sounddevice", "texts": ["sounddevice.txt"], "apps": ["client", "director"]},
     {"name": "PortAudio", "license": "MIT", "url": "https://www.portaudio.com", "texts": ["portaudio.txt"], "apps": ["client", "director"]},
