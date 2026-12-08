@@ -51,6 +51,12 @@ MESSAGE_TEXT = 9
 #: Ήχοι του Manager (shared.announcement_volume). Σε κάθε σύνδεση και σε κάθε αλλαγή.
 #: Παλιότερος Client το αγνοεί.
 MESSAGE_ANNOUNCEMENT_VOLUME = 10
+#: Σενάρια (docs/scenarios.md §4): JSON {rev} — ο κατάλογος σεναρίων της αίθουσας· ο Client τον
+#: κατεβάζει με τα αρχεία του στη θύρα 50560 όταν δεν τον έχει.
+MESSAGE_SCENARIOS = 11
+#: Σενάρια (§5.1): JSON {op, run, …} — run/pause/duck/stop, στην ίδια FIFO ουρά με τα PCM.
+MESSAGE_SCENARIO = 12
+SCENARIO_OPS = ("run", "pause", "duck", "stop")
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
@@ -248,6 +254,84 @@ def decode_chime(payload: bytes) -> dict:
             or data["role"] not in CHIME_ROLES or not is_hash(data["sha256"]):
         raise ValueError("Invalid chime message")
     return data
+
+
+def _control_frame(kind: int, payload: bytes) -> bytes:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Control payload too large")
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, kind, len(payload), 0, 0) + payload
+
+
+def _json_payload(payload: bytes) -> dict:
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise ValueError("Control payload too large")
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid control message") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Invalid control message")
+    return data
+
+
+def encode_scenarios(rev: str) -> bytes:
+    """Manager → Client: ο τρέχων κατάλογος σεναρίων της αίθουσας (SHA-256)."""
+    payload = json.dumps({"rev": rev}, separators=(",", ":")).encode("ascii")
+    decode_scenarios(payload)
+    return _control_frame(MESSAGE_SCENARIOS, payload)
+
+
+def decode_scenarios(payload: bytes) -> str:
+    data = _json_payload(payload)
+    from shared.default_sounds import is_hash
+    if set(data) != {"rev"} or not is_hash(data["rev"]):
+        raise ValueError("Invalid scenarios message")
+    return data["rev"]
+
+
+def _check_scenario_message(data: dict) -> dict:
+    from shared.default_sounds import is_hash
+    op = data.get("op")
+    if op not in SCENARIO_OPS or not isinstance(data.get("run"), str) \
+            or not 1 <= len(data["run"]) <= 32:
+        raise ValueError("Invalid scenario message")
+    allowed = {"run": {"op", "run", "sid", "srev", "seg", "at", "name"},
+               "pause": {"op", "run", "seg", "at"},
+               "duck": {"op", "run", "gain"},
+               "stop": {"op", "run", "why"}}[op]
+    if not set(data) <= allowed:
+        raise ValueError("Invalid scenario message")
+    if op in ("run", "pause"):
+        for key in ("seg", "at"):
+            value = data.get(key)
+            if type(value) is not int or not 0 <= value <= 10 ** 9:
+                raise ValueError("Invalid scenario position")
+    if op == "run":
+        if not isinstance(data.get("sid"), str) or len(data["sid"]) != 16 \
+                or not is_hash(data.get("srev")):
+            raise ValueError("Invalid scenario run")
+        if "name" in data and (not isinstance(data["name"], str) or len(data["name"]) > 80):
+            raise ValueError("Invalid scenario name")
+    if op == "duck" and (type(data.get("gain")) is not int or not 0 <= data["gain"] <= 100):
+        raise ValueError("Invalid scenario gain")
+    if op == "stop" and data.get("why") not in ("stopped", "done"):
+        raise ValueError("Invalid scenario stop")
+    return data
+
+
+def encode_scenario(**fields) -> bytes:
+    """Manager → Client: εντολή εκτέλεσης σεναρίου (docs/scenarios.md §5.1)."""
+    payload = json.dumps(_check_scenario_message(fields), ensure_ascii=False,
+                         sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if len(payload) > MAX_SETTINGS_BYTES and "name" in fields:
+        fields = dict(fields, name=fields["name"][:20])
+        payload = json.dumps(fields, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":")).encode("utf-8")
+    return _control_frame(MESSAGE_SCENARIO, payload)
+
+
+def decode_scenario(payload: bytes) -> dict:
+    return _check_scenario_message(_json_payload(payload))
 
 
 def send_frame(connection: socket.socket, pcm: bytes, seq: int = 0,

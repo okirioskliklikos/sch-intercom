@@ -25,6 +25,8 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_SOUNDS, decode_sounds,
                           MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
                           MESSAGE_ANNOUNCEMENT_VOLUME, decode_announcement_volume,
+                          MESSAGE_SCENARIOS, MESSAGE_SCENARIO, decode_scenarios,
+                          decode_scenario,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
 from shared.identity import (ManagerFull, ProtocolMismatch, load_identity, update_identity_room, receive_welcome,
@@ -128,6 +130,8 @@ def pump_frames(
     chimes=None,
     text: Callable[[dict], None] | None = None,
     announcement_volume: Callable[[int], None] | None = None,
+    scenarios: Callable[[str], None] | None = None,
+    scenario=None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -141,6 +145,8 @@ def pump_frames(
     sounds: Α1, λίστα ήχων ανακοινώσεων του Manager ({ρόλος: {sha256, size}}).
     text: Α4, κείμενο της επόμενης ανακοίνωσης ({id, mode, text}), πριν από τον ήχο έναρξης.
     announcement_volume: ένταση ανακοινώσεων (%) από τις Ρυθμίσεις → Ήχοι του Manager.
+    scenarios: Σενάρια, το rev του καταλόγου της αίθουσας (λήψη στη θύρα 50560).
+    scenario: Σενάρια, client.scenario_player.ScenarioPlayer (run/pause/duck/stop).
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     from shared.announcement_text import TextAssembler
@@ -217,6 +223,22 @@ def pump_frames(
             else:
                 if announcement_volume is not None:
                     announcement_volume(level)
+        elif message.kind == MESSAGE_SCENARIOS:
+            try:
+                rev = decode_scenarios(message.payload)
+            except ValueError as exc:
+                print(f"[Σενάρια] Αγνοείται κατάλογος: {exc}", flush=True)
+            else:
+                if scenarios is not None:
+                    scenarios(rev)
+        elif message.kind == MESSAGE_SCENARIO:
+            try:
+                command = decode_scenario(message.payload)
+            except ValueError as exc:
+                print(f"[Σενάρια] Αγνοείται εντολή: {exc}", flush=True)
+            else:
+                if scenario is not None:
+                    scenario.command(command)
         elif message.kind == MESSAGE_TEXT:
             # Α4: κομμάτια κειμένου πριν από τον ήχο έναρξης· ολόκληρο → text({id, mode, text}).
             try:
@@ -324,6 +346,8 @@ def play_stream(
     text: Callable[[dict], None] | None = None,
     volume_setting=None,
     volume_changed: Callable[[int], None] | None = None,
+    scenarios: Callable[[str], None] | None = None,
+    scenario=None,
 ) -> None:
     """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
     ανακοίνωσης (client.popup).
@@ -432,7 +456,8 @@ def play_stream(
                         announcement=announcement, update_check=update_check,
                         change_status=change_status, new_identity=new_identity,
                         sounds=sounds, chimes=chimes, text=text,
-                        announcement_volume=on_volume)
+                        announcement_volume=on_volume, scenarios=scenarios,
+                        scenario=scenario)
         finally:
             if presence is not None:
                 presence.attach(None)
@@ -1158,6 +1183,13 @@ def main() -> None:
                            lambda: ident["client_id"], lambda: ident["context"],
                            server_name=args.tls_server_name, port=args.update_port,
                            announcement=announcement).start()
+    # Σενάρια: κατάλογος της αίθουσας και αρχεία από τον Manager (θύρα 50560).
+    from client.scenario_media import FOLDER as SCENARIOS_FOLDER, ScenarioCache, ScenarioSync
+    scenario_sync = ScenarioSync(
+        ScenarioCache(args.identity_file.with_name(SCENARIOS_FOLDER), sound_sync.cache),
+        lambda: ident["client_id"], lambda: ident["context"],
+        server_name=args.tls_server_name, port=args.update_port,
+        busy=lambda: announcement.active).start()
 
     def on_settings(info: dict) -> None:
         name = info["name"] or socket.gethostname()[:64]
@@ -1248,7 +1280,8 @@ def main() -> None:
                         sounds=lambda manifest: sound_sync.trigger(manager_host, manifest),
                         sound_cache=sound_sync.cache,
                         taps=popup_parts["taps"], presence=popup_parts["presence"],
-                        text=on_text)
+                        text=on_text,
+                        scenarios=lambda rev: scenario_sync.trigger(manager_host, rev))
         finally:
             changes.disconnected()
             current["connection"] = None

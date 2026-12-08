@@ -1147,6 +1147,16 @@ def make_update_server(args, trust):
     sound_store = SoundStore(sounds_dir(args.registry_file.parent))
     sound_store.remove_unused()
     server.sounds = SoundDistributor(sound_store, log=server.log)
+    # Σενάρια: κατάλογοι ανά αίθουσα και αρχεία από την ίδια θύρα.
+    from director.scenario_media import ScenarioDistributor
+    from director.scenarios import ScenarioStore, scenarios_dir
+    scenario_store = ScenarioStore(scenarios_dir(args.registry_file.parent), sound_store)
+    scenario_store.remove_unused()
+
+    def room_of(client_id: str) -> str | None:
+        entry = trust.registry.approved_entry(client_id)
+        return None if entry is None else entry.get("room")
+    server.scenarios = ScenarioDistributor(scenario_store, room_of=room_of, log=server.log)
     return server
 
 
