@@ -1,4 +1,4 @@
-"""Φάση 5B3: αυτόματη πραγματική δοκιμή Ρυθμίσεις → «Ενημερώσεις» (15 βήματα PASS/FAIL).
+"""Φάση 5B3: αυτόματη πραγματική δοκιμή Ρυθμίσεις → «Ενημερώσεις» (16 βήματα PASS/FAIL).
 
 Ο Manager είναι το πραγματικό παράθυρο Director (PySide6, ``GuiRuntime``) με πραγματική
 θύρα ενημερώσεων, σε αυτή τη διεργασία· οι Clients είναι οι πραγματικοί ``client.main``
@@ -6,10 +6,13 @@
 εισαγωγή πακέτου (και απόρριψη παλιού/ξένου), αυτόματες ενημερώσεις, «Έναρξη τώρα» για
 έναν και για όλους, κατάσταση ανά υπολογιστή, backup με αντίγραφο πακέτων, επαναφορά
 με εισαγωγή των πακέτων που λείπουν, Εφεδρικός (μόνο ανάγνωση) και αποτυχία ενημέρωσης.
+Από το PR 105: το κουμπί «Έναρξη τώρα σε όλους» γίνεται «Σε εξέλιξη…» με κύκλο που γυρίζει,
+η γραμμή δείχνει «Ξεκινά…» μόλις δοθεί η εντολή, και με αυτόματες ενεργές το κουμπί είναι ανενεργό.
 
 Μόνο loopback 127.0.0.1, θύρες 518xx και προσωρινός φάκελος· η πραγματική εγκατάσταση
 δεν αγγίζεται. Πακέτα με κλειδί δοκιμής (όχι το κλειδί του συντηρητή). Η εναλλαγή
-έκδοσης (supervisor) δεν είναι μέρος αυτής της δοκιμής: οι Clients μένουν στο «έτοιμο».
+έκδοσης (supervisor) δεν είναι μέρος αυτής της δοκιμής: οι Clients μένουν στο «έτοιμο»
+(«Εναλλαγή σε …», δηλαδή «σε εξέλιξη» για το κουμπί όσο είναι συνδεδεμένοι).
 Στιγμιότυπα στο ~/sch-intercom-test-screens.
 
     Windows:  powershell -ExecutionPolicy Bypass -File tools\\updates_gui_live_test.ps1
@@ -41,7 +44,7 @@ from tools.mtls_live_test import ROOT, child_env  # noqa: E402
 from tools.update_live_test import (DISCOVERY_PORT, ENROLL_PORT, EXTRA_BEACON_PORT,  # noqa: E402
                                     HOST, PORT, UPDATE_PORT, WATCH_PORT, Board)
 
-TOTAL = 15
+TOTAL = 16
 PASSWORD = "ΜόνοΓιαΔοκιμή-2026-upd"
 SCREENS = Path.home() / "sch-intercom-test-screens"
 
@@ -151,6 +154,11 @@ class GuiManager:
     def version(self, board: Board) -> str:
         line = self.line(board)
         return line.version.text() if line is not None else ""
+
+    def button(self) -> tuple[str, bool, bool]:
+        """(κείμενο, ενεργό, κύκλος που γυρίζει) του «Έναρξη τώρα σε όλους»."""
+        button = self.panel.start_button
+        return button.text(), button.isEnabled(), self.panel.spinner.isActive()
 
     def online(self, board: Board) -> bool:
         return any(cid == board.client_id and active for cid, _r, active, _a
@@ -323,27 +331,48 @@ class LiveTest:
         previous = self.gui.panel.info.values["previous"].text()
         files = sorted(p.name for p in self.folder.glob("*.sicu"))
         self.gui.screenshot("enimeroseis-04-xoris-aftomates")
+        button = self.gui.button()
         ok = (auto is False and note == uv.TEXT_AUTO_OFF_NOTE
               and "σε σχέση με την 1.0.1" in changes and bool(available) and not downloaded
-              and previous == "1.0.1" and len(files) == 2)
+              and previous == "1.0.1" and len(files) == 2
+              and button == (uv.TEXT_START_ALL, True, False))
         return ok, (f"auto {auto}, αλλαγές «{changes}», {[self.gui.state(b) for b in self.boards]}, "
-                    f"λήψη {downloaded}, προηγούμενη {previous}, αρχεία {files}")
+                    f"λήψη {downloaded}, προηγούμενη {previous}, αρχεία {files}, κουμπί {button}")
 
     def s07_start_one(self):
+        from director import updates_view as uv
         line = self.gui.line(self.b1)
         enabled = line.start_action.isEnabled() and line.menu_button.isVisible()
         line.start_action.trigger()
         one = self.gui.wait(lambda: self.gui.state(self.b1) == "Εναλλαγή σε 1.0.2…", 60)
         other = self.gui.state(self.b2)
+        # Ο Board1 μένει «σε εξέλιξη» (χωρίς supervisor) → κουμπί «Σε εξέλιξη…», ανενεργό, κύκλος.
+        button = self.gui.button()
         return enabled and bool(one) and self.b1.ready("1.0.2") and \
-            other == "Διαθέσιμη η 1.0.2" and not self.b2.ready("1.0.2"), \
-            f"Board1 «{self.gui.state(self.b1)}», Board2 «{other}»"
+            other == "Διαθέσιμη η 1.0.2" and not self.b2.ready("1.0.2") and \
+            button == (uv.TEXT_IN_PROGRESS, False, True), \
+            f"Board1 «{self.gui.state(self.b1)}», Board2 «{other}», κουμπί {button}"
 
     def s08_start_all(self):
+        from director import updates_view as uv
+        # Ο Board1 «σε εξέλιξη» κρατά το κουμπί ανενεργό (PR 105)· στην πράξη ο supervisor τον
+        # αλλάζει έκδοση σε δευτερόλεπτα. Εδώ τον κλείνουμε για λίγο ώστε το κουμπί να ενεργοποιηθεί.
+        self.b1.stop()
+        free = self.gui.wait(lambda: self.gui.button() == (uv.TEXT_START_ALL, True, False), 30)
+        before = self.gui.button()
         self.gui.panel.start_button.click()
-        ok = self.gui.wait(lambda: self.gui.state(self.b2) == "Εναλλαγή σε 1.0.2…", 60)
+        self.gui.panel.refresh()   # πριν προλάβει να απαντήσει ο Client
+        starting = self.gui.state(self.b2)
+        busy = self.gui.button()
         self.gui.screenshot("enimeroseis-05-enarxi-olous")
-        return bool(ok) and self.b2.ready("1.0.2"), f"Board2 «{self.gui.state(self.b2)}»"
+        ok = self.gui.wait(lambda: self.gui.state(self.b2) == "Εναλλαγή σε 1.0.2…", 60)
+        self.start_board(self.b1)
+        back = self.gui.wait(lambda: self.gui.online(self.b1), 40)
+        return (bool(free) and starting == uv.TEXT_STARTING
+                and busy == (uv.TEXT_IN_PROGRESS, False, True)
+                and bool(ok) and self.b2.ready("1.0.2") and bool(back),
+                f"πριν {before}, μετά το πάτημα Board2 «{starting}» κουμπί {busy}, "
+                f"Board2 «{self.gui.state(self.b2)}», Board1 ξανά online {bool(back)}")
 
     def s09_offline_and_never(self):
         from director import updates_view as uv
@@ -455,7 +484,30 @@ class LiveTest:
               and bool(back) and self.port_open(UPDATE_PORT))
         return ok, f"CLI {codes}, Board1 «{self.gui.state(self.b1)}», κουμπιά {panel.import_button.isEnabled()}"
 
-    def s15_failed_update(self):
+    def s15_auto_disables_button(self):
+        from director import updates_view as uv
+        panel = self.gui.panel
+        before = self.gui.button()
+        panel.auto.setChecked(True)
+        panel.refresh()   # πριν προλάβει να απαντήσει ο Client
+        starting = self.gui.state(self.b1)
+        right_after = self.gui.button()
+        self.gui.screenshot("enimeroseis-11-aftomates-xekina")
+        later = []
+        end = time.monotonic() + 5
+        while time.monotonic() < end:   # όσο είναι ενεργές οι αυτόματες, ποτέ ενεργό
+            self.gui.pump(0.3)
+            panel.refresh()
+            later.append(self.gui.button()[1])
+        auto = self.config()["auto"]
+        panel.auto.setChecked(False)    # το βήμα 16 χρειάζεται «Έναρξη τώρα» στον Board1
+        return (before[1] and auto is True and starting == uv.TEXT_STARTING
+                and not right_after[1] and right_after[0] == uv.TEXT_IN_PROGRESS
+                and not any(later) and self.config()["auto"] is False,
+                f"πριν {before}, Board1 «{starting}», κουμπί {right_after}, "
+                f"ενεργό στα 5 s {any(later)}")
+
+    def s16_failed_update(self):
         from director import updates_view as uv
         forged = self.package("1.0.3", key=pkg.generate_key())
         self.gui_import(self.package("1.0.3"))
@@ -496,7 +548,7 @@ class LiveTest:
             ("Χωρίς αυτόματες: εισαγωγή 1.0.2, «Διαθέσιμη», καμία λήψη, προηγούμενη 1.0.1",
              self.s06_auto_off),
             ("⋮ «Έναρξη τώρα» μόνο στον Board1", self.s07_start_one),
-            ("«Έναρξη τώρα σε όλους»", self.s08_start_all),
+            ("«Έναρξη τώρα σε όλους»: «Ξεκινά…», «Σε εξέλιξη…» με κύκλο", self.s08_start_all),
             ("Εκτός σύνδεσης και «Δεν έχει συνδεθεί»", self.s09_offline_and_never),
             ("Backup με αντίγραφο πακέτων (1.0.2 + 1.0.1, ίδιο SHA-256)",
              self.s10_backup_with_packages),
@@ -506,8 +558,10 @@ class LiveTest:
             ("Μετά την επαναφορά (Εφεδρικός): μόνο ανάγνωση, θύρα κλειστή",
              self.s13_backup_role_read_only),
             ("Κύριος ξανά: ενεργό tab, ο Board1 ξανασυνδέεται", self.s14_primary_again),
+            ("Αυτόματες ενεργές: «Ξεκινά…» και «Έναρξη τώρα σε όλους» ανενεργό",
+             self.s15_auto_disables_button),
             ("Αποτυχία ενημέρωσης (άκυρη υπογραφή): «⚠ Αποτυχία», tooltip με λόγο",
-             self.s15_failed_update),
+             self.s16_failed_update),
         ]
         try:
             for index, (name, action) in enumerate(steps):
