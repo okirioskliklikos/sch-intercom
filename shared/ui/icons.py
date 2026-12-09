@@ -112,6 +112,41 @@ _PATHS = {
     # Διαγώνια γραμμή από πάνω δεξιά προς κάτω αριστερά (ui-style.md §4).
     "mic_off": ('<rect x="9" y="3" width="6" height="11" rx="3"/>'
                 '<path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path d="M20 3L4 21"/>'),
+    # Σενάρια (mockups senaria/, 8–9/12/2026).
+    "music": '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    "wait": ('<path d="M6 3h12M6 21h12"/>'
+             '<path d="M7 3v2.5a5 5 0 0 0 10 0V3M7 21v-2.5a5 5 0 0 1 10 0V21"/>'),
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "image": ('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/>'
+              '<path d="M21 16l-5-5-9 9"/>'),
+    "film": ('<rect x="3" y="4" width="18" height="16" rx="2"/>'
+             '<path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'),
+    "spectrum": '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+    "eraser": ('<path d="M7 20h13"/><path d="M4.5 15.5 14 6a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 '
+               '2.8L11 19H7.5z"/><path d="M9.5 10l5 5"/>'),
+    "hand": ('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6.5'
+             'a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4a1.5 1.5 0 0 1 2.3-2L8 14"/>'),
+    "grip": ('<circle cx="9" cy="6" r=".6" fill="currentColor"/>'
+             '<circle cx="15" cy="6" r=".6" fill="currentColor"/>'
+             '<circle cx="9" cy="12" r=".6" fill="currentColor"/>'
+             '<circle cx="15" cy="12" r=".6" fill="currentColor"/>'
+             '<circle cx="9" cy="18" r=".6" fill="currentColor"/>'
+             '<circle cx="15" cy="18" r=".6" fill="currentColor"/>'),
+    "align_left": '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
+    "align_center": '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
+    "align_right": '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
+    "align_top": '<path d="M4 4h16"/><rect x="9" y="7" width="6" height="9" rx="1"/>',
+    "align_middle": '<path d="M4 12h4M16 12h4"/><rect x="9" y="6" width="6" height="12" rx="1"/>',
+    "align_bottom": '<path d="M4 20h16"/><rect x="9" y="8" width="6" height="9" rx="1"/>',
+    "pause": ('<rect x="6" y="5" width="4" height="14" rx="1"/>'
+              '<rect x="14" y="5" width="4" height="14" rx="1"/>'),
+    "stop_fill": '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    "grid": ('<rect x="4" y="4" width="16" height="16" rx="1.5"/>'
+             '<path d="M9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16"/>'),
+    "replay": '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>',
+    "vol_off": '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+    "no_color": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 20 20 4"/>',
 }
 
 

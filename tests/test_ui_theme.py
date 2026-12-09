@@ -38,7 +38,9 @@ class ThemeTokenTests(TestCase):
         for path in [ROOT / "director" / "qt_gui.py", ROOT / "director" / "qt_security.py",
                      ROOT / "shared" / "ui" / "icons.py", ROOT / "client" / "qt_client.py",
                      ROOT / "client" / "status.py", ROOT / "client" / "qt_scenario.py",
-                     ROOT / "shared" / "ui" / "scenario_stage.py"]:
+                     ROOT / "shared" / "ui" / "scenario_stage.py",
+                     ROOT / "director" / "qt_scenarios.py",
+                     ROOT / "director" / "qt_scenario_dialogs.py"]:
             with self.subTest(path=path.name):
                 self.assertEqual(re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text(encoding="utf-8")), [])
 

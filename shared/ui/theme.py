@@ -54,6 +54,8 @@ SCENARIO_BAR = "#6d28d9"
 SCENARIO_BAR_LIGHT = "#a78bfa"
 SCENARIO_GRID = "#c7d2e0"
 SCENARIO_STEP = "#9aa3ad"
+#: Πορτοκαλί γρήγορου κουμπιού σεναρίου και «Συνέχιση» σεναρίου σε παύση.
+QUICK_ORANGE = "#e07b00"
 
 #: Όνομα token όπως στο ui-style.md → τιμή.
 TOKENS: dict[str, str] = {
@@ -83,6 +85,7 @@ TOKENS: dict[str, str] = {
     "scenario_bar_light": SCENARIO_BAR_LIGHT,
     "scenario_grid": SCENARIO_GRID,
     "scenario_step": SCENARIO_STEP,
+    "quick_orange": QUICK_ORANGE,
     "ok_light": OK_LIGHT,
     "ok_border": OK_BORDER,
     "ok_text": OK_TEXT,
@@ -489,6 +492,19 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     background: {PRIMARY_LIGHT};
     border-color: {PRIMARY};
     color: {PRIMARY};
+    font-weight: 600;
+}}
+#dayChip {{
+    padding: {px(4)}px {px(10)}px;
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    background: {CARD_BG};
+    color: {TEXT_MUTED};
+}}
+#dayChip:checked {{
+    background: {PRIMARY};
+    border-color: {PRIMARY};
+    color: {WHITE};
     font-weight: 600;
 }}
 #small {{
@@ -952,8 +968,67 @@ QListWidget#licenseList::item:selected {{
     color: {PRIMARY};
     font-weight: 600;
 }}
+#scRow, #stepRow {{
+    background: transparent;
+    border-bottom: 1px solid {CARD_BORDER};
+}}
+#scRow:hover, #stepRow:hover {{
+    background: {SIDEBAR_BG};
+}}
+#scRow[open="true"], #stepRow[open="true"] {{
+    background: {PRIMARY_LIGHT};
+}}
+#scGroupRule {{
+    background: {CONTROL_BORDER};
+}}
+#scSteps {{
+    border-left: 2px solid {PRIMARY};
+    background: transparent;
+}}
+#scName[open="true"], #stepTitle[open="true"] {{
+    color: {PRIMARY};
+    font-weight: 600;
+}}
+#scMuted, #stepDetail {{
+    color: {TEXT_MUTED};
+}}
+#scRunning {{
+    color: {CONNECTED};
+}}
+#scNote {{
+    color: {PENDING_TEXT};
+}}
+#addDashed {{
+    background: transparent;
+    border: 1px dashed {CONTROL_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: {px(7)}px {px(16)}px;
+    color: {TEXT_MUTED};
+}}
+#addDashed::menu-indicator, #pill::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+QDateEdit#field::drop-down {{
+    border: none;
+    width: {px(18)}px;
+}}
+#addDashed:hover {{
+    background: {CARD_BG};
+    color: {TEXT};
+}}
+#pill[tone="stop"] {{
+    color: {LIVE};
+    border-color: {LIVE};
+}}
+#pill[tone="resume"] {{
+    color: {PRIMARY};
+}}
+#breadcrumb {{
+    font-size: {m.font_pt():.1f}pt;
+}}
 QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #maintenanceBody, #appearanceBody, #updatesBody,
-#soundsBody, #aboutBody {{
+#soundsBody, #aboutBody, #scenariosBody, #editorBody {{
     background: transparent;
     border: none;
 }}

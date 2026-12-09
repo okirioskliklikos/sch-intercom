@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import math
 from pathlib import Path
@@ -600,8 +601,11 @@ class DirectorWindow(QMainWindow):
                  role=None, role_options: dict | None = None,
                  updates=None, updates_options: dict | None = None,
                  sounds=None, sounds_options: dict | None = None,
-                 announcement_log=None):
+                 announcement_log=None, scenarios: dict | None = None):
         super().__init__()
+        # Σενάρια: {"store", "runner", "missing", ...} (ScenariosPage)· None = χωρίς σελίδα.
+        self.scenarios = scenarios
+        self.scenarios_page = None
         # Α4: Καταγραφές (director.announcement_log.AnnouncementLog)· None = χωρίς σελίδα.
         self.announcement_log = announcement_log
         self.logs_page = None
@@ -714,6 +718,7 @@ class DirectorWindow(QMainWindow):
             button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
             if (key == "home" or (key in ("security", "rooms") and self.security is not None)
                     or (key == "logs" and self.announcement_log is not None)
+                    or (key == "scenarios" and self.scenarios is not None)
                     or (key == "settings" and self.maintenance is not None)):
                 button.setChecked(key == "home")
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -738,6 +743,7 @@ class DirectorWindow(QMainWindow):
         header = QHBoxLayout()
         self.page_title = QLabel(PAGE_TITLE)
         self.page_title.setObjectName("pageTitle")
+        self.page_title.linkActivated.connect(self._title_link)
         header.addWidget(self.page_title)
         header.addStretch(1)
         self.connection_dot = StatusDot(theme.CONNECTED)
@@ -755,6 +761,16 @@ class DirectorWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.page_keys = ["home"]
         self.pages.addWidget(self._build_page())
+        if self.scenarios is not None:
+            from director.qt_scenarios import ScenariosPage
+            options = dict(self.scenarios)
+            store = options.pop("store")
+            if self.security is not None:
+                options.setdefault("rooms", lambda: [r for r, _ in self.security.rooms()])
+            self.scenarios_page = ScenariosPage(store, set_title=self.set_scenario_title,
+                                                **options)
+            self.pages.addWidget(self.scenarios_page)
+            self.page_keys.append("scenarios")
         if self.announcement_log is not None:
             from director.qt_logs import LogsPage
             changes = getattr(getattr(self.security, "trust", None), "changes", None)
@@ -895,6 +911,8 @@ class DirectorWindow(QMainWindow):
         for name, button in self.nav_buttons.items():
             button.setChecked(name == key)
         self.pages.setCurrentIndex(self.page_keys.index(key))
+        if self.page_title.objectName() != "pageTitle":
+            self.set_scenario_title(None)
         self._role_refreshed = -math.inf
         self._capacity_refreshed = -math.inf
         if key == "security":
@@ -908,6 +926,8 @@ class DirectorWindow(QMainWindow):
             from director.qt_security import ROOMS_TITLE
             self.page_title.setText(ROOMS_TITLE)
             self._security_refreshed = -math.inf
+        elif key == "scenarios":
+            self.scenarios_page.shown()
         elif key == "logs":
             from director.qt_logs import PAGE_TITLE as LOGS_TITLE
             self.page_title.setText(LOGS_TITLE)
@@ -919,6 +939,27 @@ class DirectorWindow(QMainWindow):
         else:
             self.page_title.setText(PAGE_TITLE)
         self.refresh()
+
+    def set_scenario_title(self, name: str | None) -> None:
+        """Σενάρια: τίτλος σελίδας ή breadcrumb «Σενάρια > Όνομα» (κλικ → βιβλιοθήκη)."""
+        from director.qt_scenarios import PAGE_TITLE as SCENARIOS_TITLE
+        label = self.page_title
+        if name is None:
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setText(SCENARIOS_TITLE)
+            label.setObjectName("pageTitle")
+        else:
+            link = (f'<a href="back" style="color:{theme.PRIMARY};text-decoration:none">'
+                    f'{SCENARIOS_TITLE}</a>')
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setText(f'{link}&nbsp;&nbsp;&gt;&nbsp;&nbsp;{html.escape(name)}')
+            label.setObjectName("breadcrumb")
+        label.style().unpolish(label)
+        label.style().polish(label)
+
+    def _title_link(self, _href: str) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.back()
 
     @property
     def current_page(self) -> str:
@@ -1750,9 +1791,12 @@ class GuiRuntime:
                  role_options: dict | None = None,
                  quit_app: Callable[[], None] | None = None,
                  updates=None, updates_options: dict | None = None,
-                 sounds_options: dict | None = None):
+                 sounds_options: dict | None = None,
+                 scenarios_options: dict | None = None):
         self.args = args
         self.sounds_options = sounds_options or {}
+        #: Επιπλέον ορίσματα ScenariosPage (δοκιμές: dialog_hook, choose_open, ...).
+        self.scenarios_options = scenarios_options or {}
         # Φάση 5B2: θύρα ενημερώσεων Client· 5B3: Ρυθμίσεις → «Ενημερώσεις».
         self.updates = updates
         self.updates_options = updates_options or {}
@@ -1879,6 +1923,14 @@ class GuiRuntime:
             from director.sounds_view import SoundsModel
             distributor = self.updates.sounds
             sounds_model = SoundsModel(distributor.store, local=self.sounds_local)
+        scenarios = None
+        distributor = getattr(self.updates, "scenarios", None)
+        if distributor is not None:
+            broadcaster = self.broadcaster
+            scenarios = {"store": distributor.store, "runner": self.runner,
+                         "missing": lambda scenario: distributor.missing_rooms(
+                             scenario, broadcaster.clients_snapshot()),
+                         **self.scenarios_options}
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
         self.window = DirectorWindow(
@@ -1890,7 +1942,7 @@ class GuiRuntime:
             role=role, role_options=self.role_options,
             updates=updates_model, updates_options=self.updates_options,
             sounds=sounds_model, sounds_options=self.sounds_options,
-            announcement_log=self.announcement_log)
+            announcement_log=self.announcement_log, scenarios=scenarios)
         if self.controller is not None:
             # Μόνο μήνυμα στην κονσόλα· στο παράθυρο τη σύγκρουση τη δείχνει η κόκκινη
             # ειδοποίηση και η επάνω μπάρα (όχι αναδυόμενα παράθυρα).
