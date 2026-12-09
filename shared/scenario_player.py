@@ -205,8 +205,10 @@ class ScenarioPlayer:
             run.base = self.clock() - position
             run.paused_at = None
             run.waiting = False
-            run.fired = set()
-            run.hidden = set()
+            # Ό,τι έχει ήδη ξεκινήσει στη θέση ``position`` σημειώνεται ΜΕΣΑ στο lock: αλλιώς το
+            # νήμα του tick προλαβαίνει να το ξεκινήσει από την αρχή (offset 0) πριν από το
+            # _restore (Windows live test 9/12/2026, βήμα 9: σύνδεση στη μέση).
+            run.fired, run.hidden = self._started_by(run, position)
             self._release_at = None
         if fresh:
             self._hold_volume()
@@ -229,16 +231,26 @@ class ScenarioPlayer:
             self.listener.clear(None, instant=True)
             for row in visible:
                 self.listener.show(row.index, row.step, self._path(row.step), instant=True)
-        rows = run.rows()
-        for row in rows:
-            if position > 0 and row.start <= position:
-                run.fired.add(row.index)
-                if row.step["type"] in sc.VISUAL_STEPS and row.step.get("hide") and \
-                        row.end <= position:
-                    run.hidden.add(row.index)
-                if row.step["type"] in sc.AUDIO_STEPS and row.end > position + 0.05:
+        if position > 0:
+            for row in run.rows():
+                if row.start <= position and row.step["type"] in sc.AUDIO_STEPS and \
+                        row.end > position + 0.05:
                     self._play(row, position - row.start)
         self._update_phase(run, position)
+
+    @staticmethod
+    def _started_by(run: _Run, position: float) -> tuple[set, set]:
+        """(γραμμές που έχουν ήδη ξεκινήσει, οπτικά που έχουν ήδη σβήσει) στη θέση ``position``."""
+        fired, hidden = set(), set()
+        if position <= 0:
+            return fired, hidden
+        for row in run.rows():
+            if row.start <= position:
+                fired.add(row.index)
+                if row.step["type"] in sc.VISUAL_STEPS and row.step.get("hide") and \
+                        row.end <= position:
+                    hidden.add(row.index)
+        return fired, hidden
 
     def _pause(self, data: dict) -> None:
         with self._lock:

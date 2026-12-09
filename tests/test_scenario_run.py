@@ -256,6 +256,22 @@ class PlayerTests(Base):
         self.assertEqual({e[1] for e in shown}, {2, 3})
         self.assertTrue(all(e[2] for e in shown))          # χωρίς animation
 
+    def test_late_join_tick_race_never_restarts_audio(self):
+        # Windows live test 9/12/2026: το νήμα του tick έτρεχε ανάμεσα στη νέα εκτέλεση και στο
+        # _restore και ξεκινούσε τη σειρήνα από την αρχή (offset 0) αντί από τη μέση.
+        self.runner.start(self.quake["id"])
+        self.clock.now += 7
+        frame = self.broadcaster.join_hooks[0]("late", ROOM)[0]
+        original = self.player._restore
+
+        def racing(run, position, fresh):
+            self.player.tick()                       # το νήμα προλαβαίνει
+            original(run, position, fresh)
+        self.player._restore = racing
+        self.player.command(decode_scenario(frame[20:]))
+        plays = [c[:3] for c in self.mixer.calls if c[0] == "play"]
+        self.assertEqual(plays, [("play", 1, 3.8)])
+
     def test_stop_plays_end_sound(self):
         self.runner.start(self.quake["id"])
         self.command()
