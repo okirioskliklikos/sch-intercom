@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+from shared.room_names import room_title, short_room
 from collections.abc import Callable
 import json
 import os
@@ -295,7 +296,8 @@ def rooms_text(entry: dict) -> str:
     rooms = [str(room) for room in entry.get("rooms") or []]
     if entry.get("all"):
         return f"Όλες ({len(rooms)})" if rooms else "Όλες"
-    return ", ".join(rooms) if rooms else "—"
+    # Τρέχουσα σχολική χρονιά: «Γ1» αντί για «C2627-Γ1» (ui-style «Σύντομη αίθουσα»).
+    return ", ".join(short_room(room) for room in rooms) if rooms else "—"
 
 
 def groups(entries: list[dict], *, now: float | None = None,
@@ -334,7 +336,7 @@ def groups(entries: list[dict], *, now: float | None = None,
 
 
 def _title(room: str, name: str) -> str:
-    return f"{room} · {name}" if name else (room or "—")
+    return room_title(room, name) if room else (name or "—")
 
 
 CHANGE_STATES = {"approved": "εγκρίθηκε", "denied": "απορρίφθηκε",
