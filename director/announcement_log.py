@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+from shared.room_names import room_title, short_room
 from collections.abc import Callable
 import json
 import os
@@ -40,6 +41,7 @@ FILE = "announcements.jsonl"
 VERSION = 1
 KIND_LIVE = "live"
 KIND_PC = "pc"
+KIND_SCENARIO = "scenario"
 EVENT_APPROVED = "approved"
 EVENT_CHANGE = "change"
 EVENT_REVOKED = "revoked"
@@ -74,6 +76,7 @@ class AnnouncementLog:
         self._lock = threading.Lock()
         self.entries: list[dict] = []
         self.current: dict | None = None
+        self.scenarios: dict[str, dict] = {}     # σενάρια σε εξέλιξη (run → εγγραφή)
         #: Αυξάνει σε κάθε αλλαγή· το GUI ξαναζωγραφίζει μόνο όταν αλλάξει.
         self.revision = 0
 
@@ -183,6 +186,45 @@ class AnnouncementLog:
         self._append(entry)
         return dict(entry)
 
+    # --- σενάρια (docs/scenarios.md §5.2) ------------------------------------------------
+    def scenario_begin(self, run: str, name: str, rooms, source: str = "manual") -> dict:
+        """``kind: "scenario"``: όνομα, αίθουσες (None = όλες), πώς ξεκίνησε (manual/schedule/
+        quick)· στη λήξη ``how`` = done/stopped. Ίδια λογική με τις ανακοινώσεις (γράφεται στην
+        αρχή, ξαναγράφεται στο τέλος)."""
+        entry = {"v": VERSION, "id": run, "kind": KIND_SCENARIO, "start": self.clock(),
+                 "name": str(name), "rooms": sorted(str(r) for r in (rooms or [])),
+                 "all": rooms is None, "source": source}
+        with self._lock:
+            self.scenarios[run] = entry
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
+    def scenario_end(self, run: str, how: str) -> dict | None:
+        with self._lock:
+            entry = self.scenarios.pop(run, None)
+            if entry is None:
+                return None
+            entry["end"] = max(entry["start"], self.clock())
+            entry["how"] = how
+            self.revision += 1
+        self._rewrite()
+        return dict(entry)
+
+    def scenario_skipped(self, name: str, rooms, reason: str) -> dict:
+        """Προγραμματισμένο σενάριο που δεν έτρεξε (π.χ. εκτός ανοχής 15 s)."""
+        now = self.clock()
+        entry = {"v": VERSION, "id": secrets.token_hex(6), "kind": KIND_SCENARIO,
+                 "start": now, "end": now, "name": str(name),
+                 "rooms": sorted(str(r) for r in (rooms or [])), "all": rooms is None,
+                 "source": "schedule", "how": "skipped", "reason": str(reason)}
+        with self._lock:
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
     def change_decided(self, client_id: str, created: float, state: str) -> bool:
         """Η αίτηση αλλαγής απαντήθηκε: ενημερώνεται η γραμμή της (ίδια ``created``)."""
         with self._lock:
@@ -201,8 +243,10 @@ class AnnouncementLog:
     def delete(self, ident: str) -> bool:
         with self._lock:
             before = len(self.entries)
+            running = list(self.scenarios.values())
             self.entries = [entry for entry in self.entries
-                            if entry.get("id") != ident or entry is self.current]
+                            if entry.get("id") != ident or entry is self.current
+                            or any(entry is r for r in running)]
             changed = len(self.entries) != before
             if changed:
                 self.revision += 1
@@ -248,11 +292,27 @@ def duration_text(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+ALL_ROOMS = "Όλες οι αίθουσες"
+ALL_COUNT = "Όλες"
+
+
 def rooms_text(entry: dict) -> str:
+    """Γραμμή αιθουσών κάτω από ανοιχτή γραμμή: «Γ1, Γ2» ή «Όλες οι αίθουσες» (απόφαση 28)."""
     rooms = [str(room) for room in entry.get("rooms") or []]
     if entry.get("all"):
-        return f"Όλες ({len(rooms)})" if rooms else "Όλες"
-    return ", ".join(rooms) if rooms else "—"
+        return ALL_ROOMS
+    # Τρέχουσα σχολική χρονιά: «Γ1» αντί για «C2627-Γ1» (ui-style «Σύντομη αίθουσα»).
+    return ", ".join(short_room(room) for room in rooms) if rooms else "—"
+
+
+def rooms_count(entry: dict) -> str:
+    """Στήλη πριν από τη διάρκεια: «Όλες» / «1 αίθουσα» / «6 αίθουσες» (απόφαση 28)."""
+    if entry.get("all"):
+        return ALL_COUNT
+    count = len(entry.get("rooms") or [])
+    if not count:
+        return ""
+    return "1 αίθουσα" if count == 1 else f"{count} αίθουσες"
 
 
 def groups(entries: list[dict], *, now: float | None = None,
@@ -269,12 +329,16 @@ def groups(entries: list[dict], *, now: float | None = None,
         if entry.get("kind") == KIND_PC:
             result[-1]["rows"].append(pc_row(entry, pending=pending))
             continue
+        if entry.get("kind") == KIND_SCENARIO:
+            result[-1]["rows"].append(scenario_row(entry))
+            continue
         live = not isinstance(entry.get("end"), (int, float))
         text = str(entry.get("text") or "")
         result[-1]["rows"].append({
             "id": entry["id"],
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
             "rooms": rooms_text(entry),
+            "count": rooms_count(entry),
             "text": text,
             # Μία γραμμή στη λίστα: οι παράγραφοι ενώνονται με κενό («…» το βάζει το GUI).
             "preview": " ".join(part.strip() for part in text.split("\n") if part.strip())
@@ -288,7 +352,7 @@ def groups(entries: list[dict], *, now: float | None = None,
 
 
 def _title(room: str, name: str) -> str:
-    return f"{room} · {name}" if name else (room or "—")
+    return room_title(room, name) if room else (name or "—")
 
 
 CHANGE_STATES = {"approved": "εγκρίθηκε", "denied": "απορρίφθηκε",
@@ -331,8 +395,37 @@ def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) 
             "via": entry.get("via", ""),
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
             "rooms": _title(entry.get("room", ""), entry.get("name", "")),
-            "text": text, "preview": text, "state": state, "duration": "", "live": False,
+            "count": "", "text": text, "preview": text, "state": state, "duration": "",
+            "live": False,
             "ref": entry.get("ref", ""), "client_id": entry.get("client_id", "")}
+
+
+SCENARIO_SOURCES = {"schedule": "προγραμματισμένο", "quick": "γρήγορο κουμπί"}
+SCENARIO_ENDS = {"done": "ολοκληρώθηκε", "stopped": "διακόπηκε", "skipped": "δεν εκτελέστηκε"}
+
+
+def scenario_text(entry: dict) -> str:
+    """«Σενάριο: Άσκηση σεισμού · γρήγορο κουμπί · διακόπηκε» (μία γραμμή στις Καταγραφές)."""
+    parts = [f"Σενάριο: {entry.get('name', '')}"]
+    if entry.get("source") in SCENARIO_SOURCES:
+        parts.append(SCENARIO_SOURCES[entry["source"]])
+    how = entry.get("how")
+    if how in SCENARIO_ENDS:
+        parts.append(SCENARIO_ENDS[how])
+    if how == "skipped" and entry.get("reason"):
+        parts.append(str(entry["reason"]))
+    return " · ".join(parts)
+
+
+def scenario_row(entry: dict) -> dict:
+    live = not isinstance(entry.get("end"), (int, float))
+    text = scenario_text(entry)
+    skipped = entry.get("how") == "skipped"
+    return {"id": entry["id"], "kind": KIND_SCENARIO,
+            "time": time.strftime("%H:%M", time.localtime(entry["start"])),
+            "rooms": rooms_text(entry), "count": rooms_count(entry), "text": "",
+            "preview": text, "live": live,
+            "duration": "" if live or skipped else duration_text(entry["end"] - entry["start"])}
 
 
 def delete_day(entry: dict) -> str:
@@ -343,7 +436,8 @@ def delete_day(entry: dict) -> str:
 
 
 def delete_prompt(entry: dict) -> str:
-    return f"Να διαγραφεί η ανακοίνωση της {delete_day(entry)};"
+    what = "η εκτέλεση σεναρίου" if entry.get("kind") == KIND_SCENARIO else "η ανακοίνωση"
+    return f"Να διαγραφεί {what} της {delete_day(entry)};"
 
 
 def short_preview(text: str, limit: int = 90) -> str:
@@ -352,6 +446,6 @@ def short_preview(text: str, limit: int = 90) -> str:
     return flat if len(flat) <= limit else flat[:limit - 1].rstrip() + "…"
 
 
-__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
+__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "KIND_SCENARIO", "scenario_row", "scenario_text", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
            "short_preview",
            "groups", "log_path", "logs_dir", "rooms_text"]

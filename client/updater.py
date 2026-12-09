@@ -82,6 +82,24 @@ class AnnouncementState:
         return self._active.is_set()
 
 
+class BusyState:
+    """Σενάρια: «απασχολημένος» = ανακοίνωση ή σενάριο που τρέχει (όχι λήψεις τότε).
+
+    Ίδιο συμβόλαιο με την AnnouncementState (``active``, ``quiet_for``) για Updater/SoundSync.
+    """
+
+    def __init__(self, announcement: AnnouncementState, busy: Callable[[], bool]):
+        self.announcement = announcement
+        self.busy = busy
+
+    @property
+    def active(self) -> bool:
+        return self.announcement.active or bool(self.busy())
+
+    def quiet_for(self) -> float:
+        return 0.0 if self.busy() else self.announcement.quiet_for()
+
+
 class Retry(Exception):
     def __init__(self, seconds: float, reason: str):
         super().__init__(reason)

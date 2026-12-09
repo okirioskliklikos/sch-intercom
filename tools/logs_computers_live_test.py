@@ -181,6 +181,7 @@ class LiveTest:
         use_offscreen()
         from director.qt_gui import create_application
         from director.qt_logs import LogsPage
+        from shared.room_names import room_title
         self.app = create_application()
         opened: list[tuple[str, str]] = []
         page = LogsPage(al.AnnouncementLog(self.log_file).load(),
@@ -190,7 +191,8 @@ class LiveTest:
         page.open_computer(rows[-1])
         expected_first = "Ανακλήθηκε · νέος κωδικός εγκατάστασης"
         ok = (len(rows) == 3 and texts[0] == expected_first
-              and texts[1] == f"Αίτηση αλλαγής σε {ROOM2} · {NAME} · απορρίφθηκε"
+              # Τρέχουσα σχολική χρονιά: «Γ2 · Board1» (σύντομο όνομα αίθουσας, απόφαση 28).
+              and texts[1] == f"Αίτηση αλλαγής σε {room_title(ROOM2, NAME)} · απορρίφθηκε"
               and texts[2].startswith("Εγκρίθηκε αυτόματα · κωδικός εγκατάστασης")
               and opened == [(rows[-1]["ref"], self.client_id())]
               and not page.row_widgets[rows[0]["id"]].expandable)

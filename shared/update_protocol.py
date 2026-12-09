@@ -234,3 +234,69 @@ def parse_get_sound(message: dict) -> dict:
     if message.get("type") != "get-sound" or not is_hash(message.get("sha256")):
         raise UpdateProtocolError("Άκυρο get-sound")
     return {"sha256": message["sha256"], "offset": _int(message.get("offset"), 0, MAX_BYTES)}
+
+
+# -- Σενάρια (docs/scenarios.md §4): κατάλογος και αρχεία στην ίδια θύρα -------------------------
+#     C → M  scenarios        v, client_id, rev (ό,τι έχει ή "")
+#     M → C  scenarios-ok     rev, size + κατάλογος (JSON)
+#     C → M  get-media        sha256, offset
+#     M → C  media-data       sha256, offset, size + bytes  |  busy retry  |  error reason
+#     C → M  scenarios-have   rev, size + λίστα SHA-256 (JSON)
+#     M → C  ok
+SCENARIOS_PROTOCOL = 1
+MAX_CATALOG_BYTES = 4 * 1024 * 1024
+MAX_HAVE_BYTES = 1024 * 1024
+MAX_MEDIA_BYTES = 64 * 1024 * 1024
+
+
+def _rev(value, *, empty: bool = False) -> str:
+    if empty and value == "":
+        return ""
+    if not isinstance(value, str) or not _HASH.fullmatch(value):
+        raise UpdateProtocolError("Άκυρο rev σεναρίων")
+    return value
+
+
+def scenarios_message(client_id: str, rev: str) -> dict:
+    return {"type": "scenarios", "v": SCENARIOS_PROTOCOL, "client_id": client_id, "rev": rev}
+
+
+def parse_scenarios(message: dict) -> dict:
+    if message.get("type") != "scenarios":
+        raise UpdateProtocolError("Αναμενόταν scenarios")
+    if message.get("v") != SCENARIOS_PROTOCOL:
+        raise UpdateProtocolError(f"Άγνωστη έκδοση σεναρίων (v{message.get('v')})")
+    return {"client_id": _text(message.get("client_id"), 64),
+            "rev": _rev(message.get("rev"), empty=True)}
+
+
+def parse_scenarios_ok(message: dict) -> dict:
+    if message.get("type") != "scenarios-ok":
+        raise UpdateProtocolError(message.get("reason") or "Ο Manager δεν έστειλε σενάρια")
+    return {"rev": _rev(message.get("rev")),
+            "size": _int(message.get("size"), 1, MAX_CATALOG_BYTES)}
+
+
+def parse_get_media(message: dict) -> dict:
+    if message.get("type") != "get-media" or not isinstance(message.get("sha256"), str) \
+            or not _HASH.fullmatch(message["sha256"]):
+        raise UpdateProtocolError("Άκυρο get-media")
+    return {"sha256": message["sha256"], "offset": _int(message.get("offset"), 0, MAX_MEDIA_BYTES)}
+
+
+def parse_scenarios_have(message: dict) -> dict:
+    if message.get("type") != "scenarios-have":
+        raise UpdateProtocolError("Αναμενόταν scenarios-have")
+    return {"rev": _rev(message.get("rev"), empty=True),
+            "size": _int(message.get("size"), 2, MAX_HAVE_BYTES)}
+
+
+def decode_have(data: bytes) -> list[str]:
+    try:
+        items = json.loads(data.decode("ascii"))
+    except (UnicodeError, ValueError) as exc:
+        raise UpdateProtocolError("Άκυρη λίστα αρχείων") from exc
+    if not isinstance(items, list) or any(not isinstance(i, str) or not _HASH.fullmatch(i)
+                                          for i in items):
+        raise UpdateProtocolError("Άκυρη λίστα αρχείων")
+    return sorted(set(items))

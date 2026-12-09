@@ -125,6 +125,8 @@ def show_help() -> str:
   registry import <αρχείο> merge [prefer-incoming] confirm  Συγχώνευση
   registry accept-current [confirm]   Συνέχεια με αυτό το μητρώο (νεότερο που ανέφεραν
                                       Clients θεωρείται χαμένο· μόνο Κύριος)
+  announce ... --duck|--same|--pause  Όσο τρέχει σενάριο: χαμηλώνει / ίδια ένταση / παύση
+  scenario list | status | run <όνομα> | next | stop   Σενάρια (next = «Συνέχεια»)
   sounds        Ήχοι ανακοινώσεων και σε πόσες ενεργές αίθουσες έχουν φτάσει
                  (αλλαγή: python -m director.sounds set/default)
   quit          Τερματισμός Director"""
@@ -595,7 +597,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  stats: DirectorStats, *, revoke=None,
                  enrollment: EnrollmentServer | None = None, trust=None,
                  approvals=None, controller=None, watcher=None, state_path=None,
-                 registry_file=None, tls_cert=None, sounds=None, gate=None) -> None:
+                 registry_file=None, tls_cert=None, sounds=None, gate=None,
+                 runner=None) -> None:
     """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
 
     ``sounds``: Α1, director.sounds.SoundDistributor της θύρας 50560.
@@ -612,6 +615,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             from director.announcement_log import AnnouncementLog, log_path
             log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
         sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes, log=log)
+        sequence.runner = runner
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
@@ -622,7 +626,14 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             continue
         command, *values = line.split()
         text = None
+        scenario_mode = None
         if command == "announce":
+            # Σενάρια: «announce --pause …» = τι κάνει το σενάριο που τρέχει (προεπιλογή duck).
+            for flag in ("--duck", "--same", "--pause"):
+                if f" {flag}" in f" {line} ":
+                    scenario_mode = flag[2:]
+                    line = " ".join(part for part in line.split() if part != flag)
+                    values = [v for v in values if v != flag]
             # Α4: «announce Α1 Β2 --with Το κείμενο…»· ό,τι ακολουθεί τη σημαία είναι κείμενο.
             for flag, mode in (("--with", "with"), ("--end", "end")):
                 head, sep, tail = (" " + line + " ").partition(f" {flag} ")
@@ -689,6 +700,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                                       for ip in addresses)
                     print(f"[Manager] Ίδια ταυτότητα σε δύο υπολογιστές: {client_id} ({room}) "
                           f"από {shown}", flush=True)
+            elif command == "scenario" and runner is not None:
+                print(scenario_command(runner, values), flush=True)
             elif command == "sounds" and not values and sounds is not None:
                 print(describe_sounds(sounds, broadcaster.clients_snapshot()), flush=True)
             elif command == "serve" and controller is not None:
@@ -857,7 +870,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                     print("Υπάρχει ήδη ανακοίνωση ή παίζει ο ήχος λήξης.", flush=True)
                     continue
                 gate.close()            # η φωνή περνά μετά τον ήχο έναρξης
-                sequence.start(set(values) if values else None, text)
+                sequence.start(set(values) if values else None, text,
+                               scenario_mode=scenario_mode)
                 print("Ανακοίνωση σε " + (", ".join(values) if values else "όλους")
                       + " · ήχος έναρξης, μετά φωνή"
                       + (f" · κείμενο ({text['mode']}, {len(text['text'])} χαρακτήρες)"
@@ -1017,6 +1031,7 @@ def main() -> None:
                                       on_approved=approved_hook(approvals, trust.events))
         last_seen = LastSeenStore(last_seen_path(args.registry_file))
         updates = make_update_server(args, trust)
+        updates.runner.history = event_log
         if args.gui:
             from director.gui import run_gui
             restart = bool(run_gui(args, accept_clients=secure_accept,
@@ -1062,7 +1077,8 @@ def main() -> None:
                         "controller": controller, "watcher": watcher,
                         "state_path": manager_state_path(args.registry_file),
                         "registry_file": args.registry_file, "tls_cert": args.tls_cert,
-                        "sounds": updates.sounds, "gate": gate},
+                        "sounds": updates.sounds, "gate": gate,
+                        "runner": updates.runner},
                 daemon=True, name="director-commands")
             commands.start()
             reporter = threading.Thread(
@@ -1119,6 +1135,42 @@ def main() -> None:
             restart_manager()
 
 
+def scenario_command(runner, values: list[str]) -> str:
+    """Εντολή «scenario» της κονσόλας (και των live tests)."""
+    from director.scenario_runner import RunnerError
+    from shared import scenario as sc
+    command, rest = (values[0], " ".join(values[1:])) if values else ("status", "")
+    if command == "list":
+        lines = []
+        for scenario in runner.store.scenarios():
+            timeline = runner.store.timeline(scenario)
+            lines.append(f"  {scenario['name']} · {sc.steps_text(timeline.phases)} · "
+                         f"{sc.time_text(timeline.duration)} · {sc.schedule_text(scenario)}")
+        return "\n".join(lines) or "Δεν υπάρχουν σενάρια."
+    if command == "run" and rest:
+        scenario = runner.store.find(rest)
+        if scenario is None:
+            return f"Δεν βρέθηκε σενάριο «{rest}»."
+        try:
+            status = runner.start(scenario["id"])
+        except RunnerError as exc:
+            return f"Δεν ξεκίνησε: {exc}"
+        return f"[Σενάρια] Ξεκίνησε «{status.name}» · {status.caption}"
+    if command == "next":
+        return "[Σενάρια] Συνέχεια" if runner.continue_() else "Δεν περιμένει «Συνέχεια»."
+    if command == "stop":
+        return "[Σενάρια] Διακοπή" if runner.stop() else "Δεν τρέχει σενάριο."
+    if command == "status":
+        status = runner.status()
+        if status is None:
+            return "[Σενάρια] Δεν τρέχει σενάριο."
+        state = " · περιμένει «Συνέχεια»" if status.waiting else (
+            " · σε παύση" if status.paused else (" · χαμηλωμένο" if status.ducked else ""))
+        return (f"[Σενάρια] Τρέχει «{status.name}» · {status.caption} · "
+                f"{sc.time_text(status.elapsed)}{state}")
+    return "Χρήση: scenario list | status | run <όνομα> | next | stop"
+
+
 def describe_sounds(distributor, online) -> str:
     """Εντολή «sounds»: ήχοι και κάλυψη ενεργών αιθουσών (ίδια λογική με την καρτέλα)."""
     from director.sounds import describe
@@ -1147,6 +1199,21 @@ def make_update_server(args, trust):
     sound_store = SoundStore(sounds_dir(args.registry_file.parent))
     sound_store.remove_unused()
     server.sounds = SoundDistributor(sound_store, log=server.log)
+    # Σενάρια: κατάλογοι ανά αίθουσα και αρχεία από την ίδια θύρα.
+    from director.scenario_media import ScenarioDistributor
+    from director.scenarios import ScenarioStore, scenarios_dir
+    scenario_store = ScenarioStore(scenarios_dir(args.registry_file.parent), sound_store)
+    scenario_store.remove_unused()
+
+    def room_of(client_id: str) -> str | None:
+        entry = trust.registry.approved_entry(client_id)
+        return None if entry is None else entry.get("room")
+    server.scenarios = ScenarioDistributor(scenario_store, room_of=room_of, log=server.log)
+    from director.scenario_runner import ScenarioRunner
+    server.runner = ScenarioRunner(scenario_store, log=server.log)
+    from director.scheduler import ScenarioScheduler
+    server.make_scheduler = lambda: ScenarioScheduler(scenario_store, server.runner,
+                                                      log=server.log)
     return server
 
 

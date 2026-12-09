@@ -5,9 +5,13 @@ Mockup Α4 (``docs/mockups/live-announcement-a4.html`` #l-list/#l-open/#l-menu/#
 
 - Μία κάρτα «Ανακοινώσεις», ανά ημέρα, νεότερες πρώτα: ώρα, εικονίδιο, αίθουσες, κείμενο σε
   **μία** γραμμή με «…», διάρκεια. Χωρίς κείμενο: «Ζωντανή ανακοίνωση χωρίς κείμενο».
-- Χωρίς βελάκια· **κλικ στο κείμενο** το ανοίγει ολόκληρο στη θέση του, με «Αντιγραφή
-  κειμένου» τέρμα δεξιά. Δεν δείχνεται αν φάνηκε «Μαζί» ή «Στο τέλος».
-- ⋮ στο πέρασμα του ποντικιού → «Διαγραφή…» → επιβεβαίωση (μία-μία).
+- Χωρίς βελάκια· **κλικ στη γραμμή** την ανοίγει: όλο το κείμενο (επιλέγεται με το ποντίκι)
+  και από κάτω, στο κέντρο, οι αίθουσες «·  Γ1, Γ2  ·» / «·  Όλες οι αίθουσες  ·». Δεν
+  δείχνεται αν φάνηκε «Μαζί» ή «Στο τέλος».
+- Στήλες (απόφαση 28, 9/12/2026): ώρα, εικονίδιο, κείμενο, πλήθος αιθουσών («Όλες» /
+  «6 αίθουσες», αριστερή στοίχιση), διάρκεια «· 0:20», ⋮.
+- ⋮ στο πέρασμα του ποντικιού → «Αντιγραφή κειμένου» (μόνο με κείμενο) / «Διαγραφή…» →
+  επιβεβαίωση (μία-μία).
 
 Απόφαση χρήστη 3/12/2026 (mockup ``kodikos-egkatastasis/v3`` #logs-pcs): στην ίδια λίστα, χωρίς
 κατηγορίες ούτε τίτλο κάρτας, και τα γεγονότα υπολογιστών (``kind: "pc"``). Κλικ στη γραμμή
@@ -20,7 +24,7 @@ import html
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from director import announcement_log as al
@@ -28,12 +32,14 @@ from shared.ui import icons, theme
 
 PAGE_TITLE = "Καταγραφές"
 COPY = "Αντιγραφή κειμένου"
-COPIED = "Αντιγράφηκε"
 DELETE = "Διαγραφή…"
 DELETE_TITLE = "Διαγραφή καταγραφής"
 DELETE_NOTE = "Δεν αναιρείται. Δεν σβήνεται από το Ιστορικό των υπολογιστών των αιθουσών."
 LIVE = "● σε εξέλιξη"
-TIME_W, ICON_W, ROOMS_W, DURATION_W, MORE_W = 56, 24, 230, 60, 26
+TIME_W, ICON_W, MORE_W = 56, 24, 26
+#: Πλάτη στηλών πλήθους αιθουσών και διάρκειας (mockup 28 v13: η μία δίπλα στην άλλη).
+COUNT_SAMPLE = "88 αίθουσες"
+DURATION_SAMPLE = "·\u00a000:00"
 PC_ICONS = {("approved", "clone"): "pc_clone", "approved": "pc_ok", "change": "pc_change",
             "revoked": "pc_revoked"}
 
@@ -135,50 +141,69 @@ class LogRow(QFrame):
         when.setFixedWidth(_px(TIME_W - 12))
         self.pc = row.get("kind") == al.KIND_PC
         icon = QLabel()
-        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else "announcements",
+        scenario = row.get("kind") == al.KIND_SCENARIO
+        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else
+                                    ("scenarios" if scenario else "announcements"),
                                     theme.LIVE if row["live"] else theme.TEXT_MUTED, _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
         # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).
         has_text = bool(row["text"]) and not self.pc
+        # Απόφαση 28 (9/12/2026, mockup senaria/apofaseis/28-mockup-*-v13): χωρίς λίστα
+        # αιθουσών στη γραμμή· δική της στήλη με το πλήθος («Όλες» / «6 αίθουσες») αριστερά από
+        # τη διάρκεια, και οι αίθουσες κάτω από το κείμενο, στο κέντρο, με κλικ στη γραμμή.
+        # Οι υπολογιστές γράφουν «αίθουσα · όνομα» στην αρχή του κειμένου.
+        self.rooms = None
         if self.pc:
-            self.rooms = _ElidedClickable(row["rooms"], None)
-            self.rooms.setToolTip(row["rooms"])
+            parts = row["text"].rsplit(" · ", 1)
+            prefix = html.escape(row["rooms"]) + " · "
             if row.get("state") == "pending":
                 # «εκκρεμεί» έντονο κίτρινο-καφέ (mockup)· χωρίς «…» (σύντομο κείμενο).
-                self.text = QLabel(f'{html.escape(row["text"].rsplit(" · ", 1)[0])} · '
+                self.text = QLabel(f'{prefix}{html.escape(parts[0])} · '
                                    f'<b style="color:{theme.PENDING_TEXT}">'
-                                   f'{html.escape(row["text"].rsplit(" · ", 1)[1])}</b>')
+                                   f'{html.escape(parts[1])}</b>')
                 self.text.setTextFormat(Qt.TextFormat.RichText)
                 self.text.setMinimumWidth(1)
                 self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             else:
-                self.text = _ElidedClickable(row["preview"], None)
+                self.text = _ElidedClickable(f'{row["rooms"]} · {row["preview"]}', None)
             self.text.setObjectName("muted")
         elif self.opened:
-            # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
-            self.rooms = _Clickable(row["rooms"].replace("-", "\u2011"), None)
-            self.rooms.setWordWrap(True)
             self.text = _Clickable(row["text"] if has_text else row["preview"], None)
-            self.text.setWordWrap(has_text)
-            self.text.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            self.text.setWordWrap(True)
+            # Το κείμενο επιλέγεται με το ποντίκι (Ctrl+C)· η αντιγραφή όλου είναι στο ⋮.
+            self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                              if has_text else
+                                              Qt.TextInteractionFlag.NoTextInteraction)
             self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             if not has_text:
                 self.text.setObjectName("muted")
+            # «·  Γ1, Γ2  ·» στο κέντρο της στήλης του κειμένου· αναδίπλωση μόνο μετά από «, »,
+            # ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
+            rooms = row["rooms"].replace("-", "\u2011")
+            self.rooms = _Clickable(f"·\u00a0\u00a0{rooms}\u00a0\u00a0·", None)
+            self.rooms.setObjectName("muted")
+            self.rooms.setWordWrap(True)
+            self.rooms.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         else:
-            self.rooms = _ElidedClickable(row["rooms"], None)
-            self.rooms.setToolTip(row["rooms"])
             self.text = _ElidedClickable(row["preview"], None)
             self.text.setObjectName("muted")
-        self.rooms.setFixedWidth(_px(ROOMS_W))
-        self.rooms.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        rooms = self.rooms
-        duration = QLabel(LIVE if row["live"] else row["duration"])
+        if scenario:
+            self.text.setToolTip(row["preview"])
+        self.count = QLabel(row.get("count", ""))
+        self.count.setObjectName("muted")
+        self.count.setFixedWidth(self.count.fontMetrics().horizontalAdvance(COUNT_SAMPLE) + 2)
+        self.count.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        if row["live"]:
+            duration = QLabel(LIVE)
+        else:
+            duration = QLabel(f"·\u00a0{row['duration']}" if row["duration"] else "")
         duration.setObjectName("historyLive" if row["live"] else "muted")
-        duration.setFixedWidth(_px(DURATION_W))
+        duration.setMinimumWidth(duration.fontMetrics().horizontalAdvance(DURATION_SAMPLE) + 2)
         duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.more = None
         self.go = None
+        self.copy_action = None
         if self.pc:
             # › στο πέρασμα: η γραμμή ανοίγει το Ασφάλεια → Υπολογιστές.
             self.go = QLabel()
@@ -189,9 +214,16 @@ class LogRow(QFrame):
             self.go.setVisible(False)
         elif not row["live"]:
             from director.qt_security import _menu_button, _menu_icon
+            actions = []
+            if has_text:
+                # «Αντιγραφή κειμένου» στο ⋮ πάνω από τη «Διαγραφή…» (απόφαση 28, 9/12/2026).
+                self.copy_action = QAction(_menu_icon("copy", theme.TEXT_MUTED), COPY)
+                self.copy_action.triggered.connect(self._copy)
+                actions.append(self.copy_action)
             action = QAction(_menu_icon("trash", theme.LIVE), DELETE)
             action.triggered.connect(lambda: page.ask_delete(row["id"]))
-            self.more = _menu_button("Ενέργειες καταγραφής", [action])
+            actions.append(action)
+            self.more = _menu_button("Ενέργειες καταγραφής", actions)
             # Το ⋮ δεν ψηλώνει τη γραμμή (ύψος όσο μία γραμμή κειμένου) και ο χώρος του
             # κρατιέται και κρυφό: το ύψος δεν αλλάζει στο hover (σχόλιο χρήστη, Windows).
             self.more.setFixedSize(_px(26), min(_px(26), when.sizeHint().height()))
@@ -207,36 +239,29 @@ class LogRow(QFrame):
             holder_layout.addWidget(self.more)
         if self.go is not None:
             holder_layout.addWidget(self.go)
-        for widget, stretch in ((when, 0), (icon, 0), (rooms, 0), (self.text, 1),
-                                (duration, 0), (holder, 0)):
+        if self.rooms is None:
+            body = self.text
+        else:
+            body = QWidget()
+            stack = QVBoxLayout(body)
+            stack.setContentsMargins(0, 0, 0, 0)
+            stack.setSpacing(_px(4))
+            stack.addWidget(self.text)
+            stack.addWidget(self.rooms)
+            body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for widget, stretch in ((when, 0), (icon, 0), (body, 1), (self.count, 0), (duration, 0),
+                                (holder, 0)):
             line.addWidget(widget, stretch, top)
         outer.addLayout(line)
-        self.copy = None
-        if self.opened and has_text:
-            actions = QHBoxLayout()
-            actions.setContentsMargins(0, 0, 0, 0)
-            actions.addStretch(1)
-            self.copy = QPushButton(COPY)
-            self.copy.setObjectName("pillSmall")
-            self.copy.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.copy.clicked.connect(self._copy)
-            actions.addWidget(self.copy)
-            outer.addLayout(actions)
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.row["text"])
-        self.copy.setText(COPIED)
         self.page.copied = self.row["id"]
 
     @property
     def expandable(self) -> bool:
-        """Ανοιχτή γραμμή, κείμενο, ή αίθουσες/κείμενο κομμένα με «…»."""
-        if self.pc:
-            return False
-        if self.opened or self.row["text"]:
-            return True
-        return any(isinstance(label, _ElidedClickable) and label.elided
-                   for label in (self.rooms, self.text))
+        """Κάθε γραμμή ανακοίνωσης/σεναρίου ανοίγει (αίθουσες και όλο το κείμενο)."""
+        return not self.pc       # ανακοινώσεις/σενάρια: κλικ δείχνει τις αίθουσες (απόφαση 28)
 
     def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
         if event.button() == Qt.MouseButton.LeftButton and self.pc:

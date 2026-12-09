@@ -32,7 +32,7 @@ from shared.package import (FILES_PREFIX, PRODUCT, PackageError, bundled_package
 from shared.update_protocol import (CHUNK_BYTES, IDLE_TIMEOUT, MAX_DOWNLOADS, UPDATE_PORT,
                                     UpdateProtocolError, busy_retry, parse_check,
                                     parse_get_file, parse_get_manifest, parse_report,
-                                    parse_sounds,
+                                    parse_scenarios, parse_sounds,
                                     read_message, send_message)
 from shared.version import parse_version
 
@@ -441,6 +441,13 @@ class UpdateServer:
         self._indexes: dict[tuple[str, str], PackageIndex] = {}
         #: Α1: ήχοι ανακοινώσεων στην ίδια θύρα (director.sounds.SoundDistributor).
         self.sounds = None
+        #: Σενάρια: κατάλογοι και αρχεία στην ίδια θύρα (director.scenario_media).
+        self.scenarios = None
+        #: Σενάρια: εκτέλεση (director.scenario_runner)· μόνο όσο εξυπηρετεί ο Κύριος.
+        self.runner = None
+        #: Σενάρια: προγραμματισμός (director.scheduler)· ζει όσο εξυπηρετεί ο Κύριος.
+        self.make_scheduler: Callable[[], object] | None = None
+        self.scheduler = None
 
     def index(self, entry: dict) -> PackageIndex:
         """Manifest του πακέτου της ρύθμισης (μία ανάγνωση ανά εισηγμένο πακέτο)."""
@@ -466,6 +473,12 @@ class UpdateServer:
         """
         if broadcaster is not None and self.sounds is not None:
             self.sounds.attach(broadcaster)
+        if broadcaster is not None and self.scenarios is not None:
+            self.scenarios.attach(broadcaster)
+        if broadcaster is not None and self.runner is not None:
+            self.runner.attach(broadcaster)
+            if self.make_scheduler is not None and self.scheduler is None:
+                self.scheduler = self.make_scheduler()
         with self._lock:
             if push is not None:
                 self._push = push
@@ -510,6 +523,13 @@ class UpdateServer:
                 thread.join(timeout=1)
         if self.sounds is not None:
             self.sounds.detach()
+        if self.scenarios is not None:
+            self.scenarios.detach()
+        if self.scheduler is not None:
+            self.scheduler.close()
+            self.scheduler = None
+        if self.runner is not None:
+            self.runner.detach()
         self.status.flush()
         if listener is not None:
             self.log("[Ενημερώσεις] Η θύρα ενημερώσεων έκλεισε.")
@@ -526,6 +546,11 @@ class UpdateServer:
                     self.sounds.poll()
                 except Exception as exc:  # noqa: BLE001 — οι ενημερώσεις συνεχίζουν
                     self.log(f"[Ήχοι] Σφάλμα διανομής: {exc}")
+            if self.scenarios is not None:
+                try:
+                    self.scenarios.poll()
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"[Σενάρια] Σφάλμα διανομής: {exc}")
             config = self.store.config()
             now = key(config)
             if now == last:
@@ -578,6 +603,16 @@ class UpdateServer:
                             return
                         self.sounds.serve(stream, hello["client_id"], hello["have"],
                                           self._stop)
+                        return
+                    if first.get("type") == "scenarios" and self.scenarios is not None:
+                        hello = parse_scenarios(first)
+                        registry = self.trust.registry
+                        with registry.lock:
+                            reason = registry.rejection_reason(peer, hello["client_id"], "")
+                        if reason is not None:
+                            self.log(f"[Σενάρια] Απόρριψη {address[0]}: {reason}")
+                            return
+                        self.scenarios.serve(stream, hello["client_id"], self._stop)
                         return
                     check = parse_check(first)
                     client_id = check["client_id"]

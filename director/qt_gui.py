@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import math
 from pathlib import Path
@@ -600,8 +601,11 @@ class DirectorWindow(QMainWindow):
                  role=None, role_options: dict | None = None,
                  updates=None, updates_options: dict | None = None,
                  sounds=None, sounds_options: dict | None = None,
-                 announcement_log=None):
+                 announcement_log=None, scenarios: dict | None = None):
         super().__init__()
+        # Σενάρια: {"store", "runner", "missing", ...} (ScenariosPage)· None = χωρίς σελίδα.
+        self.scenarios = scenarios
+        self.scenarios_page = None
         # Α4: Καταγραφές (director.announcement_log.AnnouncementLog)· None = χωρίς σελίδα.
         self.announcement_log = announcement_log
         self.logs_page = None
@@ -683,9 +687,16 @@ class DirectorWindow(QMainWindow):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(px(theme.SIDEBAR_WIDTH))
-        layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(px(10), px(14), px(10), px(14))
+        outer = QVBoxLayout(sidebar)
+        # Τα γρήγορα κουμπιά σεναρίων έχουν δακτύλιο έξω από το σώμα τους: πιάνουν και μέρος
+        # του περιθωρίου, ώστε το σώμα τους να ευθυγραμμίζεται με τα στοιχεία του μενού.
+        ring = 4 if self.scenarios is not None else 0
+        outer.setContentsMargins(px(10) - px(ring), px(14), px(10) - px(ring), px(14))
+        outer.setSpacing(0)
+        layout = QVBoxLayout()
+        layout.setContentsMargins(px(ring), 0, px(ring), 0)
         layout.setSpacing(px(theme.NAV_SPACING))
+        outer.addLayout(layout, 1)
 
         brand = QHBoxLayout()
         brand.setContentsMargins(px(4), px(2), px(4), px(14))
@@ -714,6 +725,7 @@ class DirectorWindow(QMainWindow):
             button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
             if (key == "home" or (key in ("security", "rooms") and self.security is not None)
                     or (key == "logs" and self.announcement_log is not None)
+                    or (key == "scenarios" and self.scenarios is not None)
                     or (key == "settings" and self.maintenance is not None)):
                 button.setChecked(key == "home")
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -725,7 +737,52 @@ class DirectorWindow(QMainWindow):
             self.nav_buttons[key] = button
             layout.addWidget(button)
         layout.addStretch(1)
+        self.quick_bar = None
+        if self.scenarios is not None:
+            # Γρήγορα κουμπιά σεναρίων στο κάτω μέρος, σε όλες τις σελίδες (grigora-koumpia/v4).
+            from director.qt_scenario_home import QuickBar
+            self.quick_bar = QuickBar(self.scenarios["store"], self.scenarios.get("runner"),
+                                      confirm_run=self.run_quick, confirm_stop=self.stop_scenario)
+            outer.addWidget(self.quick_bar)
         return sidebar
+
+    # --- Σενάρια έξω από τη σελίδα τους (μέρος 7) ----------------------------
+    def scenario_status(self):
+        runner = (self.scenarios or {}).get("runner")
+        return runner.status() if runner is not None else None
+
+    def open_live_view(self) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.live_view()
+
+    def run_quick(self, scenario: dict, summary: str, color: str) -> None:
+        """Γρήγορο κουμπί: επιβεβαίωση «Εκτέλεση σεναρίου» και εκκίνηση (πηγή «quick»)."""
+        from director.qt_scenario_home import RunDialog
+        from director.scenario_runner import RunnerError
+        page = self.scenarios_page
+        dialog = RunDialog(scenario, summary, color, self)
+        if page.exec_dialog(dialog) != 1:
+            return
+        try:
+            page.runner.start(scenario["id"], source="quick")
+        except RunnerError as exc:
+            page.inform(self, "Το σενάριο δεν ξεκίνησε", str(exc))
+        self.refresh_scenario()
+        page.refresh(force=True)
+
+    def stop_scenario(self) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.ask_stop()
+        self.refresh_scenario()
+
+    def refresh_scenario(self) -> None:
+        status = self.scenario_status()
+        if self.scenario_chip is not None:
+            self.scenario_chip.set_status(status)          # σε όλες τις σελίδες (§12.24)
+        if self.quick_bar is not None:
+            self.quick_bar.refresh(force=False)
+        if hasattr(self, "text_box"):
+            self.text_box.set_unavailable(status is not None)
 
     def _build_content(self) -> QWidget:
         """Κοινή κεφαλίδα (τίτλος, «● Συνδεδεμένος») και οι σελίδες του μενού."""
@@ -735,18 +792,36 @@ class DirectorWindow(QMainWindow):
         layout.setContentsMargins(px(18), px(14), px(18), px(16))
         layout.setSpacing(px(theme.CARD_SPACING))
 
-        header = QHBoxLayout()
+        # Τίτλος αριστερά, κατάσταση σύνδεσης δεξιά και (Σενάρια, k1) η ένδειξη σεναρίου στο
+        # κέντρο της κεφαλίδας: τα τρία στο ίδιο κελί, με διαφορετική στοίχιση.
+        header = QGridLayout()
+        header.setContentsMargins(0, 0, 0, 0)
         self.page_title = QLabel(PAGE_TITLE)
         self.page_title.setObjectName("pageTitle")
-        header.addWidget(self.page_title)
-        header.addStretch(1)
+        self.page_title.linkActivated.connect(self._title_link)
+        header.addWidget(self.page_title, 0, 0, Qt.AlignmentFlag.AlignLeft
+                         | Qt.AlignmentFlag.AlignVCenter)
+        status = QWidget()
+        status_row = QHBoxLayout(status)
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(px(6))
         self.connection_dot = StatusDot(theme.CONNECTED)
         self.connection_label = QLabel("Συνδεδεμένος")
         self.connection_label.setObjectName("connection")
-        header.setSpacing(px(6))
         # «● Συνδεδεμένος»: η κουκκίδα πριν από τη λέξη (ui-style.md §4, 22/11/2026).
-        header.addWidget(self.connection_dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self.connection_label)
+        status_row.addWidget(self.connection_dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        status_row.addWidget(self.connection_label)
+        header.addWidget(status, 0, 0, Qt.AlignmentFlag.AlignRight
+                         | Qt.AlignmentFlag.AlignVCenter)
+        self.scenario_chip = None
+        if self.scenarios is not None:
+            from director.qt_scenario_home import ScenarioChip
+            self.scenario_chip = ScenarioChip()
+            self.scenario_chip.clicked.connect(self.open_live_view)
+            self.page_title.ensurePolished()
+            self.scenario_chip.set_height(max(self.page_title.sizeHint().height(),
+                                              self.connection_label.sizeHint().height()))
+            header.addWidget(self.scenario_chip, 0, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addLayout(header)
         if self.role is not None:
             self._build_role_bars(layout)
@@ -755,6 +830,16 @@ class DirectorWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.page_keys = ["home"]
         self.pages.addWidget(self._build_page())
+        if self.scenarios is not None:
+            from director.qt_scenarios import ScenariosPage
+            options = dict(self.scenarios)
+            store = options.pop("store")
+            if self.security is not None:
+                options.setdefault("rooms", lambda: [r for r, _ in self.security.rooms()])
+            self.scenarios_page = ScenariosPage(store, set_title=self.set_scenario_title,
+                                                **options)
+            self.pages.addWidget(self.scenarios_page)
+            self.page_keys.append("scenarios")
         if self.announcement_log is not None:
             from director.qt_logs import LogsPage
             changes = getattr(getattr(self.security, "trust", None), "changes", None)
@@ -895,6 +980,8 @@ class DirectorWindow(QMainWindow):
         for name, button in self.nav_buttons.items():
             button.setChecked(name == key)
         self.pages.setCurrentIndex(self.page_keys.index(key))
+        if self.page_title.objectName() != "pageTitle":
+            self.set_scenario_title(None)
         self._role_refreshed = -math.inf
         self._capacity_refreshed = -math.inf
         if key == "security":
@@ -908,6 +995,8 @@ class DirectorWindow(QMainWindow):
             from director.qt_security import ROOMS_TITLE
             self.page_title.setText(ROOMS_TITLE)
             self._security_refreshed = -math.inf
+        elif key == "scenarios":
+            self.scenarios_page.shown()
         elif key == "logs":
             from director.qt_logs import PAGE_TITLE as LOGS_TITLE
             self.page_title.setText(LOGS_TITLE)
@@ -919,6 +1008,27 @@ class DirectorWindow(QMainWindow):
         else:
             self.page_title.setText(PAGE_TITLE)
         self.refresh()
+
+    def set_scenario_title(self, name: str | None) -> None:
+        """Σενάρια: τίτλος σελίδας ή breadcrumb «Σενάρια > Όνομα» (κλικ → βιβλιοθήκη)."""
+        from director.qt_scenarios import PAGE_TITLE as SCENARIOS_TITLE
+        label = self.page_title
+        if name is None:
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setText(SCENARIOS_TITLE)
+            label.setObjectName("pageTitle")
+        else:
+            link = (f'<a href="back" style="color:{theme.PRIMARY};text-decoration:none">'
+                    f'{SCENARIOS_TITLE}</a>')
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setText(f'{link}&nbsp;&nbsp;&gt;&nbsp;&nbsp;{html.escape(name)}')
+            label.setObjectName("breadcrumb")
+        label.style().unpolish(label)
+        label.style().polish(label)
+
+    def _title_link(self, _href: str) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.back()
 
     @property
     def current_page(self) -> str:
@@ -1120,7 +1230,8 @@ class DirectorWindow(QMainWindow):
         from director.qt_text import AnnouncementTextBox
         path = self._layout_settings
         self.text_box = AnnouncementTextBox(
-            expanded=bool(load_layout_settings(path).get("text_open", True)),
+            # k13: κλειστό εξ ορισμού· θυμάται ό,τι επιλέξει ο χρήστης.
+            expanded=bool(load_layout_settings(path).get("text_open", False)),
             on_expanded=lambda value: save_layout_settings(path, {"text_open": value}))
         layout.addWidget(self.text_box)
         return card
@@ -1195,16 +1306,32 @@ class DirectorWindow(QMainWindow):
         if self.mic.live:
             self.mic.stop_announcement()
         else:
+            scenario_mode = None
+            status = self.scenario_status()
+            if status is not None and self.mic.can_start:
+                # k2–k12: ο διάλογος ρωτά τι κάνει το σενάριο· η επιλογή ξεκινά αμέσως.
+                from director.qt_scenario_home import AnnounceChoiceDialog
+                dialog = AnnounceChoiceDialog(status, self)
+                if self.exec_dialog(dialog) != 1 or dialog.mode is None:
+                    return
+                scenario_mode = dialog.mode
             try:
                 rooms = choose_targets(self.mode, self.checked,
                                        self.broadcaster.status_snapshot())
-                self.mic.start_announcement(rooms, self.text_box.value())
+                self.mic.start_announcement(rooms, self.text_box.value(),
+                                            scenario_mode=scenario_mode)
             except ValueError as exc:
                 self.show_notice(str(exc))
             else:
                 self.notice = None
                 self.mic.error = None
         self.refresh()
+
+    def exec_dialog(self, dialog) -> int:
+        page = self.scenarios_page
+        if page is not None and page.dialog_hook is not None:
+            return page.dialog_hook(dialog)
+        return dialog.exec()
 
     def mic_preview_toggled(self, enabled: bool) -> None:
         if enabled:
@@ -1263,6 +1390,8 @@ class DirectorWindow(QMainWindow):
         self.mic.clear_error_if_ready()
         self._refresh_rooms()
         self._refresh_announcement()
+        if self.scenarios is not None:
+            self.refresh_scenario()
         if self.settings_page is not None:
             self.settings_page.set_restart_allowed(not self.mic.live)
         if time.monotonic() - self._capacity_refreshed >= CAPACITY_REFRESH_SECONDS:
@@ -1750,9 +1879,12 @@ class GuiRuntime:
                  role_options: dict | None = None,
                  quit_app: Callable[[], None] | None = None,
                  updates=None, updates_options: dict | None = None,
-                 sounds_options: dict | None = None):
+                 sounds_options: dict | None = None,
+                 scenarios_options: dict | None = None):
         self.args = args
         self.sounds_options = sounds_options or {}
+        #: Επιπλέον ορίσματα ScenariosPage (δοκιμές: dialog_hook, choose_open, ...).
+        self.scenarios_options = scenarios_options or {}
         # Φάση 5B2: θύρα ενημερώσεων Client· 5B3: Ρυθμίσεις → «Ενημερώσεις».
         self.updates = updates
         self.updates_options = updates_options or {}
@@ -1800,6 +1932,11 @@ class GuiRuntime:
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
                                              device=args.device, latency=args.latency,
                                              chimes=self.chimes, log=self.announcement_log)
+        # Σενάρια: εκτέλεση (μόνο όσο εξυπηρετεί ο Κύριος) και Καταγραφές.
+        self.runner = getattr(self.updates, "runner", None)
+        if self.runner is not None:
+            self.runner.history = self.announcement_log
+            self.microphone.sequence.runner = self.runner
         self.window: DirectorWindow | None = None
         self.controller = None
         self.watcher = None
@@ -1874,6 +2011,14 @@ class GuiRuntime:
             from director.sounds_view import SoundsModel
             distributor = self.updates.sounds
             sounds_model = SoundsModel(distributor.store, local=self.sounds_local)
+        scenarios = None
+        distributor = getattr(self.updates, "scenarios", None)
+        if distributor is not None:
+            broadcaster = self.broadcaster
+            scenarios = {"store": distributor.store, "runner": self.runner,
+                         "missing": lambda scenario: distributor.missing_rooms(
+                             scenario, broadcaster.clients_snapshot()),
+                         **self.scenarios_options}
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
         self.window = DirectorWindow(
@@ -1885,7 +2030,7 @@ class GuiRuntime:
             role=role, role_options=self.role_options,
             updates=updates_model, updates_options=self.updates_options,
             sounds=sounds_model, sounds_options=self.sounds_options,
-            announcement_log=self.announcement_log)
+            announcement_log=self.announcement_log, scenarios=scenarios)
         if self.controller is not None:
             # Μόνο μήνυμα στην κονσόλα· στο παράθυρο τη σύγκρουση τη δείχνει η κόκκινη
             # ειδοποίηση και η επάνω μπάρα (όχι αναδυόμενα παράθυρα).

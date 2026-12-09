@@ -231,15 +231,17 @@ class DirectorMicrophone:
         return value
 
     # --- ενέργειες ---------------------------------------------------------
-    def start_announcement(self, rooms: set[str] | None, text: dict | None = None) -> None:
-        """``text``: Α4, {"text", "mode"} ή None."""
+    def start_announcement(self, rooms: set[str] | None, text: dict | None = None, *,
+                           scenario_mode: str | None = None) -> None:
+        """``text``: Α4, {"text", "mode"} ή None· ``scenario_mode``: duck/same/pause όσο
+        τρέχει σενάριο (διάλογος «Ανακοίνωση ενώ τρέχει σενάριο»)."""
         if self.live:
             return
         if self.muted:
             raise ValueError("Η σίγαση είναι ενεργή. Άρση σίγασης για έναρξη.")
         self.sequence.set_voice(True)
         # ValueError: τίποτα δεν άλλαξε· η φωνή μετά τον ήχο έναρξης
-        self.sequence.start(rooms, text)
+        self.sequence.start(rooms, text, scenario_mode=scenario_mode)
         self.preview = False         # η έναρξη σταματά την προεπισκόπηση
         self._sync()
 

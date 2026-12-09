@@ -4,6 +4,7 @@
 να ελέγξει το πιστοποιητικό πριν από την προσθήκη Client.
 """
 
+import collections
 import queue
 import socket
 import threading
@@ -12,7 +13,7 @@ from collections.abc import Callable
 
 from shared.audio import (encode_frame, encode_control, encode_client_settings,
                           encode_change_status, encode_new_identity,
-                          MESSAGE_KEEPALIVE, MESSAGE_STREAM_STOP,
+                          MESSAGE_KEEPALIVE, MESSAGE_PCM, MESSAGE_STREAM_STOP,
                           MESSAGE_UPDATE_CHECK)
 from shared.control import (HEARTBEAT_TIMEOUT_SECONDS, KEEPALIVE_INTERVAL_SECONDS,
                             heartbeat_receiver)
@@ -72,6 +73,9 @@ class AudioBroadcaster:
         self.clock: Callable[[], float] = time.monotonic
         #: Α1: τελευταία λίστα ήχων (MESSAGE_SOUNDS)· πηγαίνει και σε κάθε νέα σύνδεση.
         self._sounds_frame: bytes | None = None
+        #: Σενάρια: (client_id, αίθουσα) → μηνύματα για κάθε νέα σύνδεση (director.scenario_media,
+        #: director.scenario_runner).
+        self.join_hooks: list[Callable[[str, str], list[bytes]]] = []
         self._volume_frame: bytes | None = None
 
     @property
@@ -197,6 +201,14 @@ class AudioBroadcaster:
                    change_status: dict | None = None, host: str = "") -> bool:
         """Αναλαμβάνει το socket. Διπλό UUID αντικαθιστά την προηγούμενη σύνδεση."""
         validate_identity(client_id, room)
+        # Σενάρια: μηνύματα που χρειάζεται κάθε νέα σύνδεση (κατάλογος αίθουσας, σενάριο που
+        # τρέχει τώρα). Υπολογίζονται εκτός κλειδαριάς: οι συναρτήσεις ρωτούν τον broadcaster.
+        join_frames = []
+        for hook in tuple(self.join_hooks):
+            try:
+                join_frames.extend(hook(client_id, room))
+            except Exception as exc:  # noqa: BLE001 — η σύνδεση δεν αποτυγχάνει γι' αυτό
+                self.on_event(f"[Manager] Σφάλμα σύνδεσης {client_id}: {exc}")
         with self._lock:
             existing = self._sessions.get(client_id)
             if self._closed or (existing is None and len(self._sessions) >= self.max_clients):
@@ -217,6 +229,8 @@ class AudioBroadcaster:
                 session.enqueue(self._sounds_frame)
             if self._volume_frame is not None:
                 session.enqueue(self._volume_frame)
+            for frame in join_frames:
+                session.enqueue(frame)
             self._sessions[client_id] = session
             if host and _ip(address) is not None:
                 self._hosts[(client_id, _ip(address))] = host
@@ -389,6 +403,16 @@ class AudioBroadcaster:
                     count += 1
         return count
 
+    def send_to(self, client_ids, frame: bytes) -> int:
+        """Σενάρια: ένα μήνυμα ελέγχου σε συγκεκριμένους συνδεδεμένους Clients."""
+        with self._lock:
+            if self._closed:
+                return 0
+            sessions = [self._sessions[cid] for cid in client_ids if cid in self._sessions]
+            for session in sessions:
+                session.enqueue(frame)
+        return len(sessions)
+
     def resend_sounds(self, client_ids) -> int:
         """Α1: ξανά η λίστα ήχων σε όσους δεν ανέφεραν ότι έχουν τους τρέχοντες ήχους."""
         with self._lock:
@@ -436,6 +460,72 @@ class AudioBroadcaster:
         self.on_event(f"[Manager] {session.client_id} αποσυνδέθηκε — σύνολο {self.client_count}")
 
 
+class _FrameQueue:
+    """FIFO ουρά αποστολής ενός Client: όταν γεμίσει πετιέται το **παλαιότερο PCM**, ποτέ
+    μήνυμα ελέγχου (Σενάρια, docs/scenarios.md §5.1: ένα χαμένο «run»/«stop» θα άφηνε την
+    αίθουσα εκτός συγχρονισμού). Η σειρά PCM/ελέγχου διατηρείται."""
+
+    MAX_CONTROL = 1024
+
+    def __init__(self, maxsize: int):
+        self.maxsize = maxsize
+        self._items: collections.deque[bytes] = collections.deque()
+        self._pcm = 0
+        self._ready = threading.Condition()
+
+    @staticmethod
+    def is_control(frame: bytes) -> bool:
+        return len(frame) >= 4 and frame[:2] == b"SI" and frame[3] != MESSAGE_PCM
+
+    def put(self, frame: bytes) -> bool:
+        """Επιστρέφει True αν πετάχτηκε PCM για να χωρέσει."""
+        dropped = False
+        with self._ready:
+            if self.is_control(frame):
+                if len(self._items) - self._pcm >= self.MAX_CONTROL:
+                    for index, item in enumerate(self._items):
+                        if self.is_control(item):
+                            del self._items[index]
+                            break
+            else:
+                if self._pcm >= self.maxsize:
+                    for index, item in enumerate(self._items):
+                        if not self.is_control(item):
+                            del self._items[index]
+                            self._pcm -= 1
+                            dropped = True
+                            break
+                self._pcm += 1
+            self._items.append(frame)
+            self._ready.notify()
+        return dropped
+
+    def get(self, timeout: float) -> bytes:
+        with self._ready:
+            if not self._items and (timeout <= 0 or
+                                    not self._ready.wait_for(lambda: self._items, timeout)):
+                raise queue.Empty
+            frame = self._items.popleft()
+            if not self.is_control(frame):
+                self._pcm -= 1
+            return frame
+
+    def get_nowait(self) -> bytes:
+        return self.get(0)
+
+    def empty(self) -> bool:
+        return self.qsize() == 0
+
+    def qsize(self) -> int:
+        with self._ready:
+            return len(self._items)
+
+    @property
+    def queue(self) -> list[bytes]:
+        with self._ready:
+            return list(self._items)
+
+
 def _ip(address: object) -> str | None:
     if isinstance(address, tuple) and address and isinstance(address[0], str):
         return address[0]
@@ -455,7 +545,7 @@ class _ClientSession:
         self.name = ""
         self.connection = connection
         self.address = address
-        self.pending: queue.Queue[bytes] = queue.Queue(maxsize=queue_blocks)
+        self.pending = _FrameQueue(queue_blocks)
         self.on_disconnect = on_disconnect
         self.on_heartbeat = on_heartbeat or (lambda session, at: None)
         self.heartbeat_timeout = heartbeat_timeout
@@ -475,19 +565,7 @@ class _ClientSession:
     def enqueue(self, frame: bytes) -> bool:
         if self.stopped.is_set():
             return False
-        try:
-            self.pending.put_nowait(frame)
-            return False
-        except queue.Full:
-            try:
-                self.pending.get_nowait()
-            except queue.Empty:
-                pass
-            try:
-                self.pending.put_nowait(frame)
-            except queue.Full:
-                pass
-            return True
+        return self.pending.put(frame)
 
     def set_selected(self, selected: bool) -> None:
         """Οριοθετεί μία ανακοίνωση στην ίδια FIFO ουρά με τα PCM."""

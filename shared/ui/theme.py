@@ -49,6 +49,19 @@ CODE_BOX_BG = "#f3f7fc"        # πλαίσιο μεγάλου κωδικού ε
 CODE_BOX_BORDER = "#c9d8ec"
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
+#: Σενάρια: μπάρες του «Εφέ φάσματος» (mockup client/v3), πλέγμα περιοχών, «Βήμα 2/5».
+SCENARIO_BAR = "#6d28d9"
+SCENARIO_BAR_LIGHT = "#a78bfa"
+SCENARIO_GRID = "#c7d2e0"
+SCENARIO_STEP = "#9aa3ad"
+#: Πορτοκαλί γρήγορου κουμπιού σεναρίου και «Συνέχιση» σεναρίου σε παύση.
+QUICK_ORANGE = "#e07b00"
+SCENARIO_RESUME = "#d46b08"
+#: Γρήγορο κουμπί ανενεργό όσο τρέχει άλλο σενάριο (mockup grigora-koumpia/v4 q-running).
+QUICK_DISABLED = "#c9ced6"
+QUICK_DISABLED_TEXT = "#f4f5f7"
+#: Ένδειξη «Σενάριο: X · Βήμα 2/5» της Κεντρικής στο πέρασμα ποντικιού (kentriki/v7).
+SCENARIO_CHIP_HOVER = "#d9eee1"
 
 #: Όνομα token όπως στο ui-style.md → τιμή.
 TOKENS: dict[str, str] = {
@@ -74,6 +87,15 @@ TOKENS: dict[str, str] = {
     "pending_text": PENDING_TEXT,
     "pending_light": PENDING_LIGHT,
     "spectrum": SPECTRUM,
+    "scenario_bar": SCENARIO_BAR,
+    "scenario_bar_light": SCENARIO_BAR_LIGHT,
+    "scenario_grid": SCENARIO_GRID,
+    "scenario_step": SCENARIO_STEP,
+    "quick_orange": QUICK_ORANGE,
+    "scenario_resume": SCENARIO_RESUME,
+    "quick_disabled": QUICK_DISABLED,
+    "quick_disabled_text": QUICK_DISABLED_TEXT,
+    "scenario_chip_hover": SCENARIO_CHIP_HOVER,
     "ok_light": OK_LIGHT,
     "ok_border": OK_BORDER,
     "ok_text": OK_TEXT,
@@ -482,6 +504,56 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {PRIMARY};
     font-weight: 600;
 }}
+#exList {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#exRow, #exForm {{
+    background: transparent;
+    border-bottom: 1px solid {CARD_BORDER};
+}}
+#exRow:hover {{
+    background: {SIDEBAR_BG};
+}}
+#exFormBox {{
+    background: {CARD_BG};
+    border: 1px solid {PRIMARY};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#roundPlay {{
+    background: {PRIMARY};
+    border: none;
+    border-radius: {px(18)}px;
+}}
+#roundPlay:hover {{
+    background: {PRIMARY_DARK};
+}}
+#squareTool {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#squareTool:checked {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+}}
+#scenarioViewer, #viewerBar {{
+    background: {CARD_BG};
+}}
+#dayChip {{
+    padding: {px(4)}px {px(10)}px;
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    background: {CARD_BG};
+    color: {TEXT_MUTED};
+}}
+#dayChip:checked {{
+    background: {PRIMARY};
+    border-color: {PRIMARY};
+    color: {WHITE};
+    font-weight: 600;
+}}
 #small {{
     color: {TEXT_MUTED};
     font-size: {m.font_pt(FONT_SMALL)}pt;
@@ -755,6 +827,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 #textBoxHeader {{
     font-weight: 600;
 }}
+#textBoxHeader[unavailable="true"] {{
+    color: {CONTROL_BORDER};
+}}
 #card[focused="true"] {{
     background: {CODE_BOX_BG};
     border: {px(2)}px solid {PRIMARY};
@@ -790,7 +865,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     border: 2px solid {PRIMARY};
     padding: 0 {px(8) - 1}px;
 }}
-#primaryAction, #secondaryAction, #dangerAction {{
+#primaryAction, #secondaryAction, #dangerAction, #quickAction {{
     border-radius: {px(NAV_RADIUS)}px;
     padding: 0 {px(14)}px;
     min-height: {px(FIELD_HEIGHT) - 2}px;
@@ -822,6 +897,43 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 #dangerAction:hover {{
     background: {LIVE_DARK};
     border-color: {LIVE_DARK};
+}}
+#quickAction {{
+    border: 1px solid transparent;
+    color: {WHITE};
+    font-weight: 600;
+}}
+#scenarioChip {{
+    background: {OK_LIGHT};
+    border: 1px solid {OK_BORDER};
+    color: {OK_TEXT};
+    padding: 0 {px(14)}px;
+    font-size: {m.font_pt():.1f}pt;
+}}
+#scenarioChip:hover {{
+    background: {SCENARIO_CHIP_HOVER};
+}}
+#choiceOption {{
+    text-align: left;
+    padding: {px(11)}px {px(16)}px;
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: {px(6)}px;
+    background: {CARD_BG};
+    color: {TEXT};
+}}
+#choiceOption:hover {{
+    background: {WINDOW_BG};
+}}
+#choiceOption[primary="true"] {{
+    background: {PRIMARY};
+    border-color: {PRIMARY};
+    color: {WHITE};
+}}
+#choiceOption[primary="true"]:hover {{
+    background: {PRIMARY_DARK};
+}}
+#quickSeparator {{
+    background: {CARD_BORDER};
 }}
 #primaryAction:disabled, #secondaryAction:disabled, #dangerAction:disabled {{
     background: {CARD_BG};
@@ -943,8 +1055,68 @@ QListWidget#licenseList::item:selected {{
     color: {PRIMARY};
     font-weight: 600;
 }}
+#scRow, #stepRow {{
+    background: transparent;
+    border-bottom: 1px solid {CARD_BORDER};
+}}
+#scRow:hover, #stepRow:hover {{
+    background: {SIDEBAR_BG};
+}}
+#scRow[open="true"], #stepRow[open="true"] {{
+    background: {PRIMARY_LIGHT};
+}}
+#scGroupRule {{
+    background: {CONTROL_BORDER};
+}}
+#scSteps {{
+    border-left: 2px solid {PRIMARY};
+    background: transparent;
+}}
+#scName[open="true"], #stepTitle[open="true"] {{
+    color: {PRIMARY};
+    font-weight: 600;
+}}
+#scMuted, #stepDetail {{
+    color: {TEXT_MUTED};
+}}
+#scRunning {{
+    color: {CONNECTED};
+}}
+#scNote {{
+    color: {PENDING_TEXT};
+}}
+#addDashed {{
+    background: transparent;
+    border: 1px dashed {CONTROL_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: {px(7)}px {px(16)}px;
+    color: {TEXT_MUTED};
+}}
+#addDashed::menu-indicator, #pill::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+QDateEdit#field::drop-down {{
+    border: none;
+    width: {px(18)}px;
+}}
+#addDashed:hover {{
+    background: {CARD_BG};
+    color: {TEXT};
+}}
+#pill[tone="stop"] {{
+    color: {LIVE};
+    border-color: {LIVE};
+}}
+#pill[tone="resume"] {{
+    color: {SCENARIO_RESUME};
+    border-color: {SCENARIO_RESUME};
+}}
+#breadcrumb {{
+    font-size: {m.font_pt():.1f}pt;
+}}
 QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #maintenanceBody, #appearanceBody, #updatesBody,
-#soundsBody, #aboutBody {{
+#soundsBody, #aboutBody, #scenariosBody, #editorBody {{
     background: transparent;
     border: none;
 }}

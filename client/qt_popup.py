@@ -72,6 +72,9 @@ class AnnouncementPopup(QWidget):
                  Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowSystemMenuHint |
                  Qt.WindowType.WindowCloseButtonHint | Qt.WindowType.WindowStaysOnTopHint)
         super().__init__(None, flags)
+        self._window_flags = flags
+        #: Σενάρια (c1): στήλη μέσα στο παράθυρο σεναρίου αντί για δικό του παράθυρο.
+        self.embedded = False
         self.setObjectName("announcementPopup")
         self.setWindowTitle(pp.TITLE)
         self.setWindowIcon(icons.app_icon())
@@ -192,15 +195,48 @@ class AnnouncementPopup(QWidget):
             self.stage.setVisible(self.mode == pp.SPECTRUM)
         if self.mode == pp.SPECTRUM and self.choice.should_measure:
             self.cpu.start()
-        self._fit_to_screen()
-        self._apply_layout()
-        self._center()
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        _force_foreground(self)
+        if self.embedded:
+            self._apply_layout()
+            self.show()
+        else:
+            self._fit_to_screen()
+            self._apply_layout()
+            self._center()
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            _force_foreground(self)
         self.timer.start()
         self.tick()
+
+    def embed_in(self, host: QWidget | None, width: int = 0, height: int = 0) -> None:
+        """Σενάρια (c1): η ανακοίνωση γίνεται η αριστερή στήλη (35 %) του παραθύρου σεναρίου,
+        με την ίδια διάταξη που έχει δίπλα σε κείμενο· ``None`` → ξανά δικό της παράθυρο."""
+        if host is None:
+            if not self.embedded:
+                return
+            self.hide()
+            self.embedded = False
+            self.setParent(None, self._window_flags)
+            self.scale = self.base_scale
+            self._layer = None
+            self._speaker = None
+            self.setFixedSize(self.px(pp.POPUP_W), self.px(pp.CONTENT_H))
+            if self.stage is not None:
+                self.stage.scale = self.ascale
+                self.stage.setGeometry(self.stage_rect())
+            return
+        self.embedded = True
+        if self.parent() is not host:
+            self.setParent(host, Qt.WindowType.Widget)
+        self.scale = max(0.3, width / pp.EMBEDDED_WIDTH)
+        self.zoom = 1.0
+        self._layer = None
+        self._speaker = None
+        self.setFixedSize(max(1, width), max(1, height))
+        if self.stage is not None:
+            self.stage.scale = self.ascale
+            self.stage.setGeometry(self.stage_rect())
 
     def _spectrum_stage(self) -> bool:
         """Η περιοχή OpenGL του «Φάσματος»· χωρίς OpenGL → μόνιμα «Απλό» (False)."""
@@ -319,7 +355,7 @@ class AnnouncementPopup(QWidget):
 
     def _apply_layout(self) -> None:
         """Θέσεις κειμένου/κουμπιού/animation· το animation ×ANIM_ZOOM μόνο χωρίς κείμενο."""
-        zoom = 1.0 if self.split else pp.ANIM_ZOOM
+        zoom = 1.0 if self.split or self.embedded else pp.ANIM_ZOOM
         if zoom != self.zoom:
             self.zoom = zoom
             self._layer = None
@@ -348,7 +384,10 @@ class AnnouncementPopup(QWidget):
         self.heading.setStyleSheet(f"color: {theme.TEXT}; background: transparent;"
                                    f" font-size: {pt:.1f}pt; font-weight: {pp.HEADING_WEIGHT};")
         self.heading.adjustSize()
-        if self.split:
+        if self.embedded:
+            heading_x = (self.width() - self.heading.width()) // 2
+            heading_y = self.px(pp.HEADING_TOP_SOLO)
+        elif self.split:
             area = self.separator_x() + 1
             heading_x = area + (self.width() - area - self.heading.width()) // 2
             heading_y = top
@@ -368,9 +407,13 @@ class AnnouncementPopup(QWidget):
 
     def center_y(self) -> int:
         """Κέντρο του animation· χωρίς κείμενο πιο κάτω, κάτω από τον τίτλο."""
+        if self.embedded:
+            return self.height() // 2
         return self.px(pp.CENTER_Y if self.split else pp.CENTER_Y_SOLO)
 
     def caption_y(self) -> int:
+        if self.embedded:
+            return self.height() - self.px(pp.EMBEDDED_CAPTION_BOTTOM)
         return self.px(pp.CAPTION_Y if self.split else pp.CAPTION_Y_SOLO)
 
     def changeEvent(self, event) -> None:   # noqa: N802 (Qt)
@@ -674,14 +717,22 @@ def preview_pixmap(mode: str, size: int, *, ratio: float = 2.0) -> QPixmap:
 class PopupController:
     """Ανοίγει το παράθυρο μία φορά ανά ανακοίνωση (``live_since`` της κατάστασης)."""
 
-    def __init__(self, popup: AnnouncementPopup):
+    def __init__(self, popup: AnnouncementPopup, host: Callable[[], object] | None = None):
         self.popup = popup
         self._shown_for: float | None = None
+        #: Σενάρια: → παράθυρο σεναρίου που δέχεται την ανακοίνωση ως στήλη, ή None.
+        self.host = host
 
     def update(self, live_since: float | None, text: dict | None = None) -> None:
         if live_since is None or live_since == self._shown_for:
             return
         self._shown_for = live_since
+        host = self.host() if self.host is not None else None
+        if host is not None and not (self.popup.isVisible() and not self.popup.embedded):
+            # Όσο τρέχει σενάριο το κείμενο ανακοίνωσης δεν στέλνεται (k14).
+            host.embed_announcement(self.popup)
+            self.popup.begin(None)
+            return
         # Α4: παράθυρο που έμεινε ανοιχτό με κείμενο από την προηγούμενη → νέα εμφάνιση.
         if not self.popup.isVisible() or self.popup.ended:
             self.popup.begin(text)
