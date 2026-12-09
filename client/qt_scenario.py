@@ -334,6 +334,7 @@ class ScenarioWindow(QWidget):
         Το Εφέ φάσματος του σεναρίου σβήνει όσο διαρκεί (§12.31): ένα φάσμα, της ανακοίνωσης."""
         self.announcement = popup
         self.stage.hide_spectrum(True)
+        self.stage.text_basis = self.width()      # κείμενο όχι κάτω από 100 % (απόφαση 9/12)
         footer = self.footer.height() if self.footer.isVisible() else 0
         popup.embed_in(self, round(self.width() * SPLIT), self.height() - footer)
         if not getattr(popup, "_scenario_hooked", False):
@@ -346,6 +347,7 @@ class ScenarioWindow(QWidget):
             return                       # κανονικό παράθυρο ανακοίνωσης, όχι εδώ
         self.announcement = None
         self.stage.hide_spectrum(False)
+        self.stage.text_basis = None
         QTimer.singleShot(0, lambda: popup.embed_in(None))
         self._layout()
         if not self.running and self.ended == "done" and not self.stage.has_content():

@@ -12,6 +12,8 @@ Mockup ``senaria/client/v3``: λευκή σκηνή 16:9, 3×3 περιοχές 
 - Εικόνα / κινούμενη: χωρά στο ``μέγεθος %`` της περιοχής, κρατώντας τις αναλογίες.
 - Εφέ φάσματος: 18 μπάρες (ίδιες με το mockup) από τα επίπεδα του ήχου που παίζει
   (``levels()`` → 18 τιμές 0–1) ή ήπια κίνηση χωρίς ήχο.
+- Κείμενο με ζωντανή ανακοίνωση (σκηνή στενότερη, απόφαση 9/12): αναλογικό αλλά ποτέ κάτω από
+  το 100 %· μικραίνει περισσότερο μόνο αν δεν χωρά στην περιοχή (``split_text_px``).
 - Ζωντανή ανακοίνωση (απόφαση 9/12, §12.31): το Εφέ φάσματος σβήνει (fade 300 ms), ώστε να
   μη φαίνονται δύο φάσματα, και ξαναφαίνεται στο τέλος της αν το βήμα του τρέχει ακόμα.
 - Μεταβάσεις (απόφαση 9/12): fade 600 ms· νέο οπτικό σε περιοχή που επικαλύπτει παλιό → το
@@ -29,7 +31,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath,
                            QPen)
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -112,6 +114,18 @@ def text_px(stage_width: float) -> float:
     from PySide6.QtGui import QFontInfo
     base = QFontInfo(QApplication.font()).pixelSize() or 15
     return base * stage_width / reference_width()
+
+
+def split_text_px(width: float, basis: float, size: float) -> tuple[int, int]:
+    """Κείμενο σε σκηνή που στένεψε για ζωντανή ανακοίνωση (απόφαση χρήστη 9/12/2026).
+
+    (μέγεθος, ελάχιστο) σε px: μικραίνει αναλογικά όπως οι εικόνες, αλλά ποτέ κάτω από ό,τι
+    θα είχε στο 100 % (κείμενα 70–100 % μένουν ίδια). Αν δεν χωρά στο ύψος της περιοχής,
+    μικραίνει μόνο τότε, έως το ``ελάχιστο`` = το απλό αναλογικό (που χωρά πάντα)."""
+    full = text_px(basis) * size / 100
+    proportional = full * width / basis if basis > 0 else full
+    keep = max(proportional, min(full, text_px(basis)))
+    return max(6, round(keep)), max(6, round(proportional))
 
 
 def text_font(stage_width: float, step: dict) -> QFont:
@@ -285,6 +299,9 @@ class ScenarioStage(QWidget):
         # Σβήσιμο του φάσματος στην ανακοίνωση: (από, προς, πότε), σε πραγματικό χρόνο, ώστε
         # να ολοκληρώνεται και όταν το σενάριο κάνει παύση.
         self._spectrum = (1.0, 1.0, 0.0)
+        #: Πλάτος της σκηνής σε πλήρη προβολή όσο αυτή στενεύει για ζωντανή ανακοίνωση (Client)·
+        #: None = πλήρης προβολή. Βλ. ``split_text_px`` (απόφαση 9/12/2026).
+        self.text_basis: float | None = None
         self.timer = QTimer(self)
         self.timer.setInterval(1000 // FPS)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -449,7 +466,8 @@ class ScenarioStage(QWidget):
             area = area_rect(width, height, item.step["area"])
             kind = item.step["type"]
             if kind == "text":
-                self._paint_text(painter, area, item.step, width)
+                basis = self.text_basis if target == QRectF(self.rect()) else None
+                self._paint_text(painter, area, item.step, width, basis)
             elif kind in ("image", "anim"):
                 self._paint_media(painter, area, item, now)
             elif kind == "spectrum":
@@ -458,8 +476,19 @@ class ScenarioStage(QWidget):
         painter.restore()
 
     @staticmethod
-    def _paint_text(painter: QPainter, area: QRectF, step: dict, width: float) -> None:
+    def _paint_text(painter: QPainter, area: QRectF, step: dict, width: float,
+                    basis: float | None = None) -> None:
         font = text_font(width, step)
+        if basis is not None and basis > width:
+            size, smallest = split_text_px(width, basis, step.get("size", 100))
+            wrap = int(Qt.TextFlag.TextWordWrap)
+            text = step.get("text", "")
+            while True:
+                font.setPixelSize(size)
+                needed = QFontMetrics(font).boundingRect(area.toRect(), wrap, text).height()
+                if needed <= area.height() or size <= smallest:
+                    break
+                size = max(smallest, size - 1)
         painter.setFont(font)
         painter.setPen(QColor(TEXT_COLOR))
         flags = ({"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
@@ -553,5 +582,5 @@ class QtScenarioListener(QObject):
         self.event.emit("finished", (stopped,))
 
 
-__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "text_font", "text_px",
+__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "split_text_px", "text_font", "text_px",
            "window_size"]

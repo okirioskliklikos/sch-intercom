@@ -108,6 +108,40 @@ class StageTests(TestCase):
             self.assertAlmostEqual(text_font(width / 2, {"size": 100}).pixelSize(), app_px / 2,
                                    delta=1)
 
+    def test_split_text_never_below_100(self):
+        # Απόφαση 9/12/2026: με ανακοίνωση (σκηνή ~65 %) το κείμενο μικραίνει αναλογικά αλλά
+        # ποτέ κάτω από το 100 %· 70–100 % μένουν ίδια· ελάχιστο (αν δεν χωρά) = αναλογικό.
+        from unittest import mock
+        from shared.ui import scenario_stage as ss
+        with mock.patch.object(ss, "text_px", lambda width: 16 * width / 1000):
+            self.assertEqual(ss.split_text_px(650, 1000, 100), (16, 10))
+            self.assertEqual(ss.split_text_px(650, 1000, 70), (11, 7))
+            self.assertEqual(ss.split_text_px(650, 1000, 150), (16, 16))
+            self.assertEqual(ss.split_text_px(650, 1000, 250), (26, 26))
+
+    def test_split_text_shrinks_only_when_it_does_not_fit(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        from unittest import mock
+        from shared.ui import scenario_stage as ss
+        sizes = []
+        real = QPainter.setFont
+
+        def spy(painter, font):
+            sizes.append(font.pixelSize())
+            real(painter, font)
+        image = QImage(400, 300, QImage.Format.Format_ARGB32)
+        painter = QPainter(image)
+        step = dict(TEXT, size=100)
+        with mock.patch.object(ss, "text_px", lambda width: 20 * width / 1000), \
+                mock.patch.object(QPainter, "setFont", spy):
+            ss.ScenarioStage._paint_text(painter, QRectF(0, 0, 300, 200), step, 650, 1000)
+            ss.ScenarioStage._paint_text(painter, QRectF(0, 0, 60, 20), dict(step, text="α " * 80),
+                                         650, 1000)
+        painter.end()
+        self.assertEqual(sizes[0], 20)                       # χωρά: ίδιο με την πλήρη προβολή
+        self.assertEqual(sizes[1], 13)                       # δεν χωρά: έως το αναλογικό
+
     def test_window_size(self):
         from shared.ui.scenario_stage import window_size
         self.assertEqual(window_size(1366, 728), (1024, 576))
@@ -272,6 +306,7 @@ class WindowTests(TestCase):
         window.on_show(1, TEXT, None, False)
         window.on_show(2, SPECTRUM, None, False)
         self.assertFalse(window.dump()["stage"]["spectrum_hidden"])
+        self.assertIsNone(window.stage.text_basis)
         presence.set_active(True)
         controller.update(123.0, {"id": "x", "mode": "with", "text": "δεν φαίνεται"})
         self.assertTrue(popup.embedded)
@@ -285,6 +320,7 @@ class WindowTests(TestCase):
         # §12.31: ένα φάσμα μόνο, της ανακοίνωσης· το βήμα φάσματος μένει και ξαναφαίνεται.
         self.assertTrue(window.dump()["stage"]["spectrum_hidden"])
         self.assertIn(2, window.dump()["stage"]["visible"])
+        self.assertEqual(window.stage.text_basis, window.width())   # κείμενο ≥ 100 %
         popup.finish()
         QApplication.processEvents()
         self.assertFalse(window.dump()["stage"]["spectrum_hidden"])
