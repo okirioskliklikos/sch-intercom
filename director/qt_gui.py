@@ -1800,6 +1800,11 @@ class GuiRuntime:
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
                                              device=args.device, latency=args.latency,
                                              chimes=self.chimes, log=self.announcement_log)
+        # Σενάρια: εκτέλεση (μόνο όσο εξυπηρετεί ο Κύριος) και Καταγραφές.
+        self.runner = getattr(self.updates, "runner", None)
+        if self.runner is not None:
+            self.runner.history = self.announcement_log
+            self.microphone.sequence.runner = self.runner
         self.window: DirectorWindow | None = None
         self.controller = None
         self.watcher = None

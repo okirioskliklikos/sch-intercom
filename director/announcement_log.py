@@ -40,6 +40,7 @@ FILE = "announcements.jsonl"
 VERSION = 1
 KIND_LIVE = "live"
 KIND_PC = "pc"
+KIND_SCENARIO = "scenario"
 EVENT_APPROVED = "approved"
 EVENT_CHANGE = "change"
 EVENT_REVOKED = "revoked"
@@ -74,6 +75,7 @@ class AnnouncementLog:
         self._lock = threading.Lock()
         self.entries: list[dict] = []
         self.current: dict | None = None
+        self.scenarios: dict[str, dict] = {}     # σενάρια σε εξέλιξη (run → εγγραφή)
         #: Αυξάνει σε κάθε αλλαγή· το GUI ξαναζωγραφίζει μόνο όταν αλλάξει.
         self.revision = 0
 
@@ -183,6 +185,45 @@ class AnnouncementLog:
         self._append(entry)
         return dict(entry)
 
+    # --- σενάρια (docs/scenarios.md §5.2) ------------------------------------------------
+    def scenario_begin(self, run: str, name: str, rooms, source: str = "manual") -> dict:
+        """``kind: "scenario"``: όνομα, αίθουσες (None = όλες), πώς ξεκίνησε (manual/schedule/
+        quick)· στη λήξη ``how`` = done/stopped. Ίδια λογική με τις ανακοινώσεις (γράφεται στην
+        αρχή, ξαναγράφεται στο τέλος)."""
+        entry = {"v": VERSION, "id": run, "kind": KIND_SCENARIO, "start": self.clock(),
+                 "name": str(name), "rooms": sorted(str(r) for r in (rooms or [])),
+                 "all": rooms is None, "source": source}
+        with self._lock:
+            self.scenarios[run] = entry
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
+    def scenario_end(self, run: str, how: str) -> dict | None:
+        with self._lock:
+            entry = self.scenarios.pop(run, None)
+            if entry is None:
+                return None
+            entry["end"] = max(entry["start"], self.clock())
+            entry["how"] = how
+            self.revision += 1
+        self._rewrite()
+        return dict(entry)
+
+    def scenario_skipped(self, name: str, rooms, reason: str) -> dict:
+        """Προγραμματισμένο σενάριο που δεν έτρεξε (π.χ. εκτός ανοχής 15 s)."""
+        now = self.clock()
+        entry = {"v": VERSION, "id": secrets.token_hex(6), "kind": KIND_SCENARIO,
+                 "start": now, "end": now, "name": str(name),
+                 "rooms": sorted(str(r) for r in (rooms or [])), "all": rooms is None,
+                 "source": "schedule", "how": "skipped", "reason": str(reason)}
+        with self._lock:
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
     def change_decided(self, client_id: str, created: float, state: str) -> bool:
         """Η αίτηση αλλαγής απαντήθηκε: ενημερώνεται η γραμμή της (ίδια ``created``)."""
         with self._lock:
@@ -201,8 +242,10 @@ class AnnouncementLog:
     def delete(self, ident: str) -> bool:
         with self._lock:
             before = len(self.entries)
+            running = list(self.scenarios.values())
             self.entries = [entry for entry in self.entries
-                            if entry.get("id") != ident or entry is self.current]
+                            if entry.get("id") != ident or entry is self.current
+                            or any(entry is r for r in running)]
             changed = len(self.entries) != before
             if changed:
                 self.revision += 1

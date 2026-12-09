@@ -90,6 +90,10 @@ class AnnouncementSequence:
         self._timer = None
         self._end_until = 0.0
         self._voice = True          # False όσο είναι ενεργή η σίγαση μικροφώνου
+        #: Σενάρια: director.scenario_runner.ScenarioRunner. Όσο τρέχει σενάριο η ανακοίνωση
+        #: γίνεται χωρίς ήχους έναρξης/λήξης και το σενάριο χαμηλώνει/συνεχίζει/κάνει παύση.
+        self.runner = None
+        self._scenario = False
 
     @property
     def phase(self) -> str:
@@ -106,10 +110,18 @@ class AnnouncementSequence:
                 return 0.0
             return max(0.0, self._end_until - self.clock())
 
-    def start(self, rooms: set[str] | None, text: dict | None = None) -> None:
-        """``text``: Α4, ``{"text": …, "mode": "with"|"end"}`` ή None (χωρίς κείμενο)."""
+    def start(self, rooms: set[str] | None, text: dict | None = None, *,
+              scenario_mode: str | None = None) -> None:
+        """``text``: Α4, ``{"text": …, "mode": "with"|"end"}`` ή None (χωρίς κείμενο).
+
+        ``scenario_mode``: όσο τρέχει σενάριο, η επιλογή του διαλόγου (duck/same/pause)·
+        χωρίς κείμενο και χωρίς ήχους έναρξης/λήξης (απόφαση χρήστη 8/12/2026)."""
         if self.phase != PHASE_IDLE:
             return
+        runner = self.runner
+        scenario = runner is not None and runner.active
+        if scenario:
+            text = None
         frames = []
         if text and text.get("text"):
             frames = encode_text_frames(text["text"], text["mode"])  # ValueError πριν από τα άλλα
@@ -121,7 +133,11 @@ class AnnouncementSequence:
             broadcaster.send_selected(b"".join(frames))
         self._log_begin(rooms, broadcaster, text if frames else None)
         seconds = 0.0
-        if self.chimes is not None:
+        with self._lock:
+            self._scenario = scenario
+        if scenario:
+            runner.announcement_started(scenario_mode or "duck")
+        elif self.chimes is not None:
             try:
                 seconds = self.chimes.start()
             except Exception as exc:  # noqa: BLE001 — χωρίς ήχο η ανακοίνωση γίνεται κανονικά
@@ -191,12 +207,16 @@ class AnnouncementSequence:
         # Πρώτα κλείνει η πύλη: κανένα PCM μετά τη λήξη.
         self.gate.close()
         seconds = 0.0
-        if phase == PHASE_LIVE and self.chimes is not None:
+        with self._lock:
+            scenario, self._scenario = self._scenario, False
+        if phase == PHASE_LIVE and self.chimes is not None and not scenario:
             try:
                 seconds = self.chimes.end()    # πριν από το STREAM_STOP: ακόμη επιλεγμένοι
             except Exception as exc:  # noqa: BLE001
                 _console(f"[Ήχοι] Χωρίς ήχο λήξης: {exc}")
         self.controls.stop()
+        if scenario and self.runner is not None:
+            self.runner.announcement_ended()
         if phase in (PHASE_START, PHASE_LIVE):
             self._log_end()
         if phase == PHASE_START and self.chimes is not None:

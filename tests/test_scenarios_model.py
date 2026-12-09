@@ -21,7 +21,7 @@ def earthquake_steps(audio1="a" * 64, audio2="b" * 64, image="c" * 64):
         {"type": "audio", "start": "after", "file": audio1, "title": "Έναρξη άσκησης σεισμού"},
         {"type": "spectrum", "start": "with", "area": [1, 2, 2, 2]},
         {"type": "image", "start": "with", "file": image, "title": "Κάτω από το θρανίο",
-         "area": [1, 0, 1, 2]},
+         "area": [1, 0, 2, 1]},
         {"type": "wait", "start": "after", "seconds": 60},
         {"type": "clear", "start": "after", "area": [1, 0, 2, 2]},
         {"type": "audio", "start": "after", "file": audio2, "title": "Λήξη άσκησης σεισμού"},

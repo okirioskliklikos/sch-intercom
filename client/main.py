@@ -43,7 +43,7 @@ from shared.discovery import discover_candidates, DISCOVERY_PORT
 from shared.manager_pin import load_pin, save_pin
 from client.install_paths import MANAGER_CERT, Layout, data_dir, load_settings, save_settings
 from client.changes import ChangeController, watch_inbox
-from client.updater import AnnouncementState, Updater, peer_host
+from client.updater import AnnouncementState, BusyState, Updater, peer_host
 from client.sounds import FOLDER as SOUNDS_FOLDER, SoundCache, SoundSync
 from client.supervisor import RESULT_FILE, TRIAL_ENV, send_command
 from shared.update_protocol import UPDATE_PORT
@@ -289,7 +289,8 @@ def pump_frames(
                 drained_at = None
         # Μετά το STREAM_STOP περιμένουμε να αδειάσει η ουρά από το callback.
         # Τα KEEPALIVE ανά 0,5 s δίνουν περιθώριο και για τη latency της κάρτας.
-        if volume is not None and volume.active and not in_announcement and not chime_open:
+        if volume is not None and volume.active and not in_announcement and not chime_open \
+                and not (scenario is not None and scenario.busy):
             if chimes is not None and chimes.busy:
                 drained_at = None      # η ένταση μένει όσο παίζει ήχος έναρξης/λήξης
             elif stop_received_at is not None and jitter.mode == "αναμονή":
@@ -427,6 +428,8 @@ def play_stream(
         # Α3: το παράθυρο μένει όσο υπάρχει φωνή στην ουρά ή παίζει ήχος έναρξης/λήξης.
         presence.attach(lambda: chimes.busy or jitter.mode != "αναμονή")
 
+    if scenario is not None:
+        scenario.volume = volume       # Σενάρια: ίδια ένταση/σίγαση άλλων με τις ανακοινώσεις
     with sd.RawOutputStream(
         samplerate=SAMPLE_RATE,
         channels=CHANNELS,
@@ -461,6 +464,8 @@ def play_stream(
         finally:
             if presence is not None:
                 presence.attach(None)
+            if scenario is not None:
+                scenario.volume = None
             chimes.close()
             if volume is not None:
                 # Δίκτυο/τερματισμός: καλύτερα αποκατάσταση παρά παραμονή σε
@@ -1114,6 +1119,10 @@ def main() -> None:
             status.update(live_since=None)
 
     announcement = AnnouncementState(on_change=on_announcement)
+    players: dict = {"scenario": None}
+    # Σενάρια: όσο τρέχει σενάριο, ούτε ενημερώσεις ούτε λήψεις (όπως στις ανακοινώσεις).
+    busy_state = BusyState(announcement, lambda: players["scenario"] is not None
+                           and players["scenario"].busy)
     layout = Layout()
     try:
         installed = layout.current_version()
@@ -1128,7 +1137,7 @@ def main() -> None:
         worker["updater"] = Updater(layout, ident["client_id"], ident["context"],
                                     server_name=args.tls_server_name, port=args.update_port,
                                     trusted_keys=args.update_trusted_key,
-                                    announcement=announcement,
+                                    announcement=busy_state,
                                     on_state=status.set_update,
                                     **({} if args.update_retry_seconds is None
                                        else {"error_retry": args.update_retry_seconds})).start()
@@ -1182,14 +1191,22 @@ def main() -> None:
     sound_sync = SoundSync(SoundCache(args.identity_file.with_name(SOUNDS_FOLDER)),
                            lambda: ident["client_id"], lambda: ident["context"],
                            server_name=args.tls_server_name, port=args.update_port,
-                           announcement=announcement).start()
+                           announcement=busy_state).start()
     # Σενάρια: κατάλογος της αίθουσας και αρχεία από τον Manager (θύρα 50560).
     from client.scenario_media import FOLDER as SCENARIOS_FOLDER, ScenarioCache, ScenarioSync
     scenario_sync = ScenarioSync(
         ScenarioCache(args.identity_file.with_name(SCENARIOS_FOLDER), sound_sync.cache),
         lambda: ident["client_id"], lambda: ident["context"],
         server_name=args.tls_server_name, port=args.update_port,
-        busy=lambda: announcement.active).start()
+        busy=lambda: busy_state.active).start()
+    # Σενάρια: αναπαραγωγή (ζει όσο ο Client· συνεχίζει τοπικά αν χαθεί η σύνδεση).
+    from client.scenario_player import ScenarioPlayer
+    from shared.mixer import Mixer
+    scenario_player = ScenarioPlayer(
+        scenario_sync.cache, Mixer(device=args.device),
+        announcement=announcement, report=None,
+        end_sound=lambda: sound_sync.cache.file_for_role("end"))
+    players["scenario"] = scenario_player
 
     def on_settings(info: dict) -> None:
         name = info["name"] or socket.gethostname()[:64]
@@ -1281,7 +1298,8 @@ def main() -> None:
                         sound_cache=sound_sync.cache,
                         taps=popup_parts["taps"], presence=popup_parts["presence"],
                         text=on_text,
-                        scenarios=lambda rev: scenario_sync.trigger(manager_host, rev))
+                        scenarios=lambda rev: scenario_sync.trigger(manager_host, rev),
+                        scenario=scenario_player)
         finally:
             changes.disconnected()
             current["connection"] = None
@@ -1295,6 +1313,7 @@ def main() -> None:
     if args.test_report is not None:
         from shared.test_report import TestReport
         test_report = TestReport(args.test_report)
+        scenario_player.report = test_report
     stop = threading.Event()
     epoch = threading.Event()        # τέλος του τρέχοντος βρόχου σύνδεσης (stop ή νέα ταυτότητα)
     reenroll: dict = {"target": None, "code": None}

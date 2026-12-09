@@ -1,0 +1,395 @@
+"""Σενάρια: πραγματική δοκιμή διανομής και εκτέλεσης, PASS/FAIL ανά βήμα, loopback.
+
+Ένας προσωρινός Manager (δοκιμαστικός τόνος αντί για μικρόφωνο) και δύο Clients σε δύο
+αίθουσες. Τα σενάρια γράφονται με ``python -m director.scenarios put`` όσο τρέχει ο Manager
+(ίδια αποθήκευση με τη σελίδα «Σενάρια») και εκτελούνται με την εντολή ``scenario`` της
+κονσόλας του Manager (ίδιος ScenarioRunner με το κουμπί «Εκτέλεση»). Οι Clients γράφουν κάθε
+γεγονός εκτέλεσης στο κρυφό ``--test-report``, οπότε ο συγχρονισμός ελέγχεται με χρόνους.
+Το τελευταίο βήμα παίζει ένα σενάριο στα ηχεία και ρωτά αν ακούστηκε (--no-ear: παράλειψη).
+
+    python tools/scenarios_live_test.py [--no-ear] [--keep]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tests.test_sounds import long_mp3  # noqa: E402
+from tests.test_scenarios_model import png_bytes  # noqa: E402
+from tools.chime_live_test import ChimeDevice, now_us  # noqa: E402
+from tools.install_code_support import wait_approved  # noqa: E402
+from tools.manager_role_live_test import ROOM  # noqa: E402
+from tools.mtls_live_test import JOINED, ROOT, Process, child_env  # noqa: E402
+from tools.sounds_live_test import ROOM2, SoundMachine  # noqa: E402
+from tools import sounds_live_test  # noqa: E402
+
+UPDATE_PORT = 52260
+sounds_live_test.UPDATE_PORT = UPDATE_PORT      # δικές του θύρες, ανεξάρτητες από τα άλλα
+START_SECONDS = 3.2                              # ήχος έναρξης (προκαθορισμένος)
+ALARM_SECONDS = 6.7                              # ένα «τεμάχιο» του long_mp3
+SYNC_LIMIT = 0.3                                 # μέγιστη διαφορά έναρξης μεταξύ Clients (s)
+
+
+class ScenarioDevice(ChimeDevice):
+    @property
+    def scenarios(self) -> Path:
+        return self.dir / "scenarios"
+
+    def catalog(self) -> dict:
+        try:
+            return json.loads((self.scenarios / "catalog.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def names(self) -> set[str]:
+        return {item["name"] for item in self.catalog().get("scenarios", [])}
+
+    def complete(self) -> bool:
+        files = self.catalog().get("files", {})
+        if not files:
+            return False
+        for sha, entry in files.items():
+            if entry["kind"] == "sound":
+                continue                      # ήχοι ανακοινώσεων: στη δική τους μνήμη
+            path = self.scenarios / "files" / f"{sha}.{entry['ext']}"
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+                return False
+        return True
+
+    def scenario_events(self, since_us: int = 0) -> list[dict]:
+        return [e for e in self.events(since_us) if e["ev"] == "scenario"]
+
+
+class LiveTest:
+    def __init__(self, root: Path, ear: bool):
+        self.root = root
+        self.ear = ear
+        self.total = 13 if ear else 12
+        self.m = SoundMachine(root, "manager", 52255, 52256, 52259, 52257, 52267)
+        self.one = ScenarioDevice(root, "Board1").use(self.m)
+        self.two = ScenarioDevice(root, "Board2").use(self.m)
+        self.media = root / "αρχεία"
+        self.media.mkdir()
+        self.results: list[tuple[str, bool, str]] = []
+        self.joined_mark = 0
+
+    # -------------------------------------------------------------- βοηθητικά
+    def step(self, title, function) -> None:
+        try:
+            answer = function()
+            ok, detail = answer if isinstance(answer, tuple) else (bool(answer), "")
+        except Exception as exc:  # noqa: BLE001
+            ok, detail = False, f"{type(exc).__name__}: {exc}"
+        self.results.append((title, ok, detail))
+        print(f"\n{'PASS' if ok else 'FAIL'} {len(self.results):02d}/{self.total}: {title}"
+              + (f" — {detail}" if detail else ""), flush=True)
+
+    def start(self, device: ScenarioDevice) -> Process:
+        process = device.start(self.m.cert)
+        if self.m.director.wait_for(device.client_id, JOINED, since=self.joined_mark,
+                                    timeout=40) is None:
+            raise RuntimeError(f"Ο {device.name} δεν συνδέθηκε")
+        return process
+
+    def cli(self, *args) -> tuple[int, str]:
+        done = subprocess.run([sys.executable, "-m", "director.scenarios", "--registry-file",
+                               str(self.m.registry), *map(str, args)],
+                              cwd=ROOT, env=child_env(), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=90)
+        output = (done.stdout + done.stderr).strip()
+        for line in output.splitlines():
+            print(f"    [director.scenarios] {line}", flush=True)
+        return done.returncode, output
+
+    def put(self, name: str, steps: list[dict], rooms=None) -> int:
+        source = self.media / f"{len(list(self.media.glob('*.json')))}.json"
+        source.write_text(json.dumps({"name": name, "rooms": rooms, "mode": "manual",
+                                      "steps": steps}, ensure_ascii=False), encoding="utf-8")
+        rc, _ = self.cli("put", source)
+        return rc
+
+    def scenario(self, command: str, expect: str, timeout: int = 10) -> bool:
+        return self.m.command(f"scenario {command}", expect, timeout=timeout)
+
+    @staticmethod
+    def ops(events: list[dict], op: str) -> list[dict]:
+        """Γεγονότα ``op``· «end» = τέλος από μόνος του ή «ολοκληρώθηκε» από τον Manager
+        (ο Manager μπορεί να τελειώσει λίγα ms νωρίτερα από την ουρά της κάρτας ήχου)."""
+        if op == "end":
+            return [e for e in events if e["op"] == "end"
+                    or (e["op"] == "stop" and e.get("why") == "done")]
+        return [e for e in events if e["op"] == op]
+
+    def wait_ops(self, devices, op: str, since: int, timeout: float, count: int = 1) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if all(len(self.ops(d.scenario_events(since), op)) >= count for d in devices):
+                return True
+            time.sleep(0.3)
+        return False
+
+    # -------------------------------------------------------------- βήματα
+    def s01(self):
+        ok = self.m.create_identity()
+        self.m.start()
+        return ok, "Manager 127.0.0.1:52255 με δοκιμαστικό τόνο"
+
+    def s02(self):
+        approved = []
+        for device in (self.one, self.two):
+            mark = self.m.director.mark()
+            code = device.enroll(self.m.cert)
+            approved.append(code == 0 and wait_approved(self.m.director, ROOM, device.name,
+                                                        since=mark) is not None)
+        moved = self.m.command(f"set-room {self.two.client_id} {ROOM2}", ROOM2)
+        self.joined_mark = self.m.director.mark()
+        self.start(self.one)
+        self.start(self.two)
+        return all(approved) and moved, f"{self.one.name} στην {ROOM}, {self.two.name} στην {ROOM2}"
+
+    def s03(self):
+        siren2 = long_mp3(self.media, 2, "σειρήνα διπλή.mp3")          # ~13 s
+        siren1 = long_mp3(self.media, 1, "σειρήνα.mp3")                # ~6,7 s
+        long = long_mp3(self.media, 5, "μεγάλο.mp3")                   # ~33 s
+        (self.media / "θρανίο.png").write_bytes(png_bytes())
+        codes = [
+            self.put("Δοκιμή εκτέλεσης", [
+                {"type": "chime_start", "start": "run"},
+                {"type": "audio", "start": "after", "path": siren2.name, "title": "Σειρήνα"},
+                {"type": "image", "start": "with", "path": "θρανίο.png",
+                 "title": "Κάτω από το θρανίο", "area": [0, 0, 2, 1]}]),
+            self.put("Μόνο Γ1", [{"type": "audio", "start": "run", "path": siren1.name}],
+                     rooms=[ROOM]),
+            self.put("Με συνέχεια", [
+                {"type": "audio", "start": "run", "path": siren1.name, "title": "Πρώτο"},
+                {"type": "manual", "start": "after"},
+                {"type": "audio", "start": "after", "path": siren1.name, "title": "Δεύτερο"}]),
+            self.put("Μεγάλο", [{"type": "audio", "start": "run", "path": long.name}]),
+        ]
+        deadline = time.monotonic() + 45
+        want_one = {"Δοκιμή εκτέλεσης", "Μόνο Γ1", "Με συνέχεια", "Μεγάλο"}
+        want_two = want_one - {"Μόνο Γ1"}
+        while time.monotonic() < deadline:
+            if self.one.names() == want_one and self.two.names() == want_two and \
+                    self.one.complete() and self.two.complete():
+                break
+            time.sleep(0.5)
+        ok = codes == [0, 0, 0, 0] and self.one.names() == want_one and \
+            self.two.names() == want_two and self.one.complete() and self.two.complete()
+        return ok, (f"{self.one.name}: {len(self.one.names())} σενάρια, "
+                    f"{self.two.name}: {len(self.two.names())} (χωρίς «Μόνο Γ1»), "
+                    "όλα τα αρχεία με σωστό hash")
+
+    def s04(self):
+        began = now_us()
+        if not self.scenario("run Δοκιμή εκτέλεσης", "Ξεκίνησε «Δοκιμή εκτέλεσης»"):
+            return False, "ο Manager δεν το ξεκίνησε"
+        self.began_s04 = began
+        if not self.wait_ops((self.one, self.two), "audio", began, START_SECONDS + 6, count=2):
+            return False, "δεν ξεκίνησε ο ήχος σε όλους"
+        # γεγονός 0 = ήχος έναρξης, 1 = σειρήνα
+        times = [self.ops(d.scenario_events(began), "audio")[1]["t"] for d in (self.one, self.two)]
+        shows = [len(self.ops(d.scenario_events(began), "show")) for d in (self.one, self.two)]
+        diff = abs(times[0] - times[1]) / 1e6
+        gap = (min(times) - began) / 1e6
+        status = self.scenario("status", "Τρέχει «Δοκιμή εκτέλεσης»")
+        ok = diff <= SYNC_LIMIT and START_SECONDS - 0.3 <= gap <= START_SECONDS + 1.5 \
+            and shows == [1, 1] and status
+        return ok, (f"σειρήνα {gap:.2f} s μετά την εντολή (μετά τον ήχο έναρξης), "
+                    f"διαφορά Clients {diff * 1000:.0f} ms, εικόνα και στους δύο")
+
+    def s05(self):
+        mark = self.m.director.mark()
+        ended = self.wait_ops((self.one, self.two), "end", self.began_s04, 25)
+        logged = self.m.director.wait_for("Ολοκληρώθηκε «Δοκιμή εκτέλεσης»", since=mark,
+                                          timeout=10) is not None
+        took = []
+        for device in (self.one, self.two):
+            end = self.ops(device.scenario_events(self.began_s04), "end")
+            took.append((end[0]["t"] - self.began_s04) / 1e6 if end else 0)
+        expected = START_SECONDS + 2 * ALARM_SECONDS
+        if not ended:
+            return False, " | ".join(str([e["op"] for e in d.scenario_events(self.began_s04)])
+                                     for d in (self.one, self.two))
+        ok = ended and logged and all(expected - 1 <= t <= expected + 3 for t in took)
+        return ok, f"τέλος σε {', '.join(f'{t:.1f}' for t in took)} s (αναμενόμενο ~{expected:.1f})"
+
+    def s06(self):
+        time.sleep(1)
+        began = now_us()
+        self.scenario("run Μόνο Γ1", "Ξεκίνησε «Μόνο Γ1»")
+        played = self.wait_ops((self.one,), "audio", began, 5)
+        time.sleep(1)
+        silent = not self.two.scenario_events(began)
+        done = self.wait_ops((self.one,), "end", began, ALARM_SECONDS + 5)
+        if not (played and silent and done):
+            return False, f"played={played} silent={silent} done={done} " + " | ".join(
+                str([e["op"] for e in d.scenario_events(began)]) for d in (self.one, self.two))
+        return played and silent and done, \
+            f"{self.one.name} το έπαιξε, ο {self.two.name} (άλλη αίθουσα) τίποτα"
+
+    def s07(self):
+        time.sleep(1)
+        began = now_us()
+        self.scenario("run Με συνέχεια", "Ξεκίνησε «Με συνέχεια»")
+        waiting = self.wait_ops((self.one, self.two), "waiting", began, ALARM_SECONDS + 5)
+        status = self.scenario("status", "περιμένει «Συνέχεια»")
+        time.sleep(2)
+        still = not any(self.ops(d.scenario_events(began), "resume") for d in (self.one, self.two))
+        mark = now_us()
+        nexted = self.scenario("next", "[Σενάρια] Συνέχεια")
+        resumed = self.wait_ops((self.one, self.two), "audio", mark, 5)
+        done = self.wait_ops((self.one, self.two), "end", mark, ALARM_SECONDS + 5)
+        ok = waiting and status and still and nexted and resumed and done
+        if not ok:
+            return False, (f"waiting={waiting} status={status} still={still} next={nexted} "
+                           f"resumed={resumed} done={done} · "
+                           + " | ".join(str([e["op"] for e in d.scenario_events(began)])
+                                        for d in (self.one, self.two)))
+        return ok, "σταμάτησε στο ✋ ώσπου να δοθεί «Συνέχεια», μετά έπαιξε το δεύτερο μέρος"
+
+    def s08(self):
+        time.sleep(1)
+        began = now_us()
+        self.big_began = began
+        self.scenario("run Μεγάλο", "Ξεκίνησε «Μεγάλο»")
+        time.sleep(3)
+        mark = now_us()
+        self.m.command("announce --pause", "Ανακοίνωση σε")
+        paused = self.wait_ops((self.one, self.two), "pause", mark, 5)
+        time.sleep(2)
+        self.m.command("announce stop", "Λήξη ανακοίνωσης")
+        resumed = self.wait_ops((self.one, self.two), "resume", mark, 5)
+        time.sleep(1)
+        mark = now_us()
+        self.m.command("announce --duck", "Ανακοίνωση σε")
+        ducked = self.wait_ops((self.one, self.two), "duck", mark, 5)
+        time.sleep(1.5)
+        self.m.command("announce stop", "Λήξη ανακοίνωσης")
+        restored = self.wait_ops((self.one, self.two), "duck", mark, 5, count=2)
+        gains = [e["gain"] for e in self.ops(self.one.scenario_events(mark), "duck")]
+        chimes = [e for e in self.one.events(began) if e["ev"] == "chime"]
+        ok = paused and resumed and ducked and restored and gains[:2] == [25, 100] and not chimes
+        return ok, ("«Παύση»: σταμάτησε και συνέχισε· «Χαμήλωμα»: ένταση 25% και πίσω 100%· "
+                    "χωρίς ήχους έναρξης/λήξης")
+
+    def s09(self):
+        mark = now_us()
+        self.joined_mark = self.m.director.mark()
+        self.start(self.two)
+        joined = self.wait_ops((self.two,), "run", mark, 10)
+        run = self.ops(self.two.scenario_events(mark), "run")
+        audio = self.ops(self.two.scenario_events(mark), "audio")
+        position = run[0]["at"] / 1000 if run else 0
+        ok = joined and position > 5 and audio and audio[0]["offset"] > 5
+        return ok, (f"ο {self.two.name} μπήκε στη μέση: θέση {position:.1f} s, ήχος από "
+                    f"{audio[0]['offset'] if audio else 0:.1f} s")
+
+    def s10(self):
+        mark = now_us()
+        stopped = self.scenario("stop", "[Σενάρια] Διακοπή")
+        got = self.wait_ops((self.one, self.two), "stop", mark, 5)
+        whys = [self.ops(d.scenario_events(mark), "stop")[0]["why"] if got else "—"
+                for d in (self.one, self.two)]
+        # πριν από το τέλος: κανένας Client δεν είχε φτάσει μόνος του στο τέλος
+        early = not any(self.ops(d.scenario_events(self.big_began), "end")
+                        for d in (self.one, self.two))
+        status = self.scenario("status", "Δεν τρέχει σενάριο")
+        ok = stopped and got and whys == ["stopped", "stopped"] and early and status
+        if not ok:
+            return False, f"stop={stopped} clients={got} {whys} early={early} status={status}"
+        return ok, "Διακοπή πριν από το τέλος· οι Clients το έδειξαν ως «διακόπηκε από τη Διεύθυνση»"
+
+    def s11(self):
+        time.sleep(1)
+        path = self.m.registry.parent / "logs" / "announcements.jsonl"
+        entries = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if item.get("kind") == "scenario":
+                entries.append(item)
+        hows = {item["name"]: item.get("how") for item in entries}
+        expected = {"Δοκιμή εκτέλεσης": "done", "Μόνο Γ1": "done", "Με συνέχεια": "done",
+                    "Μεγάλο": "stopped"}
+        good = all(device.process.seen("Traceback") is False for device in (self.one, self.two))
+        alive = all(device.process.proc.poll() is None for device in (self.one, self.two))
+        ok = hows == expected and good and alive and self.m.director.seen("Traceback") is False
+        return ok, f"Καταγραφές: {hows}; χωρίς σφάλματα"
+
+    def s12(self):
+        rc, output = self.cli("export", "Δοκιμή εκτέλεσης", self.media / "δοκιμή.sics")
+        rc2, output2 = self.cli("import", self.media / "δοκιμή.sics")
+        names = self.cli("list")[1]
+        ok = rc == 0 and rc2 == 0 and "Δοκιμή εκτέλεσης (2)" in names
+        return ok, "εξαγωγή .sics και εισαγωγή ως «Δοκιμή εκτέλεσης (2)»"
+
+    def s13(self):
+        print("\n    ▶ Σενάριο «Δοκιμή εκτέλεσης» στα ηχεία: ήχος έναρξης και σειρήνα δύο φορές…",
+              flush=True)
+        self.scenario("run Δοκιμή εκτέλεσης", "Ξεκίνησε")
+        time.sleep(START_SECONDS + 2 * ALARM_SECONDS + 1)
+        answer = input("\nΑκούσατε ντιν-ντον και μετά τη σειρήνα (δύο φορές, χωρίς κενά "
+                       "ή διπλό ήχο); [ν/ο]: ").strip().lower()
+        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+
+    def run(self) -> int:
+        steps = [
+            ("Manager με δοκιμαστικό τόνο", self.s01),
+            ("Δύο Clients σε δύο αίθουσες, εγκεκριμένοι και συνδεδεμένοι", self.s02),
+            ("Νέα σενάρια φτάνουν στους Clients (μόνο όσα αφορούν την αίθουσα)", self.s03),
+            ("Εκτέλεση: ήχος έναρξης, σειρήνα και εικόνα, συγχρονισμένα", self.s04),
+            ("Ολοκλήρωση στη σωστή στιγμή, γραμμένη στον Manager", self.s05),
+            ("Σενάριο μιας αίθουσας: η άλλη δεν κάνει τίποτα", self.s06),
+            ("Χειροκίνητη συνέχεια (✋ και «Συνέχεια»)", self.s07),
+            ("Ανακοίνωση ενώ τρέχει: παύση και χαμήλωμα", self.s08),
+            ("Client που συνδέεται στη μέση μπαίνει στη σωστή θέση", self.s09),
+            ("Διακοπή από τον Manager", self.s10),
+            ("Καταγραφές σεναρίων και σταθερότητα", self.s11),
+            ("Εξαγωγή και εισαγωγή .sics", self.s12),
+        ]
+        if self.ear:
+            steps.append(("Ακρόαση στα ηχεία (ερώτηση)", self.s13))
+        try:
+            for title, function in steps:
+                self.step(title, function)
+        finally:
+            for device in (self.one, self.two):
+                device.stop()
+            self.m.stop()
+        passed = sum(1 for _, ok, _ in self.results if ok)
+        print(f"\nΣΥΝΟΛΟ: {passed}/{self.total} PASS", flush=True)
+        return 0 if passed == self.total else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--no-ear", action="store_true",
+                        help="χωρίς το τελευταίο βήμα (ακρόαση και ερώτηση)")
+    parser.add_argument("--keep", action="store_true", help="κράτα τον προσωρινό φάκελο")
+    args = parser.parse_args()
+    root = Path(tempfile.mkdtemp(prefix="sch-intercom-scenarios-"))
+    print(f"Προσωρινός φάκελος: {root}", flush=True)
+    try:
+        return LiveTest(root, not args.no_ear).run()
+    finally:
+        if not args.keep:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    sys.exit(main())

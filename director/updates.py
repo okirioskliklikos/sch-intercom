@@ -443,6 +443,8 @@ class UpdateServer:
         self.sounds = None
         #: Σενάρια: κατάλογοι και αρχεία στην ίδια θύρα (director.scenario_media).
         self.scenarios = None
+        #: Σενάρια: εκτέλεση (director.scenario_runner)· μόνο όσο εξυπηρετεί ο Κύριος.
+        self.runner = None
 
     def index(self, entry: dict) -> PackageIndex:
         """Manifest του πακέτου της ρύθμισης (μία ανάγνωση ανά εισηγμένο πακέτο)."""
@@ -470,6 +472,8 @@ class UpdateServer:
             self.sounds.attach(broadcaster)
         if broadcaster is not None and self.scenarios is not None:
             self.scenarios.attach(broadcaster)
+        if broadcaster is not None and self.runner is not None:
+            self.runner.attach(broadcaster)
         with self._lock:
             if push is not None:
                 self._push = push
@@ -516,6 +520,8 @@ class UpdateServer:
             self.sounds.detach()
         if self.scenarios is not None:
             self.scenarios.detach()
+        if self.runner is not None:
+            self.runner.detach()
         self.status.flush()
         if listener is not None:
             self.log("[Ενημερώσεις] Η θύρα ενημερώσεων έκλεισε.")
