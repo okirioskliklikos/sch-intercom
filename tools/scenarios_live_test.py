@@ -27,7 +27,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests.test_sounds import long_mp3  # noqa: E402
-from tests.test_scenarios_model import png_bytes  # noqa: E402
+from tools.scenario_window_demo import _demo_image  # noqa: E402
 from tools.chime_live_test import ChimeDevice, now_us  # noqa: E402
 from tools.popup_live_test import PopupDevice  # noqa: E402
 from tools.install_code_support import wait_approved  # noqa: E402
@@ -191,7 +191,8 @@ class LiveTest:
         siren2 = long_mp3(self.media, 2, "σειρήνα διπλή.mp3")          # ~13 s
         siren1 = long_mp3(self.media, 1, "σειρήνα.mp3")                # ~6,7 s
         long = long_mp3(self.media, 5, "μεγάλο.mp3")                   # ~33 s
-        (self.media / "θρανίο.png").write_bytes(png_bytes())
+        # Θρανίο (όχι μαύρο τετράγωνο): στα Windows το παράθυρο φαίνεται στην οθόνη.
+        _demo_image(self.media)
         codes = [
             self.put("Δοκιμή εκτέλεσης", [
                 {"type": "chime_start", "start": "run"},
