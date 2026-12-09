@@ -81,7 +81,7 @@ class HomeTests(unittest.TestCase):
         for _ in range(3):
             self.app.processEvents()
 
-    def test_chip_only_on_home_while_running(self):
+    def test_chip_on_all_pages_while_running(self):
         window = self.window
         chip = window.scenario_chip
         window.refresh()
@@ -96,7 +96,11 @@ class HomeTests(unittest.TestCase):
         window.scenarios_page.on_live = lambda: opened.append(True)
         chip.click()
         self.assertEqual(opened, [True])
-        window.show_page("logs" if "logs" in window.page_keys else "scenarios")
+        for key in window.page_keys:                       # §12.24: σε όλες τις σελίδες
+            window.show_page(key)
+            window.refresh()
+            self.assertTrue(chip.isVisible(), key)
+        self.runner.stop()
         window.refresh()
         self.assertFalse(chip.isVisible())
 

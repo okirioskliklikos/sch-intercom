@@ -221,9 +221,7 @@ class ScenarioViewer(QWidget):
             self.full = scenario
             if kind == "step":
                 step = dict(scenario["steps"][step_index])
-                step["start"], step["delay"] = "run", 0
-                if step["type"] in sc.VISUAL_STEPS:
-                    step["hide"] = None
+                step["start"], step["delay"] = "run", 0      # κρατά το «Σβήνει μετά από» (§12.22)
                 scenario = dict(scenario, steps=[step])
             self.item = store.preview_item(scenario)
             title = STEP_TITLE if kind == "step" else PREVIEW_TITLE
@@ -550,7 +548,8 @@ class ScenarioViewer(QWidget):
             self.play_button.setIcon(icons.icon(
                 "pause" if playing else ("replay" if self.ended else "play"), theme.WHITE,
                 size=_px(16)))
-            self.play_button.setToolTip("Παύση" if playing else "Αναπαραγωγή")
+            self.play_button.setToolTip(
+                "Παύση" if playing else ("Ξανά" if self.ended else "Αναπαραγωγή"))
         if self.kind == "live":
             if self.ended:
                 self._set_label(DONE if self.ended == "done" else STOPPED, None)
@@ -576,6 +575,9 @@ class ScenarioViewer(QWidget):
             status = self.runner.status() if self.runner is not None else None
             if status is not None and not self.ended:
                 self.waiting = status.waiting
+            # Όπως στους Clients (§12.31): όσο γίνεται ζωντανή ανακοίνωση το φάσμα σβήνει.
+            self.stage.hide_spectrum(bool(getattr(self.runner, "live_announcement", False))
+                                     and status is not None)
             self._sync()
         self._refresh_bar()
 

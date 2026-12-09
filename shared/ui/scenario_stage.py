@@ -5,10 +5,15 @@ Mockup ``senaria/client/v3``: λευκή σκηνή 16:9, 3×3 περιοχές 
 φάσματος) πιάνει ένα ορθογώνιο περιοχών, με στοίχιση και μέγεθος. Όλα τα μεγέθη είναι ανάλογα
 του πλάτους της σκηνής, ώστε Client, Προεπισκόπηση και μικρογραφία να δείχνουν το ίδιο.
 
-- Κείμενο: έντονα (600), 100 % = 15 px σε σκηνή πλάτους 1024 px (εύρος 70–250 %).
+- Κείμενο: έντονα (600), 100 % = το μέγεθος του κειμένου της ανακοίνωσης στον Client (γράμματα
+  της εφαρμογής, μαζί με την «Κλίμακα»), όταν η σκηνή έχει το πλάτος του παραθύρου σεναρίου του
+  Client (απόφαση 9/12, §12.13). Σε μικρότερη σκηνή (Προεπισκόπηση, μισή οθόνη στην ανακοίνωση)
+  μικραίνει ανάλογα. Εύρος 70–250 %.
 - Εικόνα / κινούμενη: χωρά στο ``μέγεθος %`` της περιοχής, κρατώντας τις αναλογίες.
 - Εφέ φάσματος: 18 μπάρες (ίδιες με το mockup) από τα επίπεδα του ήχου που παίζει
   (``levels()`` → 18 τιμές 0–1) ή ήπια κίνηση χωρίς ήχο.
+- Ζωντανή ανακοίνωση (απόφαση 9/12, §12.31): το Εφέ φάσματος σβήνει (fade 300 ms), ώστε να
+  μη φαίνονται δύο φάσματα, και ξαναφαίνεται στο τέλος της αν το βήμα του τρέχει ακόμα.
 - Μεταβάσεις (απόφαση 9/12): fade 600 ms· νέο οπτικό σε περιοχή που επικαλύπτει παλιό → το
   παλιό σβήνει ολόκληρο (crossfade)· χωρίς slide/zoom.
 
@@ -32,9 +37,14 @@ from shared import scenario as sc
 from shared.ui import theme
 
 FADE = 0.6                       # s, εμφάνιση/σβήσιμο οπτικών
+#: s, το Εφέ φάσματος σβήνει/ξαναφαίνεται όταν ξεκινά/τελειώνει ζωντανή ανακοίνωση (§12.31)
+SPECTRUM_FADE = 0.3
 PAD = 0.025                      # περιθώριο σκηνής (κλάσμα του πλάτους)
 GAP = 0.015                      # κενό ανάμεσα στις περιοχές
-TEXT_PX = 15 / 1024              # 100 % κειμένου, κλάσμα του πλάτους
+TEXT_PX = 15 / 1024              # εφεδρικό (χωρίς QApplication)
+#: Παράθυρο σεναρίου του Client: κλάσμα της οθόνης (πλάτος) και όριο ύψους.
+WINDOW_FRACTION = 0.75
+WINDOW_MAX_HEIGHT = 0.9
 TEXT_WEIGHT = 600
 TEXT_LINE = 1.3
 TEXT_COLOR = theme.TEXT
@@ -73,10 +83,41 @@ def fit_box(area: QRectF, step: dict, natural: QSize | None) -> QRectF:
     return QRectF(x, y, box_w, box_h)
 
 
+def window_size(width: int, height: int) -> tuple[int, int]:
+    """Μέγεθος παραθύρου σεναρίου (16:9) του Client σε διαθέσιμη περιοχή ``width × height``."""
+    w = round(width * WINDOW_FRACTION)
+    h = round(w * 9 / 16)
+    limit = round(height * WINDOW_MAX_HEIGHT)
+    if h > limit:
+        h = limit
+        w = round(h * 16 / 9)
+    return w, h
+
+
+def reference_width() -> float:
+    """Πλάτος σκηνής στο οποίο το 100 % ισούται με τα γράμματα της εφαρμογής."""
+    from PySide6.QtGui import QGuiApplication
+    screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return 1024.0
+    area = screen.availableGeometry()
+    return float(window_size(area.width(), area.height())[0]) or 1024.0
+
+
+def text_px(stage_width: float) -> float:
+    """px κειμένου 100 % για σκηνή πλάτους ``stage_width``."""
+    app = QApplication.instance()
+    if app is None:
+        return stage_width * TEXT_PX
+    from PySide6.QtGui import QFontInfo
+    base = QFontInfo(QApplication.font()).pixelSize() or 15
+    return base * stage_width / reference_width()
+
+
 def text_font(stage_width: float, step: dict) -> QFont:
     font = QFont(QApplication.font())
     font.setWeight(QFont.Weight(TEXT_WEIGHT))
-    font.setPixelSize(max(6, round(stage_width * TEXT_PX * step.get("size", 100) / 100)))
+    font.setPixelSize(max(6, round(text_px(stage_width) * step.get("size", 100) / 100)))
     return font
 
 
@@ -241,6 +282,9 @@ class ScenarioStage(QWidget):
         self.highlight = None
         self.frozen = False                  # Προεπισκόπηση σε παύση: animations σταματούν
         self._frozen_at: float | None = None
+        # Σβήσιμο του φάσματος στην ανακοίνωση: (από, προς, πότε), σε πραγματικό χρόνο, ώστε
+        # να ολοκληρώνεται και όταν το σενάριο κάνει παύση.
+        self._spectrum = (1.0, 1.0, 0.0)
         self.timer = QTimer(self)
         self.timer.setInterval(1000 // FPS)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -314,6 +358,27 @@ class ScenarioStage(QWidget):
             self._frozen_at = None
         self._changed()
 
+    def spectrum_factor(self, at: float | None = None) -> float:
+        start, target, since = self._spectrum
+        at = time.monotonic() if at is None else at
+        done = min(1.0, max(0.0, (at - since) / SPECTRUM_FADE))
+        return start + (target - start) * done
+
+    @property
+    def spectrum_hidden(self) -> bool:
+        return self._spectrum[1] == 0.0
+
+    def hide_spectrum(self, hidden: bool) -> None:
+        """Ζωντανή ανακοίνωση: σβήνει (True) / ξαναδείχνει (False) τα Εφέ φάσματος."""
+        target = 0.0 if hidden else 1.0
+        if self._spectrum[1] == target:
+            return
+        now = time.monotonic()
+        self._spectrum = (self.spectrum_factor(now), target, now)
+        if self.isVisible() and not self.timer.isActive():
+            self.timer.start()
+        self.update()
+
     def _changed(self) -> None:
         if self.items and self._frozen_at is None and self.isVisible():
             if not self.timer.isActive():
@@ -331,7 +396,8 @@ class ScenarioStage(QWidget):
     def _tick(self) -> None:
         now = self.now()
         self.items = [item for item in self.items if not item.gone(now)]
-        if self._frozen_at is not None or not self._busy(now):
+        fading = time.monotonic() - self._spectrum[2] < SPECTRUM_FADE
+        if not fading and (self._frozen_at is not None or not self._busy(now)):
             self.timer.stop()
         self.update()
 
@@ -372,8 +438,11 @@ class ScenarioStage(QWidget):
             painter.setBrush(fill)
             painter.drawRect(rect)
         now = self.now()
+        spectrum = self.spectrum_factor()
         for item in self.items:
             alpha = item.opacity(now)
+            if item.step["type"] == "spectrum":
+                alpha *= spectrum
             if alpha <= 0:
                 continue
             painter.setOpacity(alpha)
@@ -446,7 +515,8 @@ class ScenarioStage(QWidget):
     def dump(self) -> dict:
         return {"items": [{"key": item.key, "type": item.step["type"],
                            "dying": item.dying is not None} for item in self.items],
-                "visible": self.visible_keys(), "grid": self.grid}
+                "visible": self.visible_keys(), "grid": self.grid,
+                "spectrum_hidden": self.spectrum_hidden}
 
 
 class QtScenarioListener(QObject):
@@ -483,4 +553,5 @@ class QtScenarioListener(QObject):
         self.event.emit("finished", (stopped,))
 
 
-__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "text_font"]
+__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "text_font", "text_px",
+           "window_size"]

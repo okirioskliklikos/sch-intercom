@@ -141,6 +141,18 @@ class ViewerTests(unittest.TestCase):
         viewer.play_button.click()                               # «ξανά»
         self.assertTrue(self.wait_for(lambda: viewer.dump()["visible"] == [0]))
 
+    def test_step_preview_honours_hide_after(self):
+        # §12.22: η Προεπισκόπηση βήματος δείχνει και το «Σβήνει μετά από».
+        draft = {"name": "Σβήσιμο", "rooms": None, "mode": "manual",
+                 "steps": [{"id": "a1b2c3d5", "type": "text", "start": "run", "text": "Χ",
+                            "area": [1, 1, 1, 1], "halign": "center", "valign": "middle",
+                            "size": 100, "hide": 1, "delay": 0}]}
+        viewer = self.viewer("step", scenario=draft, step_index=0)
+        self.assertTrue(self.wait_for(lambda: viewer.dump()["visible"] == [0]))
+        self.assertTrue(self.wait_for(lambda: viewer.dump()["visible"] == [], 4.0),
+                        viewer.dump())
+        self.assertEqual(viewer.play_button.toolTip(), "Ξανά")
+
     def test_unsaved_scenario_from_editor(self):
         draft = {"name": "", "rooms": None, "mode": "manual",
                  "steps": [{"id": "a1b2c3d4", "type": "text", "start": "run", "text": "Χ",

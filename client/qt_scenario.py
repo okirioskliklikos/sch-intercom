@@ -27,10 +27,8 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from shared.ui import icons, theme
-from shared.ui.scenario_stage import QtScenarioListener, ScenarioStage, TEXT_COLOR, TEXT_PX
+from shared.ui.scenario_stage import QtScenarioListener, ScenarioStage, TEXT_COLOR, text_px, window_size
 
-SCREEN_FRACTION = 0.75
-MAX_HEIGHT_FRACTION = 0.9
 WINDOW_FADE_MS = 300
 FOOTER_H = 52                    # px του mockup (σε παράθυρο 1024)
 STEP_COLOR = theme.SCENARIO_STEP
@@ -66,7 +64,7 @@ class _StopView(QWidget):
         icon = width * STOP_ICON
         font = QFont(QApplication.font())
         font.setWeight(QFont.Weight(600))
-        font.setPixelSize(max(8, round(width * TEXT_PX * STOP_TEXT)))
+        font.setPixelSize(max(8, round(text_px(width) * STOP_TEXT)))
         line = font.pixelSize() * 1.4
         gap = width * 18 / 1024
         top = (self.height() - icon - gap - line) / 2
@@ -198,16 +196,10 @@ class ScenarioWindow(QWidget):
     def _fit_to_screen(self) -> None:
         screen = QGuiApplication.primaryScreen()
         if screen is None:
-            width = 1024
-            height_limit = 10_000
+            width, height = 1024, 576
         else:
             area = screen.availableGeometry()
-            width = round(area.width() * SCREEN_FRACTION)
-            height_limit = round(area.height() * MAX_HEIGHT_FRACTION)
-        height = round(width * 9 / 16)
-        if height > height_limit:
-            height = height_limit
-            width = round(height * 16 / 9)
+            width, height = window_size(area.width(), area.height())
         self.setFixedSize(width, height)
 
     def stage_size(self) -> QSize:
@@ -337,8 +329,11 @@ class ScenarioWindow(QWidget):
         return self.isVisible() and self.running
 
     def embed_announcement(self, popup) -> None:
-        """Η ανακοίνωση μπαίνει αριστερά· όταν τελειώσει (``closed``) η σκηνή ξαναπλώνει."""
+        """Η ανακοίνωση μπαίνει αριστερά· όταν τελειώσει (``closed``) η σκηνή ξαναπλώνει.
+
+        Το Εφέ φάσματος του σεναρίου σβήνει όσο διαρκεί (§12.31): ένα φάσμα, της ανακοίνωσης."""
         self.announcement = popup
+        self.stage.hide_spectrum(True)
         footer = self.footer.height() if self.footer.isVisible() else 0
         popup.embed_in(self, round(self.width() * SPLIT), self.height() - footer)
         if not getattr(popup, "_scenario_hooked", False):
@@ -350,6 +345,7 @@ class ScenarioWindow(QWidget):
         if self.announcement is not popup:
             return                       # κανονικό παράθυρο ανακοίνωσης, όχι εδώ
         self.announcement = None
+        self.stage.hide_spectrum(False)
         QTimer.singleShot(0, lambda: popup.embed_in(None))
         self._layout()
         if not self.running and self.ended == "done" and not self.stage.has_content():

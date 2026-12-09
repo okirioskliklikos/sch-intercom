@@ -292,12 +292,27 @@ def duration_text(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+ALL_ROOMS = "Όλες οι αίθουσες"
+ALL_COUNT = "Όλες"
+
+
 def rooms_text(entry: dict) -> str:
+    """Γραμμή αιθουσών κάτω από ανοιχτή γραμμή: «Γ1, Γ2» ή «Όλες οι αίθουσες» (απόφαση 28)."""
     rooms = [str(room) for room in entry.get("rooms") or []]
     if entry.get("all"):
-        return f"Όλες ({len(rooms)})" if rooms else "Όλες"
+        return ALL_ROOMS
     # Τρέχουσα σχολική χρονιά: «Γ1» αντί για «C2627-Γ1» (ui-style «Σύντομη αίθουσα»).
     return ", ".join(short_room(room) for room in rooms) if rooms else "—"
+
+
+def rooms_count(entry: dict) -> str:
+    """Στήλη πριν από τη διάρκεια: «Όλες» / «1 αίθουσα» / «6 αίθουσες» (απόφαση 28)."""
+    if entry.get("all"):
+        return ALL_COUNT
+    count = len(entry.get("rooms") or [])
+    if not count:
+        return ""
+    return "1 αίθουσα" if count == 1 else f"{count} αίθουσες"
 
 
 def groups(entries: list[dict], *, now: float | None = None,
@@ -323,6 +338,7 @@ def groups(entries: list[dict], *, now: float | None = None,
             "id": entry["id"],
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
             "rooms": rooms_text(entry),
+            "count": rooms_count(entry),
             "text": text,
             # Μία γραμμή στη λίστα: οι παράγραφοι ενώνονται με κενό («…» το βάζει το GUI).
             "preview": " ".join(part.strip() for part in text.split("\n") if part.strip())
@@ -379,7 +395,8 @@ def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) 
             "via": entry.get("via", ""),
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
             "rooms": _title(entry.get("room", ""), entry.get("name", "")),
-            "text": text, "preview": text, "state": state, "duration": "", "live": False,
+            "count": "", "text": text, "preview": text, "state": state, "duration": "",
+            "live": False,
             "ref": entry.get("ref", ""), "client_id": entry.get("client_id", "")}
 
 
@@ -406,7 +423,8 @@ def scenario_row(entry: dict) -> dict:
     skipped = entry.get("how") == "skipped"
     return {"id": entry["id"], "kind": KIND_SCENARIO,
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
-            "rooms": rooms_text(entry), "text": "", "preview": text, "live": live,
+            "rooms": rooms_text(entry), "count": rooms_count(entry), "text": "",
+            "preview": text, "live": live,
             "duration": "" if live or skipped else duration_text(entry["end"] - entry["start"])}
 
 

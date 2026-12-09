@@ -23,7 +23,6 @@ MAX_AUDIO_BYTES = 50 * 1024 * 1024
 MAX_AUDIO_SECONDS = 30 * 60
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 MAX_SVG_BYTES = 2 * 1024 * 1024
-MAX_FRAMES = 600
 MAX_SIDE = 1250
 MAX_PIXELS = 60_000_000
 #: Κατάληξη αποθηκευμένου αρχείου → είδος (και τι δέχεται ο Client).
@@ -184,8 +183,6 @@ def _still(path: Path, image, data: bytes) -> Prepared:
 def _animated(path: Path, image, data: bytes) -> Prepared:
     from PIL import Image, ImageSequence
     frames = getattr(image, "n_frames", 1)
-    if frames > MAX_FRAMES:
-        raise MediaError(f"«{path.name}» έχει {frames} καρέ (όριο {MAX_FRAMES}).")
     ext = _PIL_EXT[image.format]
     size = _fit(image.width, image.height)
     if size is None:
@@ -259,5 +256,5 @@ def validate(data: bytes, entry: dict) -> None:
     if image.format not in _PIL_EXT:
         raise unsupported(name, kind)
     frames = getattr(image, "n_frames", 1)
-    if (kind == "anim") != (frames > 1) or frames > MAX_FRAMES:
+    if (kind == "anim") != (frames > 1):
         raise MediaError(f"«{name}»: λάθος είδος εικόνας.")

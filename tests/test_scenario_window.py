@@ -88,8 +88,30 @@ class StageTests(TestCase):
         self.assertAlmostEqual(rect.width(), 1024 - 2 * 25.6, places=3)
         cell = area_rect(1024, 576, [1, 1, 1, 1])
         self.assertAlmostEqual(cell.x(), 25.6 + (1024 - 51.2 - 30.72) / 3 + 15.36, places=3)
-        self.assertEqual(text_font(1024, {"size": 250}).pixelSize(), 38)
-        self.assertEqual(text_font(1024, {"size": 100}).pixelSize(), 15)
+
+    def test_text_100_matches_client_announcement_text(self):
+        # §12.13: 100 % = γράμματα της εφαρμογής (όπως το κείμενο της ανακοίνωσης, με την
+        # «Κλίμακα») στο πλάτος του παραθύρου σεναρίου· μισή σκηνή → μισά γράμματα.
+        from PySide6.QtGui import QFont, QFontInfo
+        from PySide6.QtWidgets import QApplication
+        from shared.ui.scenario_stage import reference_width, text_font
+        original = QApplication.font()
+        self.addCleanup(QApplication.setFont, original)
+        for pt in (12, 15):
+            font = QFont(original)
+            font.setPointSize(pt)
+            QApplication.setFont(font)
+            app_px = QFontInfo(QApplication.font()).pixelSize()
+            width = reference_width()
+            self.assertEqual(text_font(width, {"size": 100}).pixelSize(), app_px)
+            self.assertEqual(text_font(width, {"size": 200}).pixelSize(), 2 * app_px)
+            self.assertAlmostEqual(text_font(width / 2, {"size": 100}).pixelSize(), app_px / 2,
+                                   delta=1)
+
+    def test_window_size(self):
+        from shared.ui.scenario_stage import window_size
+        self.assertEqual(window_size(1366, 728), (1024, 576))
+        self.assertEqual(window_size(2560, 1000), (1600, 900))
 
     def test_overlap_replaces_and_clear(self):
         stage = self.stage()
@@ -119,6 +141,34 @@ class StageTests(TestCase):
         self.assertEqual(stage.items, [])
         stage.show_step(2, TEXT, instant=True)
         self.assertEqual(stage.items[0].opacity(self.clock.now), 1.0)
+
+    def test_spectrum_fades_out_and_back_for_announcement(self):
+        from unittest import mock
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        from shared.ui import scenario_stage as ss
+        stage = self.stage()
+        stage.show_step(1, SPECTRUM, instant=True)
+        stage.show_step(2, TEXT, instant=True)
+        real = [100.0]
+        with mock.patch.object(ss.time, "monotonic", lambda: real[0]):
+            self.assertEqual(stage.spectrum_factor(), 1.0)
+            stage.hide_spectrum(True)
+            real[0] += ss.SPECTRUM_FADE / 2
+            self.assertAlmostEqual(stage.spectrum_factor(), 0.5)
+            stage.hide_spectrum(False)                    # επιστρέφει από εκεί που ήταν
+            self.assertAlmostEqual(stage.spectrum_factor(), 0.5)
+            real[0] += ss.SPECTRUM_FADE
+            self.assertAlmostEqual(stage.spectrum_factor(), 1.0)
+            stage.hide_spectrum(True)
+            real[0] += ss.SPECTRUM_FADE
+            self.assertAlmostEqual(stage.spectrum_factor(), 0.0)
+            image = QImage(320, 180, QImage.Format.Format_ARGB32)
+            image.fill(0)
+            painter = QPainter(image)
+            stage.render_into(painter, QRectF(0, 0, 320, 180))   # φάσμα αόρατο, κείμενο ορατό
+            painter.end()
+        self.assertEqual(stage.visible_keys(), [1, 2])
 
     def test_media_loading_frames_and_svg(self):
         from shared.ui.scenario_stage import load_media
@@ -220,6 +270,8 @@ class WindowTests(TestCase):
                                      else None)
         window.on_started("r1", "Άσκηση", 2)
         window.on_show(1, TEXT, None, False)
+        window.on_show(2, SPECTRUM, None, False)
+        self.assertFalse(window.dump()["stage"]["spectrum_hidden"])
         presence.set_active(True)
         controller.update(123.0, {"id": "x", "mode": "with", "text": "δεν φαίνεται"})
         self.assertTrue(popup.embedded)
@@ -230,8 +282,12 @@ class WindowTests(TestCase):
         self.assertGreater(stage.x(), popup.width())
         self.assertAlmostEqual(stage.width() / stage.height(), 16 / 9, places=1)
         self.assertTrue(window.dump()["announcement"])
+        # §12.31: ένα φάσμα μόνο, της ανακοίνωσης· το βήμα φάσματος μένει και ξαναφαίνεται.
+        self.assertTrue(window.dump()["stage"]["spectrum_hidden"])
+        self.assertIn(2, window.dump()["stage"]["visible"])
         popup.finish()
         QApplication.processEvents()
+        self.assertFalse(window.dump()["stage"]["spectrum_hidden"])
         self.assertFalse(popup.embedded)
         self.assertIsNone(popup.parent())
         self.assertEqual(window.stage.geometry().width(), window.width())

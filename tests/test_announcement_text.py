@@ -266,7 +266,12 @@ class AnnouncementLogTests(unittest.TestCase):
     def test_texts(self):
         self.assertEqual(al.duration_text(132), "2:12")
         self.assertEqual(al.duration_text(3725), "1:02:05")
-        self.assertEqual(al.rooms_text({"all": True, "rooms": ["Α1", "Β1"]}), "Όλες (2)")
+        self.assertEqual(al.rooms_text({"all": True, "rooms": ["Α1", "Β1"]}), "Όλες οι αίθουσες")
+        # Απόφαση 28: στήλη πλήθους αιθουσών.
+        self.assertEqual(al.rooms_count({"all": True, "rooms": ["Α1", "Β1"]}), "Όλες")
+        self.assertEqual(al.rooms_count({"rooms": ["Α1"]}), "1 αίθουσα")
+        self.assertEqual(al.rooms_count({"rooms": ["Α1", "Β1", "Γ1"]}), "3 αίθουσες")
+        self.assertEqual(al.rooms_count({"rooms": []}), "")
         entry = {"start": self.now, "id": "x"}
         self.assertEqual(al.delete_prompt(entry),
                          "Να διαγραφεί η ανακοίνωση της Τετάρτης 2/12, 10:58;")
@@ -383,7 +388,21 @@ class DirectorQtTests(unittest.TestCase):
         row.more.setVisible(True)                       # hover: ίδιο ύψος γραμμής
         self.app.processEvents()
         self.assertEqual(row.height(), height)
-        page.row_widgets[with_text["id"]].copy.click()
+        from PySide6.QtCore import Qt
+        opened = page.row_widgets[with_text["id"]]
+        # Απόφαση 28: πλήθος αιθουσών σε δική του στήλη, διάρκεια «· 1:00», αίθουσες κάτω
+        # από το κείμενο στο κέντρο, κείμενο επιλέξιμο, «Αντιγραφή κειμένου» στο ⋮.
+        self.assertEqual(opened.count.text(), "1 αίθουσα")
+        self.assertEqual(page.row_widgets[plain["id"]].count.text(), "Όλες")
+        self.assertEqual(opened.rooms.text(), "·\u00a0\u00a0Α1\u00a0\u00a0·")
+        self.assertTrue(opened.rooms.alignment() & Qt.AlignmentFlag.AlignHCenter)
+        self.assertTrue(opened.text.textInteractionFlags()
+                        & Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.assertEqual([a.text() for a in opened.more.menu().actions()],
+                         ["Αντιγραφή κειμένου", "Διαγραφή…"])
+        self.assertEqual([a.text() for a in page.row_widgets[plain["id"]].more.menu().actions()],
+                         ["Διαγραφή…"])
+        opened.copy_action.trigger()
         # Πολλές αίθουσες κομμένες με «…»: κλικ στη γραμμή → όλες, ακόμη και χωρίς κείμενο.
         now[0] += 60
         many = log.begin({f"C2627-Γ{i}" for i in range(1, 9)}, all_rooms=False)
@@ -404,8 +423,9 @@ class DirectorQtTests(unittest.TestCase):
         self.assertTrue(row.opened)
         self.assertTrue(row.rooms.wordWrap())
         self.assertEqual(row.rooms.text().replace("\u2011", "-"),
-                         al.rooms_text(log.all()[-1]))
-        self.assertIsNone(row.copy)                     # χωρίς κείμενο: καμία αντιγραφή
+                         f"·\u00a0\u00a0{al.rooms_text(log.all()[-1])}\u00a0\u00a0·")
+        self.assertEqual(row.count.text(), "8 αίθουσες")
+        self.assertIsNone(row.copy_action)              # χωρίς κείμενο: καμία αντιγραφή
         page.toggle(many["id"])
         self.assertFalse(page.row_widgets[many["id"]].opened)
         self.assertEqual(page.dump()["copied"], with_text["id"])

@@ -778,7 +778,7 @@ class DirectorWindow(QMainWindow):
     def refresh_scenario(self) -> None:
         status = self.scenario_status()
         if self.scenario_chip is not None:
-            self.scenario_chip.set_status(status if self.current_page == "home" else None)
+            self.scenario_chip.set_status(status)          # σε όλες τις σελίδες (§12.24)
         if self.quick_bar is not None:
             self.quick_bar.refresh(force=False)
         if hasattr(self, "text_box"):

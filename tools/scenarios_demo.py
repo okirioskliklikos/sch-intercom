@@ -26,7 +26,8 @@ if __package__ in (None, ""):
 
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
          "editor-text", "editor-sched", "editor-add", "exceptions", "preview", "step", "live",
-         "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop", "transfer")
+         "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop", "transfer",
+         "editor-run")
 
 
 class DemoBroadcaster:
@@ -327,7 +328,7 @@ def main() -> int:
         store.set_paused(bell, None)
         if view in ("paused", "pause"):
             store.set_paused(bell, "2026-12-15")
-        if view == "running":
+        if view in ("running", "editor-run"):
             runner.start(quake)
         if view == "steps":
             page.library.opened = quake
@@ -350,6 +351,7 @@ def main() -> int:
             continue
         if view.startswith("editor"):
             page.edit(quake if view != "editor-sched" else store.find("Λήξη ωραρίου")["id"])
+            window.refresh()
             if view == "editor-step":
                 page.editor.toggle_step(1)
             elif view == "editor-text":
