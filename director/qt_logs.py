@@ -169,8 +169,8 @@ class LogRow(QFrame):
             if not has_text:
                 self.text.setObjectName("muted")
             # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
-            self.rooms = _Clickable(f'{ROOMS_LABEL}: '
-                                    + row["rooms"].replace("-", "\u2011"), None)
+            self.rooms = _Clickable(row["rooms"].replace("-", "\u2011"), None)
+            self.rooms.setToolTip(ROOMS_LABEL)
             self.rooms.setObjectName("muted")
             self.rooms.setWordWrap(True)
         else:
@@ -220,7 +220,17 @@ class LogRow(QFrame):
             stack.setContentsMargins(0, 0, 0, 0)
             stack.setSpacing(_px(4))
             stack.addWidget(self.text)
-            stack.addWidget(self.rooms)
+            # Αίθουσες με εικονίδιο «Αίθουσες» αντί για λέξη (σχόλιο χρήστη 9/12/2026).
+            rooms_row = QHBoxLayout()
+            rooms_row.setContentsMargins(0, 0, 0, 0)
+            rooms_row.setSpacing(_px(6))
+            rooms_icon = QLabel()
+            rooms_icon.setPixmap(icons.pixmap("rooms", theme.TEXT_MUTED, _px(14)))
+            rooms_icon.setToolTip(ROOMS_LABEL)
+            rooms_icon.setFixedHeight(self.rooms.fontMetrics().height())
+            rooms_row.addWidget(rooms_icon, 0, Qt.AlignmentFlag.AlignTop)
+            rooms_row.addWidget(self.rooms, 1)
+            stack.addLayout(rooms_row)
             body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         for widget, stretch in ((when, 0), (icon, 0), (body, 1), (duration, 0), (holder, 0)):
             line.addWidget(widget, stretch, top)

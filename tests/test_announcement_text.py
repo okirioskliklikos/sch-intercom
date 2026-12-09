@@ -404,7 +404,7 @@ class DirectorQtTests(unittest.TestCase):
         self.assertTrue(row.opened)
         self.assertTrue(row.rooms.wordWrap())
         self.assertEqual(row.rooms.text().replace("\u2011", "-"),
-                         "Αίθουσες: " + al.rooms_text(log.all()[-1]))
+                         al.rooms_text(log.all()[-1]))
         self.assertIsNone(row.copy)                     # χωρίς κείμενο: καμία αντιγραφή
         page.toggle(many["id"])
         self.assertFalse(page.row_widgets[many["id"]].opened)
