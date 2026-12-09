@@ -23,7 +23,7 @@ from pathlib import Path
 import threading
 import time
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath,
                            QPen)
 from PySide6.QtWidgets import QApplication, QWidget
@@ -449,4 +449,38 @@ class ScenarioStage(QWidget):
                 "visible": self.visible_keys(), "grid": self.grid}
 
 
-__all__ = ["ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "text_font"]
+class QtScenarioListener(QObject):
+    """Γέφυρα νήμα αναπαραγωγής → νήμα Qt (ίδιες μέθοδοι με το shared.scenario_player.
+    ScenarioListener)."""
+
+    event = Signal(str, object)
+
+    def prepare(self, items):
+        self.event.emit("prepare", (items,))
+
+    def started(self, run, name, phases):
+        self.event.emit("started", (run, name, phases))
+
+    def phase(self, number, total, title):
+        self.event.emit("phase", (number, total, title))
+
+    def show(self, key, step, path, *, instant=False):
+        self.event.emit("show", (key, step, path, instant))
+
+    def hide(self, key, *, instant=False):
+        self.event.emit("hide", (key, instant))
+
+    def clear(self, area, *, instant=False):
+        self.event.emit("clear", (area, instant))
+
+    def waiting(self):
+        self.event.emit("waiting", ())
+
+    def paused(self, paused):
+        self.event.emit("paused", (paused,))
+
+    def finished(self, stopped):
+        self.event.emit("finished", (stopped,))
+
+
+__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "text_font"]

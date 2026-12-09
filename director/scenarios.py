@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -382,6 +381,21 @@ class ScenarioStore:
             entries.append(item)
         catalog = {"v": CATALOG_VERSION, "scenarios": entries, "files": files}
         return catalog, sc.digest(catalog)
+
+    def preview_item(self, scenario: dict) -> dict:
+        """Εγγραφή καταλόγου για Προεπισκόπηση (και μη αποθηκευμένου σεναρίου του
+        επεξεργαστή): ίδια μορφή με αυτή που παίζουν οι Clients."""
+        data = dict(scenario)
+        data.setdefault("id", "preview")
+        data.setdefault("name", "")
+        return self._resolve(data, self.doc(), self._sound_items())[0]
+
+    def any_file(self, sha: str) -> Path | None:
+        """Αρχείο για αναπαραγωγή στον Manager: σεναρίου ή ήχος ανακοινώσεων."""
+        path = self.file_path(sha)
+        if path is None and self.sounds is not None:
+            path = self.sounds.path_for_hash(sha)
+        return path
 
     def catalog_entry(self, scenario_id: str) -> tuple[dict, dict] | None:
         """(εγγραφή καταλόγου, αρχεία) ενός σεναρίου· ίδια για όλες τις αίθουσες-αποδέκτες."""

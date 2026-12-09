@@ -5,7 +5,8 @@
 
 Βγάζει (offscreen, χωρίς δίκτυο, σε προσωρινό φάκελο): library.png, steps.png, paused.png,
 running.png, menu.png (⋮ γραμμής), pause.png (διάλογος παύσης), editor.png, editor-step.png,
-editor-text.png, editor-sched.png, editor-add.png.
+editor-text.png, editor-sched.png, editor-add.png, preview.png (Προεπισκόπηση στο 0:21),
+step.png (Προεπισκόπηση βήματος), live.png / wait.png (Ζωντανή προβολή, στο ✋).
 Χωρίς --out ανοίγει το παράθυρο (Linux/Windows) για δοκιμή με το χέρι.
 """
 from __future__ import annotations
@@ -23,10 +24,16 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
-         "editor-text", "editor-sched", "editor-add")
+         "editor-text", "editor-sched", "editor-add", "preview", "step", "live", "wait")
 
 
 class DemoBroadcaster:
+    def __init__(self):
+        self.join_hooks = []
+
+    def send_to(self, _client_ids, _frame):
+        return 0
+
     def status_snapshot(self):
         return [("id-1", "C2627-Γ1", True, 0.1), ("id-2", "C2627-Γ2", True, 0.1)]
 
@@ -182,7 +189,7 @@ def main() -> int:
         use_offscreen()
     from director.gui import DirectorMicrophone
     from director.qt_gui import DirectorWindow, create_application
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QWidget
     app = create_application()
     root = Path(tempfile.mkdtemp(prefix="scenarios-demo-"))
     today = date(2026, 12, 9)
@@ -224,7 +231,47 @@ def main() -> int:
 
     quake = store.find("Άσκηση σεισμού")["id"]
     bell = store.find("Κουδούνι λήξης μαθήματος")["id"]
+    def wait(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.02)
+
     for view in args.view or VIEWS:
+        if view in ("preview", "step", "live", "wait"):
+            from director.scenario_runner import ScenarioRunner
+            if page.viewer is not None:
+                page.viewer.close()
+            if view == "preview":
+                page.open_preview(store.get(quake), None)
+                wait(0.3)
+                page.viewer.seek(21.0)
+                wait(1.2)
+            elif view == "step":
+                page.open_preview(store.get(quake), 8)
+                wait(1.0)
+            else:
+                real = ScenarioRunner(store, log=lambda _s: None)
+                real.attach(broadcaster)
+                page.runner = real
+                target = quake if view == "live" else store.find("Εκκένωση – φωτιά")["id"]
+                real.start(target)
+                if view == "live":
+                    real._run.base -= 21.0          # μόνο για την επίδειξη: στο 0:21
+                page.open_live()
+                wait(2.5 if view == "live" else 9.0)
+            fraction = 0.55 if view in ("live", "wait") else 0.76
+            width = int(args.width * fraction)
+            page.viewer.resize(width, int(width * 9 / 16) + page.viewer.stage.parent()
+                               .findChild(QWidget, "viewerBar").height() + 1)
+            wait(0.3)
+            grab(view, page.viewer)
+            page.viewer.close()
+            if view in ("live", "wait"):
+                page.runner.stop()
+                page.runner.close()
+                page.runner = runner
+            continue
         page.library.opened = None
         if page.editor is not None:
             page._editor_done(True)

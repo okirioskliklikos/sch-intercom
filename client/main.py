@@ -146,7 +146,7 @@ def pump_frames(
     text: Α4, κείμενο της επόμενης ανακοίνωσης ({id, mode, text}), πριν από τον ήχο έναρξης.
     announcement_volume: ένταση ανακοινώσεων (%) από τις Ρυθμίσεις → Ήχοι του Manager.
     scenarios: Σενάρια, το rev του καταλόγου της αίθουσας (λήψη στη θύρα 50560).
-    scenario: Σενάρια, client.scenario_player.ScenarioPlayer (run/pause/duck/stop).
+    scenario: Σενάρια, shared.scenario_player.ScenarioPlayer (run/pause/duck/stop).
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     from shared.announcement_text import TextAssembler
@@ -1200,7 +1200,7 @@ def main() -> None:
         server_name=args.tls_server_name, port=args.update_port,
         busy=lambda: busy_state.active).start()
     # Σενάρια: αναπαραγωγή (ζει όσο ο Client· συνεχίζει τοπικά αν χαθεί η σύνδεση).
-    from client.scenario_player import ScenarioPlayer
+    from shared.scenario_player import ScenarioPlayer
     from shared.mixer import Mixer, SpectrumTap
     spectrum_tap = SpectrumTap()
     scenario_player = ScenarioPlayer(

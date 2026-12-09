@@ -494,6 +494,26 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {PRIMARY};
     font-weight: 600;
 }}
+#roundPlay {{
+    background: {PRIMARY};
+    border: none;
+    border-radius: {px(18)}px;
+}}
+#roundPlay:hover {{
+    background: {PRIMARY_DARK};
+}}
+#squareTool {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#squareTool:checked {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+}}
+#scenarioViewer, #viewerBar {{
+    background: {CARD_BG};
+}}
 #dayChip {{
     padding: {px(4)}px {px(10)}px;
     border: 1px solid {CARD_BORDER};

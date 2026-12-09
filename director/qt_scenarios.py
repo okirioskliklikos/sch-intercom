@@ -1481,8 +1481,10 @@ class ScenariosPage(QStackedWidget):
         self._choose_open = choose_open
         self._choose_save = choose_save
         self.player = player
-        self.on_preview = on_preview
-        self.on_live = on_live
+        self.on_preview = on_preview or self.open_preview
+        self.on_live = on_live or self.open_live
+        self.viewer = None
+        self.mixer_factory = None          # δοκιμές: ψεύτικη κάρτα ήχου στην Προεπισκόπηση
         self.on_exceptions = on_exceptions
         self.today = today
         self.missing_cache: dict[str, list[str]] = {}
@@ -1607,6 +1609,47 @@ class ScenariosPage(QStackedWidget):
                         STOP):
             self.runner.stop()
         self.refresh(force=True)
+
+    # -- Προεπισκόπηση / Ζωντανή προβολή ---------------------------------------------------
+    def _show_viewer(self, viewer) -> None:
+        if self.viewer is not None:
+            self.viewer.close()
+        self.viewer = viewer
+        viewer.closed.connect(lambda v=viewer: self._viewer_closed(v))
+        viewer.show()
+        viewer.raise_()
+        viewer.activateWindow()
+
+    def _viewer_closed(self, viewer) -> None:
+        if self.viewer is viewer:
+            self.viewer = None
+
+    def open_preview(self, scenario: dict, step_index: int | None) -> None:
+        from director.qt_scenario_view import ScenarioViewer
+        if not scenario.get("steps"):
+            self.inform(self, "Προεπισκόπηση", "Το σενάριο δεν έχει βήματα.")
+            return
+        kind = "preview" if step_index is None else "step"
+        self._show_viewer(ScenarioViewer(self.store, kind, scenario=scenario,
+                                         step_index=step_index, parent=self.window(),
+                                         mixer_factory=self.mixer_factory))
+
+    def open_live(self) -> None:
+        from director.qt_scenario_view import ScenarioViewer
+        if self.runner is None or self.runner.status() is None:
+            return
+        if self.viewer is not None and self.viewer.kind == "live" and \
+                self.viewer.run_id == self.runner.status().run:
+            self.viewer.raise_()
+            self.viewer.activateWindow()
+            return
+        try:
+            viewer = ScenarioViewer(self.store, "live", runner=self.runner,
+                                    on_stop=self.ask_stop, parent=self.window(),
+                                    mixer_factory=self.mixer_factory)
+        except ValueError:
+            return
+        self._show_viewer(viewer)
 
     def live_view(self) -> None:
         if self.on_live is not None:

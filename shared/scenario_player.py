@@ -144,6 +144,20 @@ class ScenarioPlayer:
                     "waiting": run.waiting, "paused": run.paused_at is not None,
                     "ended": run.ended}
 
+    def position(self) -> tuple[int, float] | None:
+        """(τμήμα, θέση στο τμήμα σε s) της τρέχουσας εκτέλεσης· None χωρίς εκτέλεση."""
+        with self._lock:
+            run = self._run
+            if run is None:
+                return None
+            if run.paused_at is not None:
+                return run.segment, run.paused_at
+            if run.waiting or run.ended:
+                segments = run.timeline.segments
+                end = segments[run.segment].end if run.segment < len(segments) else 0.0
+                return run.segment, end
+            return run.segment, max(0.0, self.clock() - run.base)
+
     def _event(self, op: str, **fields) -> None:
         if self.report is not None:
             try:

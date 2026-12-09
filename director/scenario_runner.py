@@ -96,6 +96,8 @@ class ScenarioRunner:
         self._run: _Run | None = None
         self._announcing: str | None = None
         self.listeners: list[Callable[[], None]] = []
+        #: (run id, "done"/"stopped") της τελευταίας εκτέλεσης που τελείωσε (Ζωντανή προβολή).
+        self.last_end: tuple[str, str] | None = None
         self._stop = threading.Event()
         self._thread = None
         if thread:
@@ -245,6 +247,7 @@ class ScenarioRunner:
             self._announcing = None
         if run is None:
             return False
+        self.last_end = (run.id, "stopped")
         self._send(run, encode_scenario(op="stop", run=run.id, why="stopped"))
         self.log(f"[Σενάρια] Διακοπή «{run.scenario['name']}»"
                  + (f": {reason}." if reason else "."))
@@ -258,6 +261,7 @@ class ScenarioRunner:
                 return
             self._run = None
             self._announcing = None
+        self.last_end = (run.id, "done")
         self._send(run, encode_scenario(op="stop", run=run.id, why="done"))
         self.log(f"[Σενάρια] Ολοκληρώθηκε «{run.scenario['name']}».")
         self._history_end(run, "done")

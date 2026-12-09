@@ -170,6 +170,8 @@ class Mixer:
         self._wake = threading.Event()
         self._thread = None
         self.error: str | None = None
+        #: Σίγαση μόνο της εξόδου (το «Εφέ φάσματος» συνεχίζει από το tap)· Ζωντανή προβολή.
+        self.muted = False
         if feeder:
             self._thread = threading.Thread(target=self._feed_loop, daemon=True,
                                              name="scenario-mixer")
@@ -306,7 +308,7 @@ class Mixer:
 
     def _callback(self, outdata, frames, _time, _status):
         data = self.mix(frames)
-        outdata[:len(data)] = data
+        outdata[:len(data)] = bytes(len(data)) if self.muted else data
         if self.tap is not None:
             try:
                 self.tap.write(data, RATE)

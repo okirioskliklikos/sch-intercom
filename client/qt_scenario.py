@@ -21,13 +21,13 @@ from __future__ import annotations
 from collections.abc import Callable
 import time
 
-from PySide6.QtCore import QObject, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from shared.ui import icons, theme
-from shared.ui.scenario_stage import ScenarioStage, TEXT_COLOR, TEXT_PX
+from shared.ui.scenario_stage import QtScenarioListener, ScenarioStage, TEXT_COLOR, TEXT_PX
 
 SCREEN_FRACTION = 0.75
 MAX_HEIGHT_FRACTION = 0.9
@@ -48,40 +48,6 @@ CLOSE = "Κλείσιμο"
 
 def step_label(number: int, total: int) -> str:
     return f"Βήμα {number}/{total}" if number and total else ""
-
-
-class QtScenarioListener(QObject):
-    """Γέφυρα νήμα αναπαραγωγής → νήμα Qt (ίδιες μέθοδοι με το client.scenario_player.
-    ScenarioListener)."""
-
-    event = Signal(str, object)
-
-    def prepare(self, items):
-        self.event.emit("prepare", (items,))
-
-    def started(self, run, name, phases):
-        self.event.emit("started", (run, name, phases))
-
-    def phase(self, number, total, title):
-        self.event.emit("phase", (number, total, title))
-
-    def show(self, key, step, path, *, instant=False):
-        self.event.emit("show", (key, step, path, instant))
-
-    def hide(self, key, *, instant=False):
-        self.event.emit("hide", (key, instant))
-
-    def clear(self, area, *, instant=False):
-        self.event.emit("clear", (area, instant))
-
-    def waiting(self):
-        self.event.emit("waiting", ())
-
-    def paused(self, paused):
-        self.event.emit("paused", (paused,))
-
-    def finished(self, stopped):
-        self.event.emit("finished", (stopped,))
 
 
 class _StopView(QWidget):

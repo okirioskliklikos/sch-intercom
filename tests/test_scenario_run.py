@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from client.scenario_player import ScenarioListener, ScenarioPlayer, visible_at
+from shared.scenario_player import ScenarioListener, ScenarioPlayer, visible_at
 from director.scenario_runner import ScenarioRunner, RunnerError
 from director.scenarios import ScenarioStore
 from director.sounds import SoundStore
