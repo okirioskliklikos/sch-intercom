@@ -58,7 +58,10 @@ class DistributionTests(unittest.TestCase):
         stop = threading.Event()
         def serve():
             from shared.update_protocol import parse_scenarios, read_message
-            hello = parse_scenarios(read_message(server_side))
+            try:
+                hello = parse_scenarios(read_message(server_side))
+            except (EOFError, OSError):
+                return          # «current»: ο Client δεν χρειάστηκε σύνδεση
             self.dist.serve(server_side, hello["client_id"], stop)
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
