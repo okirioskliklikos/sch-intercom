@@ -367,7 +367,10 @@ class DirectorQtTests(unittest.TestCase):
         rows = {r["id"]: r for r in page.dump()["rows"]}
         self.assertEqual(rows[plain["id"]]["preview"], al.NO_TEXT)
         self.assertEqual([r["id"] for r in page.dump()["rows"]], [plain["id"], with_text["id"]])
-        page.toggle(plain["id"])                        # χωρίς κείμενο: δεν ανοίγει
+        page.toggle(plain["id"])                        # απόφαση 28: ανοίγει (αίθουσες)
+        rows = {r["id"]: r for r in page.dump()["rows"]}
+        self.assertTrue(rows[plain["id"]]["open"])
+        page.toggle(plain["id"])
         page.toggle(with_text["id"])
         rows = {r["id"]: r for r in page.dump()["rows"]}
         self.assertFalse(rows[plain["id"]]["open"])
@@ -388,8 +391,8 @@ class DirectorQtTests(unittest.TestCase):
         page.refresh()
         self.app.processEvents()
         row = page.row_widgets[many["id"]]
-        self.assertTrue(row.rooms.elided)
-        self.assertGreater(row.text.geometry().left(), row.rooms.geometry().right())
+        self.assertIsNone(row.rooms)                    # απόφαση 28: χωρίς στήλη αιθουσών
+        self.assertTrue(row.expandable)
         from PySide6.QtCore import QPointF, Qt
         from PySide6.QtGui import QMouseEvent
         from PySide6.QtCore import QEvent
@@ -400,7 +403,8 @@ class DirectorQtTests(unittest.TestCase):
         row = page.row_widgets[many["id"]]
         self.assertTrue(row.opened)
         self.assertTrue(row.rooms.wordWrap())
-        self.assertEqual(row.rooms.text().replace("\u2011", "-"), al.rooms_text(log.all()[-1]))
+        self.assertEqual(row.rooms.text().replace("\u2011", "-"),
+                         "Αίθουσες: " + al.rooms_text(log.all()[-1]))
         self.assertIsNone(row.copy)                     # χωρίς κείμενο: καμία αντιγραφή
         page.toggle(many["id"])
         self.assertFalse(page.row_widgets[many["id"]].opened)

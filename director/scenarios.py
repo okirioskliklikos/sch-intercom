@@ -241,6 +241,11 @@ class ScenarioStore:
                         other["name"].casefold() == checked["name"].casefold():
                     raise ScenarioError(f"Υπάρχει ήδη σενάριο με όνομα «{checked['name']}».")
             doc["scenarios"] = [s for s in doc["scenarios"] if s["id"] != checked["id"]]
+            if checked.get("color"):
+                # Ένα γρήγορο κουμπί ανά χρώμα: το χρώμα «μεταφέρεται» (απόφαση 19, 9/12/2026).
+                for other in doc["scenarios"]:
+                    if other.get("color") == checked["color"]:
+                        other["color"] = None
             doc["scenarios"].append(checked)
             self._pending = set()
             self._save(doc)

@@ -33,6 +33,7 @@ DELETE = "Διαγραφή…"
 DELETE_TITLE = "Διαγραφή καταγραφής"
 DELETE_NOTE = "Δεν αναιρείται. Δεν σβήνεται από το Ιστορικό των υπολογιστών των αιθουσών."
 LIVE = "● σε εξέλιξη"
+ROOMS_LABEL = "Αίθουσες"
 TIME_W, ICON_W, ROOMS_W, DURATION_W, MORE_W = 56, 24, 230, 60, 26
 PC_ICONS = {("approved", "clone"): "pc_clone", "approved": "pc_ok", "change": "pc_change",
             "revoked": "pc_revoked"}
@@ -143,40 +144,40 @@ class LogRow(QFrame):
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
         # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).
         has_text = bool(row["text"]) and not self.pc
+        # Απόφαση 28 (9/12/2026): χωρίς στήλη αιθουσών· οι αίθουσες φαίνονται από κάτω με
+        # κλικ στη γραμμή. Οι υπολογιστές γράφουν «αίθουσα · όνομα» στην αρχή του κειμένου.
+        self.rooms = None
         if self.pc:
-            self.rooms = _ElidedClickable(row["rooms"], None)
-            self.rooms.setToolTip(row["rooms"])
+            parts = row["text"].rsplit(" · ", 1)
+            prefix = html.escape(row["rooms"]) + " · "
             if row.get("state") == "pending":
                 # «εκκρεμεί» έντονο κίτρινο-καφέ (mockup)· χωρίς «…» (σύντομο κείμενο).
-                self.text = QLabel(f'{html.escape(row["text"].rsplit(" · ", 1)[0])} · '
+                self.text = QLabel(f'{prefix}{html.escape(parts[0])} · '
                                    f'<b style="color:{theme.PENDING_TEXT}">'
-                                   f'{html.escape(row["text"].rsplit(" · ", 1)[1])}</b>')
+                                   f'{html.escape(parts[1])}</b>')
                 self.text.setTextFormat(Qt.TextFormat.RichText)
                 self.text.setMinimumWidth(1)
                 self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             else:
-                self.text = _ElidedClickable(row["preview"], None)
+                self.text = _ElidedClickable(f'{row["rooms"]} · {row["preview"]}', None)
             self.text.setObjectName("muted")
         elif self.opened:
-            # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
-            self.rooms = _Clickable(row["rooms"].replace("-", "\u2011"), None)
-            self.rooms.setWordWrap(True)
             self.text = _Clickable(row["text"] if has_text else row["preview"], None)
-            self.text.setWordWrap(has_text)
+            self.text.setWordWrap(True)
             self.text.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
             self.text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             if not has_text:
                 self.text.setObjectName("muted")
+            # Αναδίπλωση μόνο μετά από «, », ποτέ μέσα σε όνομα (μη διαιρετό ενωτικό).
+            self.rooms = _Clickable(f'{ROOMS_LABEL}: '
+                                    + row["rooms"].replace("-", "\u2011"), None)
+            self.rooms.setObjectName("muted")
+            self.rooms.setWordWrap(True)
         else:
-            self.rooms = _ElidedClickable(row["rooms"], None)
-            self.rooms.setToolTip(row["rooms"])
             self.text = _ElidedClickable(row["preview"], None)
             self.text.setObjectName("muted")
         if scenario:
             self.text.setToolTip(row["preview"])
-        self.rooms.setFixedWidth(_px(ROOMS_W))
-        self.rooms.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        rooms = self.rooms
         duration = QLabel(LIVE if row["live"] else row["duration"])
         duration.setObjectName("historyLive" if row["live"] else "muted")
         duration.setFixedWidth(_px(DURATION_W))
@@ -211,8 +212,17 @@ class LogRow(QFrame):
             holder_layout.addWidget(self.more)
         if self.go is not None:
             holder_layout.addWidget(self.go)
-        for widget, stretch in ((when, 0), (icon, 0), (rooms, 0), (self.text, 1),
-                                (duration, 0), (holder, 0)):
+        if self.rooms is None:
+            body = self.text
+        else:
+            body = QWidget()
+            stack = QVBoxLayout(body)
+            stack.setContentsMargins(0, 0, 0, 0)
+            stack.setSpacing(_px(4))
+            stack.addWidget(self.text)
+            stack.addWidget(self.rooms)
+            body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for widget, stretch in ((when, 0), (icon, 0), (body, 1), (duration, 0), (holder, 0)):
             line.addWidget(widget, stretch, top)
         outer.addLayout(line)
         self.copy = None
@@ -234,13 +244,8 @@ class LogRow(QFrame):
 
     @property
     def expandable(self) -> bool:
-        """Ανοιχτή γραμμή, κείμενο, ή αίθουσες/κείμενο κομμένα με «…»."""
-        if self.pc:
-            return False
-        if self.opened or self.row["text"]:
-            return True
-        return any(isinstance(label, _ElidedClickable) and label.elided
-                   for label in (self.rooms, self.text))
+        """Κάθε γραμμή ανακοίνωσης/σεναρίου ανοίγει (αίθουσες και όλο το κείμενο)."""
+        return not self.pc       # ανακοινώσεις/σενάρια: κλικ δείχνει τις αίθουσες (απόφαση 28)
 
     def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
         if event.button() == Qt.MouseButton.LeftButton and self.pc:

@@ -26,7 +26,7 @@ if __package__ in (None, ""):
 
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
          "editor-text", "editor-sched", "editor-add", "exceptions", "preview", "step", "live",
-         "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop")
+         "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop", "transfer")
 
 
 class DemoBroadcaster:
@@ -269,6 +269,14 @@ def main() -> int:
                 grab(view)
             runner.current = None
             window.show_page("scenarios")
+            continue
+        if view == "transfer":
+            page.edit(store.find("Εθνικός ύμνος")["id"])
+            shots.clear()
+            page.editor.swatches.buttons["orange"].clicked.emit()
+            grab(view, shots[-1])
+            shots[-1].close()
+            page._editor_done(True)
             continue
         if view == "exceptions":
             page.edit(store.find("Λήξη ωραρίου")["id"])

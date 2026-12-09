@@ -51,6 +51,8 @@ STAYS = "Μένει"
 HIDES = "Σβήνει μετά από"
 ADD_TIME = "Ώρα"
 EXCEPTIONS = "Εξαιρέσεις ({count})…"
+TRANSFER_TITLE = "Γρήγορο κουμπί"
+TRANSFER = "Μεταφορά"
 ALIGN_TIPS = {"left": "Στοίχιση αριστερά", "center": "Στοίχιση στο κέντρο",
               "right": "Στοίχιση δεξιά", "top": "Στοίχιση πάνω", "middle": "Στοίχιση στη μέση",
               "bottom": "Στοίχιση κάτω"}
@@ -86,6 +88,19 @@ def _icon(name: str, color: str = theme.TEXT_MUTED, size: int = 18) -> QLabel:
     label.setAlignment(Qt.AlignmentFlag.AlignCenter)
     label.setStyleSheet("background: transparent;")
     return label
+
+
+def stop_text(name: str) -> str:
+    """Απόφαση 25: ίδιο κείμενο παντού (βιβλιοθήκη, Ζωντανή προβολή, γρήγορο κουμπί)."""
+    return note_text(f"Να σταματήσει το <b>{html.escape(name)}</b> σε όλες τις αίθουσες;",
+                     "Οι αίθουσες θα δουν «Το σενάριο διακόπηκε από τη Διεύθυνση» και θα "
+                     "ακουστεί ο ήχος λήξης.")
+
+
+def note_text(main: str, note: str) -> str:
+    """Κύριο κείμενο και από κάτω γκρι σημείωση, με κενό ανάμεσα (mockup grigora-koumpia)."""
+    return (f'<p style="margin:0">{main}</p><p style="margin:{_px(10)}px 0 0 0; '
+            f'color:{theme.TEXT_MUTED};">{note}</p>')
 
 
 def _pill(text: str, icon: str | None = None, *, tone: str | None = None,
@@ -330,29 +345,39 @@ class AreaPicker(QWidget):
 
 
 class Swatches(QWidget):
-    """«Γρήγορο κουμπί»: χωρίς χρώμα ή ένα από τα 4 χρώματα· τα πιασμένα δεν επιλέγονται."""
+    """«Γρήγορο κουμπί»: χωρίς χρώμα ή ένα από τα 4 χρώματα. ``taken``: χρώμα → όνομα άλλου
+    σεναρίου· φαίνεται αχνό και με κλικ ρωτά ``ask_transfer(όνομα)`` αν θα μεταφερθεί εδώ."""
 
     changed = Signal()
 
-    def __init__(self, value, taken: set[str], parent=None):
+    def __init__(self, value, taken: dict[str, str], parent=None, *,
+                 ask_transfer: Callable[[str], bool] | None = None):
         super().__init__(parent)
         self.value = value
-        self.taken = taken
+        self.taken = dict(taken)
+        self.ask_transfer = ask_transfer
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(_px(8))
         self.buttons: dict = {}
         for key in (None, *COLOR_TOKENS):
             button = _Swatch(key, self)
-            button.setEnabled(key is None or key not in taken or key == value)
-            if not button.isEnabled():
-                button.setToolTip("Το χρώμα έχει ήδη άλλο σενάριο")
+            if self.faded(key):
+                button.setToolTip(f"Το έχει το σενάριο «{self.taken[key]}»")
             button.clicked.connect(lambda k=key: self._pick(k))
             layout.addWidget(button)
             self.buttons[key] = button
         layout.addStretch(1)
 
+    def faded(self, key) -> bool:
+        return key is not None and key in self.taken and key != self.value
+
     def _pick(self, key) -> None:
+        if self.faded(key):
+            if self.ask_transfer is None or not self.ask_transfer(self.taken[key]):
+                return
+            del self.taken[key]
+            self.buttons[key].setToolTip("")
         self.value = key
         for button in self.buttons.values():
             button.update()
@@ -383,7 +408,7 @@ class _Swatch(_Clickable):
             painter.drawLine(inner.bottomLeft(), inner.topRight())
         else:
             color = QColor(COLOR_TOKENS[self.key])
-            if not self.isEnabled():
+            if self.owner.faded(self.key):
                 color.setAlphaF(0.3)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
@@ -860,9 +885,10 @@ class EditorView(QWidget):
         self.mode.changed.connect(self._mode_changed)
         grid.addWidget(_label("Εκτέλεση", "muted"), 2, 0)
         grid.addWidget(self.mode, 2, 1)
-        taken = {s.get("color") for s in self.store.scenarios()
+        taken = {s["color"]: s["name"] for s in self.store.scenarios()
                  if s.get("color") and s["id"] != self.scenario.get("id")}
-        self.swatches = Swatches(self.scenario.get("color"), taken)
+        self.swatches = Swatches(self.scenario.get("color"), taken,
+                                 ask_transfer=self._ask_transfer)
         self.swatches.changed.connect(lambda: self.scenario.update(color=self.swatches.value))
         self.color_label = _label("Γρήγορο κουμπί", "muted")
         grid.addWidget(self.color_label, 3, 0)
@@ -999,6 +1025,15 @@ class EditorView(QWidget):
         ticked = len([e for e in self.scenario["schedule"].get("exceptions", []) if e in ids])
         count = f"{ticked} από {total}" if total else "0"
         self.exceptions_button.setText(EXCEPTIONS.format(count=count))
+
+    def _ask_transfer(self, owner: str) -> bool:
+        """Απόφαση 19: πιασμένο χρώμα → μεταφορά από το άλλο σενάριο (με την Αποθήκευση)."""
+        return self.page.confirm(
+            TRANSFER_TITLE,
+            note_text(f"Το χρώμα το έχει το σενάριο <b>{html.escape(owner)}</b>. "
+                      "Να μεταφερθεί εδώ;",
+                      f"Το σενάριο {html.escape(owner)} θα μείνει χωρίς γρήγορο κουμπί."),
+            TRANSFER, danger=False)
 
     def edit_exceptions(self) -> None:
         """«Εξαιρέσεις (N από M)…»: η κοινή λίστα περιόδων· εδώ τσεκάρονται όσες ισχύουν."""
@@ -1614,10 +1649,7 @@ class ScenariosPage(QStackedWidget):
         status = self.status()
         if status is None:
             return
-        if self.confirm("Διακοπή σεναρίου",
-                        f"Να διακοπεί το σενάριο <b>{html.escape(status.name)}</b>;<br>"
-                        "Στις αίθουσες θα φανεί «Το σενάριο διακόπηκε από τη Διεύθυνση».",
-                        STOP):
+        if self.confirm("Διακοπή σεναρίου", stop_text(status.name), STOP):
             self.runner.stop()
         self.refresh(force=True)
 
