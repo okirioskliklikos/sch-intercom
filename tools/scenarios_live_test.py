@@ -337,12 +337,15 @@ class LiveTest:
         self.joined_mark = self.m.director.mark()
         self.start(self.two)
         joined = self.wait_ops((self.two,), "run", mark, 10)
+        # Το «audio» γράφεται μετά το άνοιγμα και τη μετάβαση στη μέση του MP3 (στα Windows
+        # αργότερα από το «run»): το περιμένουμε κι αυτό, αντί να διαβάσουμε αμέσως.
+        self.wait_ops((self.two,), "audio", mark, 10)
         run = self.ops(self.two.scenario_events(mark), "run")
         audio = self.ops(self.two.scenario_events(mark), "audio")
         position = run[0]["at"] / 1000 if run else 0
         ok = joined and position > 5 and audio and audio[0]["offset"] > 5
-        return ok, (f"ο {self.two.name} μπήκε στη μέση: θέση {position:.1f} s, ήχος από "
-                    f"{audio[0]['offset'] if audio else 0:.1f} s")
+        sound = f"{audio[0]['offset']:.1f} s" if audio else "— (δεν ξεκίνησε ήχος)"
+        return ok, f"ο {self.two.name} μπήκε στη μέση: θέση {position:.1f} s, ήχος από {sound}"
 
     def s10(self):
         mark = now_us()
