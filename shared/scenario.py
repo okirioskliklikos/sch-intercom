@@ -293,6 +293,11 @@ def cell_name(row: int, col: int) -> str:
     return f"{ROW_NAMES[row]}-{COL_NAMES[col]}"
 
 
+def overlaps(a, b) -> bool:
+    """Δύο ορθογώνια περιοχές ``[r0, c0, r1, c1]`` έχουν κοινό κελί."""
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
 def area_label(area) -> str:
     if area is None:
         return "Όλες"

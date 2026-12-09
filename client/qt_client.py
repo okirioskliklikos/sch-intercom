@@ -1144,7 +1144,8 @@ class ClientTray(QObject):
                  on_scale: Callable[[int], None] | None = None,
                  dialog_hook: Callable[[QDialog], int] | None = None,
                  popup: dict | None = None,
-                 on_code: Callable[[str], object] | None = None):
+                 on_code: Callable[[str], object] | None = None,
+                 scenario: dict | None = None):
         super().__init__()
         self.status = status
         self.history = history
@@ -1203,6 +1204,7 @@ class ClientTray(QObject):
         self.bridge.changed.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
         # Α3: παράθυρο ανακοίνωσης (μόνο αν υπάρχουν τα μέρη του: GUI + numpy).
         self.popup_parts = popup if popup and popup.get("choice") is not None else None
+        self.scenario_window = None
         self.popup = None
         self.popup_controller = None
         self.toasts: list[tuple[str, str]] = []
@@ -1220,6 +1222,18 @@ class ClientTray(QObject):
             else:
                 print(f"[Client] OpenGL: {self.gl['renderer']} ({self.gl['vendor']}, "
                       f"{self.gl['version']})", flush=True)
+        # Σενάρια: παράθυρο σεναρίου (το ScenarioPlayer στέλνει τα γεγονότα του με σήμα).
+        if scenario is not None and scenario.get("player") is not None:
+            from client.qt_scenario import QtScenarioListener, ScenarioWindow, connect
+            self.scenario_window = ScenarioWindow(levels=scenario.get("levels"))
+            self.scenario_listener = QtScenarioListener()
+            connect(self.scenario_window, self.scenario_listener)
+            self.scenario_listener.event.connect(lambda *_: self.write_dump(),
+                                                 Qt.ConnectionType.QueuedConnection)
+            scenario["player"].listener = self.scenario_listener
+            self.scenario_window.closed.connect(self.write_dump)
+            if self.popup_controller is not None:
+                self.popup_controller.host = self._scenario_host
         status.add_listener(self.notify)
         self.refresh()
         if tray_available:
@@ -1233,11 +1247,16 @@ class ClientTray(QObject):
         self.popup = AnnouncementPopup(parts["taps"], parts["choice"], parts["presence"],
                                        scale=_metrics.scale, gl=parts.get("gl"))
         shown_for = self.popup_controller._shown_for if self.popup_controller else None
-        self.popup_controller = PopupController(self.popup)
+        self.popup_controller = PopupController(self.popup, host=self._scenario_host)
         self.popup_controller._shown_for = shown_for
         self.popup.closed.connect(self.write_dump)
         # Για τις πραγματικές δοκιμές: dump μία φορά το δευτερόλεπτο όσο φαίνεται.
         self.popup.timer.timeout.connect(self._popup_tick)
+
+    def _scenario_host(self):
+        """Σενάρια (c1): το παράθυρο σεναρίου δέχεται την ανακοίνωση όσο φαίνεται."""
+        window = getattr(self, "scenario_window", None)
+        return window if window is not None and window.wants_announcement() else None
 
     def _popup_tick(self) -> None:
         from client.popup import FPS
@@ -1417,6 +1436,8 @@ class ClientTray(QObject):
             "window": self.window.dump(),
             "state": self.status.snapshot()["state"],
             "popup": self.popup.dump() if self.popup is not None else None,
+            "scenario": self.scenario_window.dump() if self.scenario_window is not None
+            else None,
             "animation": self.popup_parts["choice"].snapshot()
             if self.popup_parts is not None else None,
             "toasts": [list(item) for item in self.toasts],
@@ -1441,11 +1462,12 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
              on_change: Callable[[str, str], object] | None = None,
              on_scale: Callable[[int], None] | None = None,
              popup: dict | None = None,
-             on_code: Callable[[str], object] | None = None) -> int:
+             on_code: Callable[[str], object] | None = None,
+             scenario: dict | None = None) -> int:
     """Qt στο κύριο thread, ``network`` σε thread εργασίας· επιστρέφει όταν τελειώσει."""
     app = setup_application(ui_scale=status.snapshot().get("scale"))
     tray = ClientTray(status, history, dump_file=dump_file, on_change=on_change,
-                      on_scale=on_scale, popup=popup, on_code=on_code)
+                      on_scale=on_scale, popup=popup, on_code=on_code, scenario=scenario)
     if show_window:
         tray.open_window()
     bridge = tray.bridge

@@ -31,6 +31,50 @@ def _sounddevice_output(device):
     return open_stream
 
 
+class SpectrumTap:
+    """Ό,τι παίζει ο μίκτης → 18 επίπεδα 0–1 για το «Εφέ φάσματος» (λογαριθμικές ζώνες)."""
+
+    BANDS = 18
+    WINDOW = 2048
+    STALE = 0.25
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._samples = np.zeros(self.WINDOW, dtype=np.float32)
+        self._rate = RATE
+        self._at = -1e9
+        edges = np.geomspace(80, 8000, self.BANDS + 1)
+        freqs = np.fft.rfftfreq(self.WINDOW, 1 / RATE)
+        self._bins = [(int(np.searchsorted(freqs, lo)), max(int(np.searchsorted(freqs, lo)) + 1,
+                                                            int(np.searchsorted(freqs, hi))))
+                      for lo, hi in zip(edges[:-1], edges[1:])]
+        self._window = np.hanning(self.WINDOW).astype(np.float32)
+
+    def write(self, data: bytes, rate: int = RATE) -> None:
+        block = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+        with self._lock:
+            if len(block) >= self.WINDOW:
+                self._samples = block[-self.WINDOW:].copy()
+            else:
+                self._samples = np.concatenate((self._samples[len(block):], block))
+            self._rate = rate
+            self._at = self.clock()
+
+    def levels(self) -> list[float]:
+        with self._lock:
+            if self.clock() - self._at > self.STALE:
+                return [0.0] * self.BANDS
+            samples = self._samples.copy()
+        spectrum = np.abs(np.fft.rfft(samples * self._window)) / (self.WINDOW / 4)
+        out = []
+        for lo, hi in self._bins:
+            value = float(spectrum[lo:hi].max()) if hi > lo else 0.0
+            db = 20 * np.log10(max(value, 1e-6))
+            out.append(max(0.0, min(1.0, (db + 60) / 60)))
+        return out
+
+
 class _Voice:
     def __init__(self, key, data: bytes, offset: float, gain: float, fade_in: bool):
         import miniaudio

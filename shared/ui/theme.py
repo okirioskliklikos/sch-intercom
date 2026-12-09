@@ -49,6 +49,11 @@ CODE_BOX_BG = "#f3f7fc"        # πλαίσιο μεγάλου κωδικού ε
 CODE_BOX_BORDER = "#c9d8ec"
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
+#: Σενάρια: μπάρες του «Εφέ φάσματος» (mockup client/v3), πλέγμα περιοχών, «Βήμα 2/5».
+SCENARIO_BAR = "#6d28d9"
+SCENARIO_BAR_LIGHT = "#a78bfa"
+SCENARIO_GRID = "#c7d2e0"
+SCENARIO_STEP = "#9aa3ad"
 
 #: Όνομα token όπως στο ui-style.md → τιμή.
 TOKENS: dict[str, str] = {
@@ -74,6 +79,10 @@ TOKENS: dict[str, str] = {
     "pending_text": PENDING_TEXT,
     "pending_light": PENDING_LIGHT,
     "spectrum": SPECTRUM,
+    "scenario_bar": SCENARIO_BAR,
+    "scenario_bar_light": SCENARIO_BAR_LIGHT,
+    "scenario_grid": SCENARIO_GRID,
+    "scenario_step": SCENARIO_STEP,
     "ok_light": OK_LIGHT,
     "ok_border": OK_BORDER,
     "ok_text": OK_TEXT,

@@ -24,6 +24,8 @@ STOP_FADE = 0.15
 class ScenarioListener:
     """Ό,τι χρειάζεται να δείξει το παράθυρο σεναρίου (κενές υλοποιήσεις)."""
 
+    def prepare(self, items: list) -> None:
+        """Στην αρχή: [(βήμα, διαδρομή ή None), ...] όλων των οπτικών, για προφόρτωση."""
     def started(self, run: str, name: str, phases: int) -> None: ...
     def phase(self, number: int, total: int, title: str) -> None: ...
     def show(self, key: int, step: dict, path, *, instant: bool = False) -> None: ...
@@ -86,8 +88,7 @@ def visible_at(timeline: sc.Timeline, segment: int, position: float) -> list[sc.
     return visible
 
 
-def overlaps(a, b) -> bool:
-    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+overlaps = sc.overlaps
 
 
 class ScenarioPlayer:
@@ -198,6 +199,9 @@ class ScenarioPlayer:
             self.log(f"[Σενάρια] Εκτέλεση «{run.name}» (τμήμα {run.segment + 1}, "
                      f"θέση {sc.time_text(position)}).")
             self._event("run", sid=data["sid"], seg=run.segment, at=data["at"])
+            self.listener.prepare([(row.step, self._path(row.step))
+                                   for row in run.timeline.rows
+                                   if row.step["type"] in sc.VISUAL_STEPS])
             self.listener.started(run.id, run.name, run.timeline.phases)
         else:
             self._event("resume", seg=run.segment, at=data["at"])

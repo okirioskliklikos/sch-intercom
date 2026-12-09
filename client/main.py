@@ -1201,9 +1201,10 @@ def main() -> None:
         busy=lambda: busy_state.active).start()
     # Σενάρια: αναπαραγωγή (ζει όσο ο Client· συνεχίζει τοπικά αν χαθεί η σύνδεση).
     from client.scenario_player import ScenarioPlayer
-    from shared.mixer import Mixer
+    from shared.mixer import Mixer, SpectrumTap
+    spectrum_tap = SpectrumTap()
     scenario_player = ScenarioPlayer(
-        scenario_sync.cache, Mixer(device=args.device),
+        scenario_sync.cache, Mixer(device=args.device, tap=spectrum_tap),
         announcement=announcement, report=None,
         end_sound=lambda: sound_sync.cache.file_for_role("end"))
     players["scenario"] = scenario_player
@@ -1512,7 +1513,8 @@ def main() -> None:
             else:
                 run_tray(status, history, network, stop=stop_network, dump_file=args.status_dump,
                          show_window=args.show_window, on_change=handle_change,
-                         on_scale=set_scale, popup=popup_parts, on_code=submit_code)
+                         on_scale=set_scale, popup=popup_parts, on_code=submit_code,
+                         scenario={"player": scenario_player, "levels": spectrum_tap.levels})
                 print("Ο Client τερματίστηκε.", flush=True)
                 return
         network()

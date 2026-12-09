@@ -28,6 +28,7 @@ if __package__ in (None, ""):
 from tests.test_sounds import long_mp3  # noqa: E402
 from tests.test_scenarios_model import png_bytes  # noqa: E402
 from tools.chime_live_test import ChimeDevice, now_us  # noqa: E402
+from tools.popup_live_test import PopupDevice  # noqa: E402
 from tools.install_code_support import wait_approved  # noqa: E402
 from tools.manager_role_live_test import ROOM  # noqa: E402
 from tools.mtls_live_test import JOINED, ROOT, Process, child_env  # noqa: E402
@@ -39,6 +40,7 @@ sounds_live_test.UPDATE_PORT = UPDATE_PORT      # δικές του θύρες, 
 START_SECONDS = 3.2                              # ήχος έναρξης (προκαθορισμένος)
 ALARM_SECONDS = 6.7                              # ένα «τεμάχιο» του long_mp3
 SYNC_LIMIT = 0.3                                 # μέγιστη διαφορά έναρξης μεταξύ Clients (s)
+WINDOWS = sys.platform.startswith("win")
 
 
 class ScenarioDevice(ChimeDevice):
@@ -71,13 +73,36 @@ class ScenarioDevice(ChimeDevice):
         return [e for e in self.events(since_us) if e["ev"] == "scenario"]
 
 
+class WindowDevice(ScenarioDevice, PopupDevice):
+    """Client με tray και παράθυρο σεναρίου· ``--status-dump`` δείχνει τι φαίνεται.
+    Στα Windows (ή με οθόνη) στην πραγματική οθόνη, αλλιώς offscreen."""
+
+    visible = WINDOWS or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+    def window(self) -> dict:
+        return ((self.dump() or {}).get("scenario")) or {}
+
+    def wait_window(self, check, timeout: float = 8.0) -> tuple[bool, dict]:
+        deadline = time.monotonic() + timeout
+        seen = {}
+        while time.monotonic() < deadline:
+            seen = self.window()
+            try:
+                if check(seen):
+                    return True, seen
+            except (KeyError, TypeError):
+                pass
+            time.sleep(0.25)
+        return False, seen
+
+
 class LiveTest:
     def __init__(self, root: Path, ear: bool):
         self.root = root
         self.ear = ear
         self.total = 13 if ear else 12
         self.m = SoundMachine(root, "manager", 52255, 52256, 52259, 52257, 52267)
-        self.one = ScenarioDevice(root, "Board1").use(self.m)
+        self.one = WindowDevice(root, "Board1").use(self.m)
         self.two = ScenarioDevice(root, "Board2").use(self.m)
         self.media = root / "αρχεία"
         self.media.mkdir()
@@ -175,7 +200,9 @@ class LiveTest:
                 {"type": "audio", "start": "run", "path": siren1.name, "title": "Πρώτο"},
                 {"type": "manual", "start": "after"},
                 {"type": "audio", "start": "after", "path": siren1.name, "title": "Δεύτερο"}]),
-            self.put("Μεγάλο", [{"type": "audio", "start": "run", "path": long.name}]),
+            self.put("Μεγάλο", [
+                {"type": "audio", "start": "run", "path": long.name},
+                {"type": "text", "start": "with", "text": "Μεγάλη δοκιμή", "area": [0, 0, 0, 2]}]),
         ]
         deadline = time.monotonic() + 45
         want_one = {"Δοκιμή εκτέλεσης", "Μόνο Γ1", "Με συνέχεια", "Μεγάλο"}
@@ -204,10 +231,14 @@ class LiveTest:
         diff = abs(times[0] - times[1]) / 1e6
         gap = (min(times) - began) / 1e6
         status = self.scenario("status", "Τρέχει «Δοκιμή εκτέλεσης»")
+        shown, window = self.one.wait_window(
+            lambda w: w["visible"] and w["step"] == "Βήμα 2/2" and w["stage"]["visible"])
         ok = diff <= SYNC_LIMIT and START_SECONDS - 0.3 <= gap <= START_SECONDS + 1.5 \
-            and shows == [1, 1] and status
+            and shows == [1, 1] and status and shown
         return ok, (f"σειρήνα {gap:.2f} s μετά την εντολή (μετά τον ήχο έναρξης), "
-                    f"διαφορά Clients {diff * 1000:.0f} ms, εικόνα και στους δύο")
+                    f"διαφορά Clients {diff * 1000:.0f} ms, εικόνα και στους δύο· παράθυρο "
+                    f"«{window.get('name')}» {window.get('width')}×{window.get('height')} "
+                    f"με «{window.get('step')}»")
 
     def s05(self):
         mark = self.m.director.mark()
@@ -219,11 +250,16 @@ class LiveTest:
             end = self.ops(device.scenario_events(self.began_s04), "end")
             took.append((end[0]["t"] - self.began_s04) / 1e6 if end else 0)
         expected = START_SECONDS + 2 * ALARM_SECONDS
+        footer, window = self.one.wait_window(
+            lambda w: w["visible"] and w["footer"].startswith("Ολοκληρώθηκε · "))
+        if not footer:
+            return False, f"παράθυρο στο τέλος: {window}"
         if not ended:
             return False, " | ".join(str([e["op"] for e in d.scenario_events(self.began_s04)])
                                      for d in (self.one, self.two))
         ok = ended and logged and all(expected - 1 <= t <= expected + 3 for t in took)
-        return ok, f"τέλος σε {', '.join(f'{t:.1f}' for t in took)} s (αναμενόμενο ~{expected:.1f})"
+        return ok, (f"τέλος σε {', '.join(f'{t:.1f}' for t in took)} s (αναμενόμενο "
+                    f"~{expected:.1f})· η εικόνα μένει με «{window['footer']}»")
 
     def s06(self):
         time.sleep(1)
@@ -233,11 +269,12 @@ class LiveTest:
         time.sleep(1)
         silent = not self.two.scenario_events(began)
         done = self.wait_ops((self.one,), "end", began, ALARM_SECONDS + 5)
-        if not (played and silent and done):
-            return False, f"played={played} silent={silent} done={done} " + " | ".join(
+        hidden = not self.one.window().get("visible", True)
+        if not (played and silent and done and hidden):
+            return False, f"played={played} silent={silent} done={done} hidden={hidden} " + " | ".join(
                 str([e["op"] for e in d.scenario_events(began)]) for d in (self.one, self.two))
-        return played and silent and done, \
-            f"{self.one.name} το έπαιξε, ο {self.two.name} (άλλη αίθουσα) τίποτα"
+        return True, (f"{self.one.name} το έπαιξε (μόνο ήχος: χωρίς παράθυρο), ο {self.two.name} "
+                      "(άλλη αίθουσα) τίποτα")
 
     def s07(self):
         time.sleep(1)
@@ -275,14 +312,21 @@ class LiveTest:
         mark = now_us()
         self.m.command("announce --duck", "Ανακοίνωση σε")
         ducked = self.wait_ops((self.one, self.two), "duck", mark, 5)
+        embedded, window = self.one.wait_window(lambda w: w["announcement"])
         time.sleep(1.5)
         self.m.command("announce stop", "Λήξη ανακοίνωσης")
         restored = self.wait_ops((self.one, self.two), "duck", mark, 5, count=2)
         gains = [e["gain"] for e in self.ops(self.one.scenario_events(mark), "duck")]
         chimes = [e for e in self.one.events(began) if e["ev"] == "chime"]
-        ok = paused and resumed and ducked and restored and gains[:2] == [25, 100] and not chimes
+        back, _ = self.one.wait_window(lambda w: not w["announcement"] and w["visible"])
+        ok = paused and resumed and ducked and restored and gains[:2] == [25, 100] \
+            and not chimes and embedded and back
+        if not ok:
+            return False, (f"pause={paused} resume={resumed} duck={ducked} restored={restored} "
+                           f"gains={gains} chimes={len(chimes)} embedded={embedded} back={back}")
         return ok, ("«Παύση»: σταμάτησε και συνέχισε· «Χαμήλωμα»: ένταση 25% και πίσω 100%· "
-                    "χωρίς ήχους έναρξης/λήξης")
+                    "χωρίς ήχους έναρξης/λήξης· η ανακοίνωση φάνηκε αριστερά στο παράθυρο "
+                    "σεναρίου και μετά η σκηνή ξαναπλώθηκε")
 
     def s09(self):
         mark = now_us()
@@ -306,10 +350,14 @@ class LiveTest:
         early = not any(self.ops(d.scenario_events(self.big_began), "end")
                         for d in (self.one, self.two))
         status = self.scenario("status", "Δεν τρέχει σενάριο")
-        ok = stopped and got and whys == ["stopped", "stopped"] and early and status
+        view, window = self.one.wait_window(
+            lambda w: w["visible"] and w["stopped_view"] and w["footer"].startswith("Διακόπηκε"))
+        ok = view and stopped and got and whys == ["stopped", "stopped"] and early and status
         if not ok:
-            return False, f"stop={stopped} clients={got} {whys} early={early} status={status}"
-        return ok, "Διακοπή πριν από το τέλος· οι Clients το έδειξαν ως «διακόπηκε από τη Διεύθυνση»"
+            return False, (f"stop={stopped} clients={got} {whys} early={early} status={status} "
+                           f"view={view} {window}")
+        return ok, ("Διακοπή πριν από το τέλος· το παράθυρο δείχνει «Το σενάριο διακόπηκε από "
+                    f"τη Διεύθυνση» και «{window['footer']}»")
 
     def s11(self):
         time.sleep(1)
