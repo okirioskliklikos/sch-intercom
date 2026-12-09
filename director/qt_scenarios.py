@@ -97,6 +97,12 @@ def stop_text(name: str) -> str:
                      "ακουστεί ο ήχος λήξης.")
 
 
+def color_square(color: str) -> str:
+    """Τετραγωνάκι χρώματος μέσα σε κείμενο (απόφαση 19: δείχνει ποιο χρώμα μεταφέρεται)."""
+    return (f'<span style="background-color:{color}; color:{color};">'
+            '&nbsp;&nbsp;&nbsp;&nbsp;</span>')
+
+
 def note_text(main: str, note: str) -> str:
     """Κύριο κείμενο και από κάτω γκρι σημείωση, με κενό ανάμεσα (mockup grigora-koumpia)."""
     return (f'<p style="margin:0">{main}</p><p style="margin:{_px(10)}px 0 0 0; '
@@ -351,7 +357,7 @@ class Swatches(QWidget):
     changed = Signal()
 
     def __init__(self, value, taken: dict[str, str], parent=None, *,
-                 ask_transfer: Callable[[str], bool] | None = None):
+                 ask_transfer: Callable[[str, str], bool] | None = None):
         super().__init__(parent)
         self.value = value
         self.taken = dict(taken)
@@ -374,7 +380,7 @@ class Swatches(QWidget):
 
     def _pick(self, key) -> None:
         if self.faded(key):
-            if self.ask_transfer is None or not self.ask_transfer(self.taken[key]):
+            if self.ask_transfer is None or not self.ask_transfer(key, self.taken[key]):
                 return
             del self.taken[key]
             self.buttons[key].setToolTip("")
@@ -1026,11 +1032,12 @@ class EditorView(QWidget):
         count = f"{ticked} από {total}" if total else "0"
         self.exceptions_button.setText(EXCEPTIONS.format(count=count))
 
-    def _ask_transfer(self, owner: str) -> bool:
+    def _ask_transfer(self, key: str, owner: str) -> bool:
         """Απόφαση 19: πιασμένο χρώμα → μεταφορά από το άλλο σενάριο (με την Αποθήκευση)."""
         return self.page.confirm(
             TRANSFER_TITLE,
-            note_text(f"Το χρώμα το έχει το σενάριο <b>{html.escape(owner)}</b>. "
+            note_text(f"Το χρώμα {color_square(COLOR_TOKENS[key])} το έχει το σενάριο "
+                      f"<b>{html.escape(owner)}</b>. "
                       "Να μεταφερθεί εδώ;",
                       f"Το σενάριο {html.escape(owner)} θα μείνει χωρίς γρήγορο κουμπί."),
             TRANSFER, danger=False)
