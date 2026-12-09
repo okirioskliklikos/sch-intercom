@@ -97,7 +97,8 @@ def _pill(text: str, icon: str | None = None, *, tone: str | None = None,
         button.setProperty("tone", tone)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if icon:
-        color = {"stop": theme.LIVE, "resume": theme.PRIMARY}.get(tone or "", theme.TEXT)
+        color = {"stop": theme.LIVE, "resume": theme.SCENARIO_RESUME,
+                 "run": theme.PRIMARY}.get(tone or "", theme.TEXT)
         button.setIcon(icons.icon(icon, color, disabled_color=theme.TEXT_MUTED, size=_px(14)))
         button.setIconSize(QSize(_px(14), _px(14)))
     return button
@@ -903,7 +904,7 @@ class EditorView(QWidget):
         valid.addWidget(_label("έως", "muted"))
         valid.addWidget(self.valid_to)
         valid.addStretch(1)
-        self.exceptions_button = _pill("", "calendar")
+        self.exceptions_button = _pill("", "logs")
         self.exceptions_button.clicked.connect(self.edit_exceptions)
         valid.addWidget(self.exceptions_button)
         self._exceptions_text()
@@ -993,15 +994,25 @@ class EditorView(QWidget):
                 self.scenario["schedule"][key] = edit.date().toString("dd/MM/yyyy")
 
     def _exceptions_text(self) -> None:
-        total = len(self.store.exceptions())
-        ticked = len(self.scenario["schedule"].get("exceptions", []))
+        ids = {e["id"] for e in self.store.exceptions()}
+        total = len(ids)
+        ticked = len([e for e in self.scenario["schedule"].get("exceptions", []) if e in ids])
         count = f"{ticked} από {total}" if total else "0"
         self.exceptions_button.setText(EXCEPTIONS.format(count=count))
 
     def edit_exceptions(self) -> None:
+        """«Εξαιρέσεις (N από M)…»: η κοινή λίστα περιόδων· εδώ τσεκάρονται όσες ισχύουν."""
         if self.page.on_exceptions is not None:
             self.page.on_exceptions(self)
-            self._exceptions_text()
+        else:
+            from director.qt_scenario_dialogs import ExceptionsDialog
+            dialog = ExceptionsDialog(self.store, self.scenario["name"].strip() or NEW_SCENARIO,
+                                      self.scenario["schedule"].get("exceptions", []),
+                                      confirm=self.page.confirm, parent=self)
+            if self.page.exec_dialog(dialog) == 1:
+                self.store.save_exceptions(dialog.entries)
+                self.scenario["schedule"]["exceptions"] = dialog.ticked()
+        self._exceptions_text()
 
     def _name_changed(self, text: str) -> None:
         self.scenario["name"] = text
@@ -1296,7 +1307,7 @@ class LibraryRow(_Clickable):
             self.action = _pill(RESUME, "play", tone="resume")
             self.action.clicked.connect(lambda: page.resume(row["id"]))
         else:
-            self.action = _pill(RUN, "play")
+            self.action = _pill(RUN, "play", tone="run")
             self.action.clicked.connect(lambda: page.run(row["id"]))
             self.action.setEnabled(page.can_run(row))
         self.action.setFixedWidth(_px(ACTION_W))

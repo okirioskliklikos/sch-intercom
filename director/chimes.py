@@ -135,6 +135,8 @@ class AnnouncementSequence:
         seconds = 0.0
         with self._lock:
             self._scenario = scenario
+        if runner is not None:
+            runner.live_announcement = True     # ο προγραμματισμός περιμένει (απόφαση 3)
         if scenario:
             runner.announcement_started(scenario_mode or "duck")
         elif self.chimes is not None:
@@ -215,6 +217,8 @@ class AnnouncementSequence:
             except Exception as exc:  # noqa: BLE001
                 _console(f"[Ήχοι] Χωρίς ήχο λήξης: {exc}")
         self.controls.stop()
+        if self.runner is not None:
+            self.runner.live_announcement = False
         if scenario and self.runner is not None:
             self.runner.announcement_ended()
         if phase in (PHASE_START, PHASE_LIVE):

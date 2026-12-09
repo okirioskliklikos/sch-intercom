@@ -98,6 +98,8 @@ class ScenarioRunner:
         self.listeners: list[Callable[[], None]] = []
         #: (run id, "done"/"stopped") της τελευταίας εκτέλεσης που τελείωσε (Ζωντανή προβολή).
         self.last_end: tuple[str, str] | None = None
+        #: Ζωντανή ανακοίνωση σε εξέλιξη (με ή χωρίς σενάριο)· το ορίζει η AnnouncementSequence.
+        self.live_announcement = False
         self._stop = threading.Event()
         self._thread = None
         if thread:

@@ -445,6 +445,9 @@ class UpdateServer:
         self.scenarios = None
         #: Σενάρια: εκτέλεση (director.scenario_runner)· μόνο όσο εξυπηρετεί ο Κύριος.
         self.runner = None
+        #: Σενάρια: προγραμματισμός (director.scheduler)· ζει όσο εξυπηρετεί ο Κύριος.
+        self.make_scheduler: Callable[[], object] | None = None
+        self.scheduler = None
 
     def index(self, entry: dict) -> PackageIndex:
         """Manifest του πακέτου της ρύθμισης (μία ανάγνωση ανά εισηγμένο πακέτο)."""
@@ -474,6 +477,8 @@ class UpdateServer:
             self.scenarios.attach(broadcaster)
         if broadcaster is not None and self.runner is not None:
             self.runner.attach(broadcaster)
+            if self.make_scheduler is not None and self.scheduler is None:
+                self.scheduler = self.make_scheduler()
         with self._lock:
             if push is not None:
                 self._push = push
@@ -520,6 +525,9 @@ class UpdateServer:
             self.sounds.detach()
         if self.scenarios is not None:
             self.scenarios.detach()
+        if self.scheduler is not None:
+            self.scheduler.close()
+            self.scheduler = None
         if self.runner is not None:
             self.runner.detach()
         self.status.flush()

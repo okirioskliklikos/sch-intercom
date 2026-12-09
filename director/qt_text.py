@@ -22,6 +22,7 @@ from shared.ui import icons, theme
 
 TITLE = "Κείμενο"
 LABEL = "Προβολή:"
+UNAVAILABLE = "Μη διαθέσιμο όσο εκτελείται σενάριο"
 PLACEHOLDER = "Προαιρετικό κείμενο για τις οθόνες των αιθουσών"
 ORDER = (at.MODE_NONE, at.MODE_WITH, at.MODE_END)
 
@@ -108,6 +109,8 @@ class AnnouncementTextBox(QWidget):
         from director.qt_gui import fit_tab_text
         self.on_expanded = on_expanded
         self.locked = False
+        #: k14/k15: όσο τρέχει σενάριο το κείμενο δεν είναι διαθέσιμο (γκρι, κλειστό).
+        self.unavailable = False
         self.mode = at.MODE_NONE
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -133,6 +136,7 @@ class AnnouncementTextBox(QWidget):
         self.icon.setPixmap(icons.pixmap("text_lines", theme.TEXT, _px(theme.ICON)))
         title = QLabel(TITLE)
         title.setObjectName("textBoxHeader")
+        self.title = title
         self.summary = QLabel()
         self.summary.setObjectName("muted")
         row.addWidget(self.chevron)
@@ -189,7 +193,7 @@ class AnnouncementTextBox(QWidget):
 
     # --- κατάσταση ----------------------------------------------------------------------
     def value(self) -> dict | None:
-        if self.mode == at.MODE_NONE:
+        if self.mode == at.MODE_NONE or self.unavailable:
             return None
         text = at.normalize(self.edit.toPlainText())
         if not text:
@@ -221,6 +225,17 @@ class AnnouncementTextBox(QWidget):
         self.edit.clear()
         self.set_mode(at.MODE_NONE)
 
+    def set_unavailable(self, unavailable: bool) -> None:
+        """k14/k15: γκρι γραμμή «Κείμενο», δεν ανοίγει, δεξιά «Μη διαθέσιμο όσο…»."""
+        if unavailable == self.unavailable:
+            return
+        self.unavailable = unavailable
+        self.header.setEnabled(not unavailable)
+        self.header.setCursor(Qt.CursorShape.ArrowCursor if unavailable
+                              else Qt.CursorShape.PointingHandCursor)
+        _repolish(self.title, unavailable="true" if unavailable else "false")
+        self._apply_expanded()
+
     def set_expanded(self, expanded: bool) -> None:
         if expanded == self.expanded:
             return
@@ -241,12 +256,18 @@ class AnnouncementTextBox(QWidget):
         self._update_summary()
 
     def _apply_expanded(self) -> None:
-        self.body.setVisible(self.expanded)
-        self.chevron.setPixmap(icons.pixmap("chevron_down" if self.expanded else "chevron_right",
-                                            theme.TEXT_MUTED, _px(16)))
+        open_ = self.expanded and not self.unavailable
+        self.body.setVisible(open_)
+        grey = theme.CONTROL_BORDER if self.unavailable else None
+        self.chevron.setPixmap(icons.pixmap("chevron_down" if open_ else "chevron_right",
+                                            grey or theme.TEXT_MUTED, _px(16)))
+        self.icon.setPixmap(icons.pixmap("text_lines", grey or theme.TEXT, _px(theme.ICON)))
         self._update_summary()
 
     def _update_summary(self) -> None:
+        if self.unavailable:
+            self.summary.setText(UNAVAILABLE)
+            return
         self.summary.setText("" if self.expanded else at.MODE_LABELS[self.mode])
 
     def _limit(self) -> None:
@@ -263,7 +284,7 @@ class AnnouncementTextBox(QWidget):
 
     def dump(self) -> dict:
         return {"mode": self.mode, "text": self.edit.toPlainText(), "locked": self.locked,
-                "expanded": self.expanded,
+                "expanded": self.expanded, "unavailable": self.unavailable,
                 "enabled": [mode for mode, button in self.buttons.items()
                             if button.isEnabled()]}
 

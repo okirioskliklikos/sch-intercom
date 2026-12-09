@@ -312,6 +312,9 @@ def groups(entries: list[dict], *, now: float | None = None,
         if entry.get("kind") == KIND_PC:
             result[-1]["rows"].append(pc_row(entry, pending=pending))
             continue
+        if entry.get("kind") == KIND_SCENARIO:
+            result[-1]["rows"].append(scenario_row(entry))
+            continue
         live = not isinstance(entry.get("end"), (int, float))
         text = str(entry.get("text") or "")
         result[-1]["rows"].append({
@@ -378,6 +381,33 @@ def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) 
             "ref": entry.get("ref", ""), "client_id": entry.get("client_id", "")}
 
 
+SCENARIO_SOURCES = {"schedule": "προγραμματισμένο", "quick": "γρήγορο κουμπί"}
+SCENARIO_ENDS = {"done": "ολοκληρώθηκε", "stopped": "διακόπηκε", "skipped": "δεν εκτελέστηκε"}
+
+
+def scenario_text(entry: dict) -> str:
+    """«Σενάριο: Άσκηση σεισμού · γρήγορο κουμπί · διακόπηκε» (μία γραμμή στις Καταγραφές)."""
+    parts = [f"Σενάριο: {entry.get('name', '')}"]
+    if entry.get("source") in SCENARIO_SOURCES:
+        parts.append(SCENARIO_SOURCES[entry["source"]])
+    how = entry.get("how")
+    if how in SCENARIO_ENDS:
+        parts.append(SCENARIO_ENDS[how])
+    if how == "skipped" and entry.get("reason"):
+        parts.append(str(entry["reason"]))
+    return " · ".join(parts)
+
+
+def scenario_row(entry: dict) -> dict:
+    live = not isinstance(entry.get("end"), (int, float))
+    text = scenario_text(entry)
+    skipped = entry.get("how") == "skipped"
+    return {"id": entry["id"], "kind": KIND_SCENARIO,
+            "time": time.strftime("%H:%M", time.localtime(entry["start"])),
+            "rooms": rooms_text(entry), "text": "", "preview": text, "live": live,
+            "duration": "" if live or skipped else duration_text(entry["end"] - entry["start"])}
+
+
 def delete_day(entry: dict) -> str:
     """«Τετάρτης 2/12, 10:58» (γενική), για τον διάλογο διαγραφής."""
     moment = time.localtime(entry["start"])
@@ -386,7 +416,8 @@ def delete_day(entry: dict) -> str:
 
 
 def delete_prompt(entry: dict) -> str:
-    return f"Να διαγραφεί η ανακοίνωση της {delete_day(entry)};"
+    what = "η εκτέλεση σεναρίου" if entry.get("kind") == KIND_SCENARIO else "η ανακοίνωση"
+    return f"Να διαγραφεί {what} της {delete_day(entry)};"
 
 
 def short_preview(text: str, limit: int = 90) -> str:
@@ -395,6 +426,6 @@ def short_preview(text: str, limit: int = 90) -> str:
     return flat if len(flat) <= limit else flat[:limit - 1].rstrip() + "…"
 
 
-__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
+__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "KIND_SCENARIO", "scenario_row", "scenario_text", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
            "short_preview",
            "groups", "log_path", "logs_dir", "rooms_text"]

@@ -135,7 +135,9 @@ class LogRow(QFrame):
         when.setFixedWidth(_px(TIME_W - 12))
         self.pc = row.get("kind") == al.KIND_PC
         icon = QLabel()
-        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else "announcements",
+        scenario = row.get("kind") == al.KIND_SCENARIO
+        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else
+                                    ("scenarios" if scenario else "announcements"),
                                     theme.LIVE if row["live"] else theme.TEXT_MUTED, _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
@@ -170,6 +172,8 @@ class LogRow(QFrame):
             self.rooms.setToolTip(row["rooms"])
             self.text = _ElidedClickable(row["preview"], None)
             self.text.setObjectName("muted")
+        if scenario:
+            self.text.setToolTip(row["preview"])
         self.rooms.setFixedWidth(_px(ROOMS_W))
         self.rooms.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         rooms = self.rooms

@@ -1211,6 +1211,9 @@ def make_update_server(args, trust):
     server.scenarios = ScenarioDistributor(scenario_store, room_of=room_of, log=server.log)
     from director.scenario_runner import ScenarioRunner
     server.runner = ScenarioRunner(scenario_store, log=server.log)
+    from director.scheduler import ScenarioScheduler
+    server.make_scheduler = lambda: ScenarioScheduler(scenario_store, server.runner,
+                                                      log=server.log)
     return server
 
 

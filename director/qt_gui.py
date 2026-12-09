@@ -687,9 +687,16 @@ class DirectorWindow(QMainWindow):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(px(theme.SIDEBAR_WIDTH))
-        layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(px(10), px(14), px(10), px(14))
+        outer = QVBoxLayout(sidebar)
+        # Τα γρήγορα κουμπιά σεναρίων έχουν δακτύλιο έξω από το σώμα τους: πιάνουν και μέρος
+        # του περιθωρίου, ώστε το σώμα τους να ευθυγραμμίζεται με τα στοιχεία του μενού.
+        ring = 4 if self.scenarios is not None else 0
+        outer.setContentsMargins(px(10) - px(ring), px(14), px(10) - px(ring), px(14))
+        outer.setSpacing(0)
+        layout = QVBoxLayout()
+        layout.setContentsMargins(px(ring), 0, px(ring), 0)
         layout.setSpacing(px(theme.NAV_SPACING))
+        outer.addLayout(layout, 1)
 
         brand = QHBoxLayout()
         brand.setContentsMargins(px(4), px(2), px(4), px(14))
@@ -730,7 +737,52 @@ class DirectorWindow(QMainWindow):
             self.nav_buttons[key] = button
             layout.addWidget(button)
         layout.addStretch(1)
+        self.quick_bar = None
+        if self.scenarios is not None:
+            # Γρήγορα κουμπιά σεναρίων στο κάτω μέρος, σε όλες τις σελίδες (grigora-koumpia/v4).
+            from director.qt_scenario_home import QuickBar
+            self.quick_bar = QuickBar(self.scenarios["store"], self.scenarios.get("runner"),
+                                      confirm_run=self.run_quick, confirm_stop=self.stop_scenario)
+            outer.addWidget(self.quick_bar)
         return sidebar
+
+    # --- Σενάρια έξω από τη σελίδα τους (μέρος 7) ----------------------------
+    def scenario_status(self):
+        runner = (self.scenarios or {}).get("runner")
+        return runner.status() if runner is not None else None
+
+    def open_live_view(self) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.live_view()
+
+    def run_quick(self, scenario: dict, summary: str, color: str) -> None:
+        """Γρήγορο κουμπί: επιβεβαίωση «Εκτέλεση σεναρίου» και εκκίνηση (πηγή «quick»)."""
+        from director.qt_scenario_home import RunDialog
+        from director.scenario_runner import RunnerError
+        page = self.scenarios_page
+        dialog = RunDialog(scenario, summary, color, self)
+        if page.exec_dialog(dialog) != 1:
+            return
+        try:
+            page.runner.start(scenario["id"], source="quick")
+        except RunnerError as exc:
+            page.inform(self, "Το σενάριο δεν ξεκίνησε", str(exc))
+        self.refresh_scenario()
+        page.refresh(force=True)
+
+    def stop_scenario(self) -> None:
+        if self.scenarios_page is not None:
+            self.scenarios_page.ask_stop()
+        self.refresh_scenario()
+
+    def refresh_scenario(self) -> None:
+        status = self.scenario_status()
+        if self.scenario_chip is not None:
+            self.scenario_chip.set_status(status if self.current_page == "home" else None)
+        if self.quick_bar is not None:
+            self.quick_bar.refresh(force=False)
+        if hasattr(self, "text_box"):
+            self.text_box.set_unavailable(status is not None)
 
     def _build_content(self) -> QWidget:
         """Κοινή κεφαλίδα (τίτλος, «● Συνδεδεμένος») και οι σελίδες του μενού."""
@@ -740,19 +792,36 @@ class DirectorWindow(QMainWindow):
         layout.setContentsMargins(px(18), px(14), px(18), px(16))
         layout.setSpacing(px(theme.CARD_SPACING))
 
-        header = QHBoxLayout()
+        # Τίτλος αριστερά, κατάσταση σύνδεσης δεξιά και (Σενάρια, k1) η ένδειξη σεναρίου στο
+        # κέντρο της κεφαλίδας: τα τρία στο ίδιο κελί, με διαφορετική στοίχιση.
+        header = QGridLayout()
+        header.setContentsMargins(0, 0, 0, 0)
         self.page_title = QLabel(PAGE_TITLE)
         self.page_title.setObjectName("pageTitle")
         self.page_title.linkActivated.connect(self._title_link)
-        header.addWidget(self.page_title)
-        header.addStretch(1)
+        header.addWidget(self.page_title, 0, 0, Qt.AlignmentFlag.AlignLeft
+                         | Qt.AlignmentFlag.AlignVCenter)
+        status = QWidget()
+        status_row = QHBoxLayout(status)
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(px(6))
         self.connection_dot = StatusDot(theme.CONNECTED)
         self.connection_label = QLabel("Συνδεδεμένος")
         self.connection_label.setObjectName("connection")
-        header.setSpacing(px(6))
         # «● Συνδεδεμένος»: η κουκκίδα πριν από τη λέξη (ui-style.md §4, 22/11/2026).
-        header.addWidget(self.connection_dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(self.connection_label)
+        status_row.addWidget(self.connection_dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        status_row.addWidget(self.connection_label)
+        header.addWidget(status, 0, 0, Qt.AlignmentFlag.AlignRight
+                         | Qt.AlignmentFlag.AlignVCenter)
+        self.scenario_chip = None
+        if self.scenarios is not None:
+            from director.qt_scenario_home import ScenarioChip
+            self.scenario_chip = ScenarioChip()
+            self.scenario_chip.clicked.connect(self.open_live_view)
+            self.page_title.ensurePolished()
+            self.scenario_chip.set_height(max(self.page_title.sizeHint().height(),
+                                              self.connection_label.sizeHint().height()))
+            header.addWidget(self.scenario_chip, 0, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addLayout(header)
         if self.role is not None:
             self._build_role_bars(layout)
@@ -1161,7 +1230,8 @@ class DirectorWindow(QMainWindow):
         from director.qt_text import AnnouncementTextBox
         path = self._layout_settings
         self.text_box = AnnouncementTextBox(
-            expanded=bool(load_layout_settings(path).get("text_open", True)),
+            # k13: κλειστό εξ ορισμού· θυμάται ό,τι επιλέξει ο χρήστης.
+            expanded=bool(load_layout_settings(path).get("text_open", False)),
             on_expanded=lambda value: save_layout_settings(path, {"text_open": value}))
         layout.addWidget(self.text_box)
         return card
@@ -1236,16 +1306,32 @@ class DirectorWindow(QMainWindow):
         if self.mic.live:
             self.mic.stop_announcement()
         else:
+            scenario_mode = None
+            status = self.scenario_status()
+            if status is not None and self.mic.can_start:
+                # k2–k12: ο διάλογος ρωτά τι κάνει το σενάριο· η επιλογή ξεκινά αμέσως.
+                from director.qt_scenario_home import AnnounceChoiceDialog
+                dialog = AnnounceChoiceDialog(status, self)
+                if self.exec_dialog(dialog) != 1 or dialog.mode is None:
+                    return
+                scenario_mode = dialog.mode
             try:
                 rooms = choose_targets(self.mode, self.checked,
                                        self.broadcaster.status_snapshot())
-                self.mic.start_announcement(rooms, self.text_box.value())
+                self.mic.start_announcement(rooms, self.text_box.value(),
+                                            scenario_mode=scenario_mode)
             except ValueError as exc:
                 self.show_notice(str(exc))
             else:
                 self.notice = None
                 self.mic.error = None
         self.refresh()
+
+    def exec_dialog(self, dialog) -> int:
+        page = self.scenarios_page
+        if page is not None and page.dialog_hook is not None:
+            return page.dialog_hook(dialog)
+        return dialog.exec()
 
     def mic_preview_toggled(self, enabled: bool) -> None:
         if enabled:
@@ -1304,6 +1390,8 @@ class DirectorWindow(QMainWindow):
         self.mic.clear_error_if_ready()
         self._refresh_rooms()
         self._refresh_announcement()
+        if self.scenarios is not None:
+            self.refresh_scenario()
         if self.settings_page is not None:
             self.settings_page.set_restart_allowed(not self.mic.live)
         if time.monotonic() - self._capacity_refreshed >= CAPACITY_REFRESH_SECONDS:

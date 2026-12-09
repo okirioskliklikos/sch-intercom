@@ -12,6 +12,7 @@ step.png (Προεπισκόπηση βήματος), live.png / wait.png (Ζω�
 from __future__ import annotations
 
 import argparse
+import dataclasses
 from datetime import date
 import io
 import os
@@ -24,7 +25,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
-         "editor-text", "editor-sched", "editor-add", "preview", "step", "live", "wait")
+         "editor-text", "editor-sched", "editor-add", "exceptions", "preview", "step", "live",
+         "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop")
 
 
 class DemoBroadcaster:
@@ -238,6 +240,44 @@ def main() -> int:
             time.sleep(0.02)
 
     for view in args.view or VIEWS:
+        if view.startswith(("home", "quick")):
+            runner.current = None
+            window.show_page("home")
+            if view in ("home-run", "home-choice", "quick-stop"):
+                runner.start(quake)
+                runner.current = dataclasses.replace(runner.current, phase=2,
+                                                     title=store.timeline(store.get(quake))
+                                                     .phase_title(1))
+            window.refresh()
+            settle()
+            if view == "home-choice":
+                shots.clear()
+                window.toggle_announcement()
+                grab(view, shots[-1])
+                shots[-1].close()
+            elif view == "quick-confirm":
+                shots.clear()
+                window.quick_bar.clicked(window.quick_bar.buttons[0])
+                grab(view, shots[-1])
+                shots[-1].close()
+            elif view == "quick-stop":
+                shots.clear()
+                window.quick_bar.clicked(window.quick_bar.buttons[0])
+                grab(view, shots[-1])
+                shots[-1].close()
+            else:
+                grab(view)
+            runner.current = None
+            window.show_page("scenarios")
+            continue
+        if view == "exceptions":
+            page.edit(store.find("Λήξη ωραρίου")["id"])
+            shots.clear()
+            page.editor.edit_exceptions()
+            grab(view, shots[-1])
+            shots[-1].close()
+            page._editor_done(True)
+            continue
         if view in ("preview", "step", "live", "wait"):
             from director.scenario_runner import ScenarioRunner
             if page.viewer is not None:
