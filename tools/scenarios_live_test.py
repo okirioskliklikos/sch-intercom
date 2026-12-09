@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -100,7 +101,7 @@ class LiveTest:
     def __init__(self, root: Path, ear: bool):
         self.root = root
         self.ear = ear
-        self.total = 13 if ear else 12
+        self.total = 14 if ear else 13
         self.m = SoundMachine(root, "manager", 52255, 52256, 52259, 52257, 52267)
         self.one = WindowDevice(root, "Board1").use(self.m)
         self.two = ScenarioDevice(root, "Board2").use(self.m)
@@ -137,10 +138,13 @@ class LiveTest:
             print(f"    [director.scenarios] {line}", flush=True)
         return done.returncode, output
 
-    def put(self, name: str, steps: list[dict], rooms=None) -> int:
+    def put(self, name: str, steps: list[dict], rooms=None, schedule=None) -> int:
         source = self.media / f"{len(list(self.media.glob('*.json')))}.json"
-        source.write_text(json.dumps({"name": name, "rooms": rooms, "mode": "manual",
-                                      "steps": steps}, ensure_ascii=False), encoding="utf-8")
+        data = {"name": name, "rooms": rooms, "mode": "scheduled" if schedule else "manual",
+                "steps": steps}
+        if schedule:
+            data["schedule"] = schedule
+        source.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         rc, _ = self.cli("put", source)
         return rc
 
@@ -360,6 +364,44 @@ class LiveTest:
                     f"τη Διεύθυνση» και «{window['footer']}»")
 
     def s11(self):
+        """Προγραμματισμένο για το επόμενο λεπτό (τουλάχιστον 20 s από τώρα): ξεκινά μόνο του."""
+        time.sleep(1)
+        now = datetime.now()
+        target = (now + timedelta(minutes=1)).replace(second=0, microsecond=0)
+        if (target - now).total_seconds() < 20:
+            target += timedelta(minutes=1)
+        siren = next(self.media.glob("σειρήνα.mp3"))
+        code = self.put("Προγραμματισμένο", [
+            {"type": "audio", "start": "run", "path": siren.name, "title": "Κουδούνι"}],
+            schedule={"days": list(range(7)), "times": [target.strftime("%H:%M")]})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not all(
+                "Προγραμματισμένο" in d.names() for d in (self.one, self.two)):
+            time.sleep(0.5)
+        arrived = all("Προγραμματισμένο" in d.names() for d in (self.one, self.two))
+        print(f"    … αναμονή ως τις {target:%H:%M:%S} για την προγραμματισμένη έναρξη",
+              flush=True)
+        mark = self.m.director.mark()
+        began = now_us()
+        # Οι χρόνοι των Clients είναι monotonic (μs): η ώρα-στόχος στην ίδια κλίμακα.
+        target_us = began + (target - datetime.now()).total_seconds() * 1e6
+        wait = (target - datetime.now()).total_seconds()
+        played = self.wait_ops((self.one, self.two), "audio", began, max(0.0, wait) + 10)
+        late = 0.0
+        if played:
+            first = min(self.ops(d.scenario_events(began), "audio")[0]["t"]
+                        for d in (self.one, self.two))
+            late = (first - target_us) / 1e6
+        logged = self.m.director.wait_for("[Προγραμματισμός] Έναρξη «Προγραμματισμένο»", since=mark,
+                                          timeout=5) is not None
+        done = self.wait_ops((self.one, self.two), "end", began, ALARM_SECONDS + 8)
+        ok = code == 0 and arrived and played and logged and done and -1 <= late <= 3
+        return ok, (f"ξεκίνησε μόνο του στις {target:%H:%M} (+{late:.1f} s) και στους δύο, "
+                    f"χωρίς εντολή" if ok else
+                    f"code={code} arrived={arrived} played={played} logged={logged} "
+                    f"done={done} late={late:.1f}")
+
+    def s12(self):
         time.sleep(1)
         path = self.m.registry.parent / "logs" / "announcements.jsonl"
         entries = []
@@ -372,20 +414,22 @@ class LiveTest:
                 entries.append(item)
         hows = {item["name"]: item.get("how") for item in entries}
         expected = {"Δοκιμή εκτέλεσης": "done", "Μόνο Γ1": "done", "Με συνέχεια": "done",
-                    "Μεγάλο": "stopped"}
+                    "Μεγάλο": "stopped", "Προγραμματισμένο": "done"}
+        sources = {item["name"]: item.get("source") for item in entries}
         good = all(device.process.seen("Traceback") is False for device in (self.one, self.two))
         alive = all(device.process.proc.poll() is None for device in (self.one, self.two))
-        ok = hows == expected and good and alive and self.m.director.seen("Traceback") is False
+        ok = hows == expected and sources.get("Προγραμματισμένο") == "schedule" and good \
+            and alive and self.m.director.seen("Traceback") is False
         return ok, f"Καταγραφές: {hows}; χωρίς σφάλματα"
 
-    def s12(self):
+    def s13(self):
         rc, output = self.cli("export", "Δοκιμή εκτέλεσης", self.media / "δοκιμή.sics")
         rc2, output2 = self.cli("import", self.media / "δοκιμή.sics")
         names = self.cli("list")[1]
         ok = rc == 0 and rc2 == 0 and "Δοκιμή εκτέλεσης (2)" in names
         return ok, "εξαγωγή .sics και εισαγωγή ως «Δοκιμή εκτέλεσης (2)»"
 
-    def s13(self):
+    def s14(self):
         print("\n    ▶ Σενάριο «Δοκιμή εκτέλεσης» στα ηχεία: ήχος έναρξης και σειρήνα δύο φορές…",
               flush=True)
         self.scenario("run Δοκιμή εκτέλεσης", "Ξεκίνησε")
@@ -406,11 +450,12 @@ class LiveTest:
             ("Ανακοίνωση ενώ τρέχει: παύση και χαμήλωμα", self.s08),
             ("Client που συνδέεται στη μέση μπαίνει στη σωστή θέση", self.s09),
             ("Διακοπή από τον Manager", self.s10),
-            ("Καταγραφές σεναρίων και σταθερότητα", self.s11),
-            ("Εξαγωγή και εισαγωγή .sics", self.s12),
+            ("Προγραμματισμένο σενάριο ξεκινά μόνο του στην ώρα του", self.s11),
+            ("Καταγραφές σεναρίων και σταθερότητα", self.s12),
+            ("Εξαγωγή και εισαγωγή .sics", self.s13),
         ]
         if self.ear:
-            steps.append(("Ακρόαση στα ηχεία (ερώτηση)", self.s13))
+            steps.append(("Ακρόαση στα ηχεία (ερώτηση)", self.s14))
         try:
             for title, function in steps:
                 self.step(title, function)

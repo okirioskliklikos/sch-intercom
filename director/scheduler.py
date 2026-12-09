@@ -175,6 +175,7 @@ class ScenarioScheduler:
             self.log(f"[Προγραμματισμός] «{scenario['name']}» δεν εκτελέστηκε: {exc}")
             self._mark(key, "not-serving")
             return
+        self.log(f"[Προγραμματισμός] Έναρξη «{scenario['name']}».")
         self._mark(key, "run")
 
     def _skip(self, scenario: dict, key: str, reason: str) -> None:
