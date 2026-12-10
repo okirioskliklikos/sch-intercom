@@ -4,7 +4,7 @@
 στην ίδια αίθουσα, Board2 σε άλλη. Ο Board1 απαντά «Ναι» αυτόματα (κρυφό
 ``--test-confirm-answer``)· οι άλλοι δεν απαντούν. Η ερώτηση στέλνεται με την εντολή
 ``confirm`` του Manager (ίδιος κώδικας με το ⋮ «Ζήτα επιβεβαίωση ακρόασης» της Κεντρικής) και
-ισχύει εδώ 12 s αντί για 2 λεπτά (κρυφό ``--test-confirm-seconds``). Ελέγχονται: τι έφτασε σε
+ισχύει εδώ 20 s αντί για 2 λεπτά (κρυφό ``--test-confirm-seconds``). Ελέγχονται: τι έφτασε σε
 κάθε Client, το «done» στον δεύτερο υπολογιστή της αίθουσας, το ``confirm status``, το
 Ιστορικό κάθε Client, οι Καταγραφές του Manager και η αναμονή όσο γίνεται ανακοίνωση.
 
@@ -37,7 +37,7 @@ from tools.sounds_live_test import ROOM2, SoundMachine  # noqa: E402
 from tools import sounds_live_test  # noqa: E402
 
 UPDATE_PORT = 52460
-SECONDS = 12
+SECONDS = 20
 
 
 class ConfirmMachine(SoundMachine):
@@ -102,6 +102,7 @@ class LiveTest:
         self.results: list[tuple[str, bool, str]] = []
         self.joined_mark = 0
         self.first_id = ""
+        self.asked_at = 0.0
 
     def step(self, title, function) -> None:
         try:
@@ -149,17 +150,29 @@ class LiveTest:
         began = now_us()
         if not self.m.command("confirm", "Επιβεβαίωση ακρόασης σε 2 αίθουσες", timeout=10):
             return False, "η εντολή confirm δεν απάντησε όπως αναμενόταν"
-        time.sleep(1.5)
-        asks = {d.name: [e for e in d.confirms(began) if e["op"] == "ask"] for d in self.devices}
+        self.asked_at = time.monotonic()
+        # Ένας Client που μόλις συνδέθηκε μπορεί να κατεβάζει ακόμη ήχους (Α1): η ερώτηση
+        # περιμένει στη σειρά του· έως 8 s.
+        deadline = time.monotonic() + 8
+        while True:
+            asks = {d.name: [e for e in d.confirms(began) if e["op"] == "ask"]
+                    for d in self.devices}
+            if all(asks.values()) or time.monotonic() > deadline:
+                break
+            time.sleep(0.25)
         ids = {e["id"] for items in asks.values() for e in items}
         ok = all(len(items) == 1 for items in asks.values()) and len(ids) == 1
         self.first_id = next(iter(ids), "")
         return ok, ("η ερώτηση έφτασε και στους 3 υπολογιστές" if ok else str(asks))
 
     def s04(self):
-        time.sleep(2.5)                         # ο Board1 απαντά μετά από 2 s
-        sent = self.one.answers_sent()
-        done = [e for e in self.three.confirms() if e["op"] == "done"]
+        deadline = time.monotonic() + 8        # ο Board1 απαντά 2 s μετά την ερώτηση
+        while True:
+            sent = self.one.answers_sent()
+            done = [e for e in self.three.confirms() if e["op"] == "done"]
+            if (sent and done) or time.monotonic() > deadline:
+                break
+            time.sleep(0.25)
         not_two = [e for e in self.two.confirms() if e["op"] == "done"]
         line = self.status_line()
         ok = (len(sent) == 1 and len(done) == 1 and done[0]["id"] == self.first_id
@@ -168,7 +181,7 @@ class LiveTest:
                     if ok else f"{sent} / {done} / {not_two} / {line!r}")
 
     def s05(self):
-        time.sleep(SECONDS + 1)
+        time.sleep(max(0.0, self.asked_at + SECONDS + 1.5 - time.monotonic()))
         line = self.status_line()
         ok = "1/2" in line and "ολοκληρώθηκε" in line and ROOM2 in line
         return ok, line.strip()
