@@ -107,7 +107,7 @@ class OrderRow(QFrame):
     def _grip_press(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.grip.setCursor(Qt.CursorShape.ClosedHandCursor)
-            self.view.drag_start(self.room)
+            self.view.drag_start(self.room, event.globalPosition().toPoint())
 
     def _grip_move(self, event) -> None:
         self.view.drag_to(self.room, event.globalPosition().toPoint())
@@ -139,6 +139,9 @@ class RoomOrderView(QWidget):
         self.rows: dict[str, OrderRow] = {}
         self.moved: str | None = None
         self.dragging: str | None = None
+        self.placeholder: QFrame | None = None
+        self._drop_index = 0
+        self._grab_offset: int | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -218,6 +221,10 @@ class RoomOrderView(QWidget):
         rooms = self._rooms()
         self.views = {room.room: room for room in rooms}
         order = room_order.merge(list(self.views), self.order)
+        if self.dragging is not None:
+            # Όχι αναδόμηση στη μέση του συρσίματος· οι νέες αίθουσες μετά το άφημα.
+            self._update()
+            return
         if order != self.order or set(order) != set(self.rows):
             self.order = order
             self._rebuild()
@@ -253,8 +260,12 @@ class RoomOrderView(QWidget):
     def _update(self) -> None:
         total = len(self.order)
         for index, room in enumerate(self.order):
-            row = self.rows[room]
+            row = self.rows.get(room)
+            if row is None:
+                continue
             row.update_state(index, total, self.views.get(room))
+            if room == self.dragging:
+                row.number.setText("")
             _set_flag(row, "moved", room == self.moved)
             _set_flag(row, "lifted", room == self.dragging)
         manual = self.is_manual()
@@ -288,42 +299,74 @@ class RoomOrderView(QWidget):
         self._place()
 
     def cancel(self) -> None:
-        self.dragging = None
+        if self.dragging is not None:
+            self.drag_end(self.dragging)
         if self.on_close is not None:
             self.on_close(False)
 
     def save(self) -> None:
+        if self.dragging is not None:
+            self.drag_end(self.dragging)
         store = self.store
         if store is not None:
             store.save(list(self.order), list(self.views))
         else:
             room_order.activate(room_order.RoomOrderStore(None))
             room_order.active().save(list(self.order), list(self.views))
-        self.dragging = None
         if self.on_close is not None:
             self.on_close(True)
 
     # --- σύρσιμο -----------------------------------------------------------------------
-    def drag_start(self, room: str) -> None:
-        self.dragging = room
-        self.moved = room
+    # Απόφαση χρήστη 10/12/2026 (όπως το mockup #drag): η γραμμή που σύρεται αποκολλάται
+    # ολόκληρη και ακολουθεί το ποντίκι· στη θέση της μένει άδειο ορθογώνιο (διακεκομμένο
+    # `primary`) που μετακινείται εκεί όπου θα πέσει. Η σειρά αλλάζει στο άφημα.
+    def _pitch(self) -> int:
+        return px(theme.ORDER_ROW) + self.column_layout.spacing()
+
+    def drag_start(self, room: str, global_pos=None) -> None:
+        """``global_pos``: σημείο πατήματος (αλλιώς το μέσο της γραμμής)."""
         row = self.rows.get(room)
-        if row is not None:
-            shadow = QGraphicsDropShadowEffect(row)
-            shadow.setBlurRadius(px(22))
-            shadow.setOffset(0, px(8))
-            shadow.setColor(QColor(31, 41, 55, 56))
-            row.setGraphicsEffect(shadow)
+        if row is None or self.dragging is not None:
+            return
+        self.dragging = room
+        self.moved = None
+        index = self.order.index(room)
+        geometry = row.geometry()
+        self.placeholder = QFrame(self.column)
+        self.placeholder.setObjectName("orderGhost")
+        self.placeholder.setFixedHeight(px(theme.ORDER_ROW))
+        self.column_layout.replaceWidget(row, self.placeholder)
+        self.placeholder.show()
+        self._drop_index = index
+        # Η γραμμή έξω από το layout, πάνω από τις άλλες, χωρίς αριθμό όσο σύρεται.
+        row.setGeometry(geometry)
+        row.raise_()
+        row.number.setText("")
+        self._grab_offset = (self.column.mapFromGlobal(global_pos).y() - geometry.y()
+                             if global_pos is not None else px(theme.ORDER_ROW) // 2)
+        shadow = QGraphicsDropShadowEffect(row)
+        shadow.setBlurRadius(px(22))
+        shadow.setOffset(0, px(8))
+        shadow.setColor(QColor(31, 41, 55, 56))
+        row.setGraphicsEffect(shadow)
         self._update()
 
     def drag_to(self, room: str, global_pos) -> None:
         if self.dragging != room or not self.order:
             return
+        row = self.rows[room]
         local = self.column.mapFromGlobal(global_pos)
-        pitch = px(theme.ORDER_ROW) + self.column_layout.spacing()
-        target = int(local.y() // pitch) if local.y() >= 0 else 0
-        self.move_to(room, target)
-        # Αυτόματη κύλιση όταν η λαβή φτάνει στις άκρες της ορατής περιοχής.
+        top = local.y() - self._grab_offset
+        bottom_limit = (len(self.order) - 1) * self._pitch()
+        top = max(-px(8), min(bottom_limit + px(8), top))
+        row.move(row.x(), int(top))
+        target = max(0, min(len(self.order) - 1,
+                            int((top + px(theme.ORDER_ROW) / 2) // self._pitch())))
+        if target != self._drop_index:
+            self.column_layout.removeWidget(self.placeholder)
+            self.column_layout.insertWidget(target, self.placeholder)
+            self._drop_index = target
+        # Αυτόματη κύλιση όταν η γραμμή φτάνει στις άκρες της ορατής περιοχής.
         viewport = self.scroll.viewport()
         y = viewport.mapFromGlobal(global_pos).y()
         bar = self.scroll.verticalScrollBar()
@@ -333,11 +376,22 @@ class RoomOrderView(QWidget):
             bar.setValue(bar.value() + px(20))
 
     def drag_end(self, room: str) -> None:
-        row = self.rows.get(room)
-        if row is not None:
-            row.setGraphicsEffect(None)
+        if self.dragging != room:
+            return
+        row = self.rows[room]
+        row.setGraphicsEffect(None)
+        target = self._drop_index
+        self.column_layout.removeWidget(self.placeholder)
+        self.placeholder.hide()
+        self.placeholder.deleteLater()
+        self.placeholder = None
         self.dragging = None
-        self._update()
+        index = self.order.index(room)
+        if target != index:
+            self.order.insert(target, self.order.pop(index))
+            self.moved = room
+        self._place()
+        self.scroll.ensureWidgetVisible(row, 0, px(20))
 
     def names(self) -> list[str]:
         """Τα ονόματα των γραμμών όπως φαίνονται (για δοκιμές)."""

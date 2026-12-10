@@ -67,9 +67,17 @@ def summarize_rooms(status):
     return [(room, *rooms[room]) for room in sort_rooms(rooms)]
 
 
-def room_states(status) -> list[tuple[str, bool]]:
-    """(αίθουσα, online). Αρκεί ένας online Client για online αίθουσα."""
-    return [(room, online > 0) for room, online, _ in summarize_rooms(status)]
+def room_states(status, known=()) -> list[tuple[str, bool]]:
+    """(αίθουσα, online). Αρκεί ένας online Client για online αίθουσα.
+
+    ``known``: και οι αίθουσες του μητρώου που δεν έχουν συνδεθεί από την εκκίνηση του
+    Manager (offline), ώστε η Κεντρική να έχει τις ίδιες αίθουσες με τη σελίδα «Αίθουσες»
+    (αναφορά χρήστη 10/12/2026: 14 στην Κεντρική, 17 στις Αίθουσες)."""
+    states = {room: online > 0 for room, online, _ in summarize_rooms(status)}
+    for room in known:
+        states.setdefault(room, False)
+    from director.room_order import sort_rooms
+    return [(room, states[room]) for room in sort_rooms(states)]
 
 
 def choose_targets(mode: str, checked: set[str], status) -> set[str] | None:

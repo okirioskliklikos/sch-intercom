@@ -4,7 +4,7 @@
 Σενάρια). Το πραγματικό παράθυρο του Manager (PySide6, ``GuiRuntime``) τρέχει σε αυτή τη
 διεργασία στις θύρες 51890/51891/51894· ένας πραγματικός Client εγγράφεται με τον κωδικό
 εγκατάστασης και συνδέεται με mTLS (αίθουσα C2627-Γ1). Άλλες 5 αίθουσες μπαίνουν στο μητρώο
-με δικά τους πιστοποιητικά, χωρίς Client (στην Κεντρική ως offline).
+με δικά τους πιστοποιητικά, χωρίς Client (στην Κεντρική ως offline, όπως στις Αίθουσες).
 
 Μόνο προσωρινός φάκελος και loopback· η πραγματική εγκατάσταση δεν αγγίζεται. Δεν
 χρειάζεται μικρόφωνο. Στιγμιότυπα στο ~/sch-intercom-test-screens.
@@ -89,28 +89,18 @@ class LiveTest:
         return list(self.page().room_cards)
 
     def seed(self) -> None:
-        """5 αίθουσες στο μητρώο· στην Κεντρική ως offline (όπως μετά από αποσύνδεση)."""
+        """5 αίθουσες μόνο στο μητρώο (χωρίς σύνδεση από την εκκίνηση του Manager)."""
         from shared.device_identity import create_device_identity
         registry = self.gui.trust.registry
-        broadcaster = self.gui.runtime.broadcaster
         for room in SEEDED:
             client_id = str(uuid.uuid4())
             cert, _key, _password = create_device_identity(self.root / "seed" / client_id,
                                                            client_id)
             registry.approve(client_id, room, cert.read_bytes(), name="PC")
             self.seeded[room] = client_id
-            with broadcaster._lock:
-                broadcaster._offline[client_id] = (room, time.monotonic() - 120)
 
     def start_gui(self) -> None:
         self.gui = OrderGui(self.m, self.app)
-        if self.seeded:
-            broadcaster = self.gui.runtime.broadcaster
-            with broadcaster._lock:
-                for room, client_id in self.seeded.items():
-                    if room == "Γραμματεία":
-                        room = RENAMED
-                    broadcaster._offline[client_id] = (room, time.monotonic() - 120)
 
     def move_rows(self, view) -> None:
         """Γραμματεία στην κορυφή με ↑, Βιβλιοθήκη 2η με σύρσιμο από τη λαβή."""
@@ -277,7 +267,7 @@ class LiveTest:
             ("↑ και σύρσιμο από τη λαβή: «Χειροκίνητη», αριθμοί ενημερώνονται", self.s04),
             ("Άκυρο: οι κάρτες μένουν στην αυτόματη σειρά, κανένα αρχείο", self.s05),
             ("Αποθήκευση: room-order.json και κάρτες στη νέα σειρά", self.s06),
-            ("Κεντρική: η λίστα αιθουσών στην ίδια σειρά", self.s07),
+            ("Κεντρική: ίδιες αίθουσες (και όσες δεν συνδέθηκαν) στην ίδια σειρά", self.s07),
             ("Καταγραφές: οι αίθουσες της ανακοίνωσης στην ίδια σειρά", self.s08),
             ("Σενάρια: τα κουμπιά αιθουσών στην ίδια σειρά", self.s09),
             ("Μετονομασία αίθουσας: κρατά τη θέση της", self.s10),

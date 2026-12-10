@@ -221,7 +221,7 @@ class RoomsPageOrderTests(ActiveStoreMixin, SecurityFixture, unittest.TestCase):
         self.assertFalse((self.root / "room-order.json").exists())
         self.assertEqual(self.cards(), ["C2627-Α1", "C2627-Β1", "C2627-Γ1", "Γραμματεία"])
 
-    def test_drag_with_grip(self):
+    def test_drag_lifts_row_and_moves_empty_placeholder(self):
         from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QApplication
         self.page.open_order()
@@ -229,11 +229,37 @@ class RoomsPageOrderTests(ActiveStoreMixin, SecurityFixture, unittest.TestCase):
         QApplication.processEvents()
         row = view.rows["Γραμματεία"]
         view.drag_start("Γραμματεία")
+        # Η γραμμή φεύγει από τη στήλη· στη θέση της ένα άδειο ορθογώνιο.
+        layout = view.column_layout
+        self.assertEqual(layout.indexOf(row), -1)
+        self.assertEqual(layout.indexOf(view.placeholder), 3)
+        self.assertEqual(view.placeholder.objectName(), "orderGhost")
         self.assertEqual(row.property("lifted"), "true")
         view.drag_to("Γραμματεία", view.column.mapToGlobal(QPoint(10, 2)))
+        self.assertEqual(layout.indexOf(view.placeholder), 0)
+        self.assertLess(row.y(), 10)
+        self.assertEqual(view.order[0], "C2627-Α1")      # αλλάζει μόνο στο άφημα
         view.drag_end("Γραμματεία")
         self.assertEqual(view.order[0], "Γραμματεία")
+        self.assertIsNone(view.placeholder)
+        self.assertEqual(layout.indexOf(row), 0)
         self.assertEqual(row.property("lifted"), "false")
+        self.assertEqual(row.property("moved"), "true")
+
+    def test_refresh_during_drag_keeps_dragged_row(self):
+        self.page.open_order()
+        view = self.page.order_view
+        view.drag_start("Γραμματεία")
+        row = view.rows["Γραμματεία"]
+        self.page.refresh()
+        self.assertIs(view.rows["Γραμματεία"], row)
+        view.cancel_button.click()
+        self.assertIsNone(view.placeholder)
+
+    def test_home_lists_registry_rooms_like_rooms_page(self):
+        from director.gui import room_states
+        states = room_states([("x", "C2627-Β1", True, 0)], {"C2627-Α1", "C2627-Β1"})
+        self.assertEqual(states, [("C2627-Α1", False), ("C2627-Β1", True)])
 
     def test_new_room_while_ordering_appears_in_auto_position(self):
         self.page.open_order()

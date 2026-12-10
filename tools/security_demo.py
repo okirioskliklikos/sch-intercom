@@ -522,6 +522,18 @@ def show_order(window, mode: str) -> None:
     window.show_page("rooms")
     page = window.rooms_page
     page.open_order()
+    if mode == "drag":
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+        view = page.order_view
+        for _ in range(5):
+            QApplication.processEvents()
+        row = view.rows["Γραφείο Διευθυντή"]
+        view.drag_start("Γραφείο Διευθυντή")
+        target = view.rows["C2627-Δ2"]
+        view.drag_to("Γραφείο Διευθυντή",
+                     target.mapToGlobal(QPoint(0, target.height() // 2 + 12)))
+        QTimer.singleShot(0, lambda: view.scroll.ensureWidgetVisible(row, 0, 120))
     if mode in ("manual", "saved", "home"):
         view = page.order_view
         view.move_to("Γραφείο Διευθυντή", view.order.index("C2627-Ε2") + 1)
@@ -558,11 +570,11 @@ def main() -> None:
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
     parser.add_argument("--logs", choices=("list", "open", "rooms", "confirm"), default="list",
                         help="Α4: σελίδα «Καταγραφές»")
-    parser.add_argument("--order", choices=("none", "auto", "manual", "saved", "home"),
+    parser.add_argument("--order", choices=("none", "auto", "manual", "drag", "saved", "home"),
                         default="none",
                         help="σειρά αιθουσών (--page rooms): auto = λειτουργία σειράς, "
                              "manual = μετακινημένη αίθουσα, saved = αποθηκευμένη χειροκίνητη, "
-                             "home = αποθηκευμένη και Κεντρική")
+                             "drag = στη μέση συρσίματος, home = αποθηκευμένη και Κεντρική")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
     parser.add_argument("--screenshot", type=Path, default=None,

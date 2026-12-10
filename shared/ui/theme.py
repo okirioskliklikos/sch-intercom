@@ -850,6 +850,11 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 #orderRow[lifted="true"] {{
     border: {px(2)}px solid {PRIMARY};
 }}
+#orderGhost {{
+    background: transparent;
+    border: {px(1.5)}px dashed {PRIMARY};
+    border-radius: {px(ORDER_ROW_RADIUS)}px;
+}}
 #orderTitle {{
     font-weight: 600;
     font-size: {m.font_pt(FONT_CARD_TITLE)}pt;
