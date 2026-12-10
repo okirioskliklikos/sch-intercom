@@ -10,8 +10,8 @@
     python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]
         (Α4: παράθυρο με κείμενο· --popup-ended: στιγμιότυπο μετά το τέλος, με «Κλείσιμο»)
     python -m tools.client_demo --state history-text   (Α4: Ιστορικό με κείμενα, 2 γραμμές)
-    python -m tools.client_demo --confirm ask|yes [--screenshot out.png]
-        (Επιβεβαίωση ακρόασης: παράθυρο ερώτησης ή «Καταγράφηκε»· «Ναι» δεν στέλνει τίποτα)
+    python -m tools.client_demo --confirm ask [--screenshot out.png]
+        (Επιβεβαίωση ακρόασης: παράθυρο ερώτησης· «Ναι» το κλείνει, δεν στέλνει τίποτα)
     python -m tools.client_demo --tab about [--licenses]   (Πληροφορίες· διάλογος αδειών)
 
 Χωρίς --screenshot ανοίγει το παράθυρο (και το εικονίδιο tray, αν υπάρχει)· τα δεδομένα
@@ -203,8 +203,6 @@ def run_confirm(app, args) -> int:
                            scale=(args.scale or 100) / 100)
     data = {"id": "a1b2c3d4", "question": QUESTION, "asked": now - 36, "deadline": now + 84,
             "state": cc.ASK}
-    if args.confirm == "yes":
-        data.update(state=cc.YES, answered=now)
     window.update(data)
     for _ in range(5):
         app.processEvents()
@@ -238,8 +236,8 @@ def main() -> int:
                         help="Α4: κείμενο ανακοίνωσης (Μαζί / Στο τέλος / μακρύ)")
     parser.add_argument("--popup-ended", action="store_true",
                         help="Α4: στιγμιότυπο μετά το τέλος (2 s ήχου)")
-    parser.add_argument("--confirm", choices=("ask", "yes"), default=None,
-                        help="Επιβεβαίωση ακρόασης: παράθυρο ερώτησης / «Καταγράφηκε»")
+    parser.add_argument("--confirm", choices=("ask",), default=None,
+                        help="Επιβεβαίωση ακρόασης: παράθυρο ερώτησης")
     parser.add_argument("--licenses", action="store_true",
                         help="«Πληροφορίες» με ανοιχτό τον διάλογο «Κείμενα αδειών» (6/12/2026)")
     parser.add_argument("--screenshot", type=Path, default=None,

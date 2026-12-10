@@ -3,7 +3,7 @@
 Αποφάσεις χρήστη 10/12/2026: τίτλος «Επιβεβαίωση ακρόασης», ερώτηση «Παρακαλώ, ακούσατε την
 τελευταία ανακοίνωση;», μόνο κουμπί «Ναι», κάτω αριστερά «Κλείνει σε 1:24». Αν είναι ακόμη
 ανοιχτό το παράθυρο ανακοίνωσης με κείμενο, αυτό βγαίνει **από πάνω** του (πάντα στην κορυφή).
-Μετά το «Ναι»: «✓ Καταγράφηκε · 10:59» και κλείσιμο σε λίγα δευτερόλεπτα. ✕ = κρύβεται
+Το «Ναι» κλείνει αμέσως το παράθυρο (σχόλιο χρήστη 10/12/2026). ✕ = κρύβεται
 (η ερώτηση μένει αναπάντητη).
 """
 from __future__ import annotations
@@ -21,8 +21,6 @@ from shared.ui import icons, theme
 
 YES = "Ναι"
 CLOSES_IN = "Κλείνει σε {}"
-CLOSING = "Κλείνει σε λίγα δευτερόλεπτα"
-RECORDED = "Καταγράφηκε · {}"
 WIDTH = 660
 HEADING_FONT = 1.35
 
@@ -60,20 +58,6 @@ class ConfirmWindow(QWidget):
         self.question.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.question.setWordWrap(True)
         self.question.setStyleSheet(f"font-size: {pt:.1f}pt; font-weight: 600;")
-        self.done = QWidget()
-        done_row = QHBoxLayout(self.done)
-        done_row.setContentsMargins(0, self.px(6), 0, 0)
-        done_row.setSpacing(self.px(10))
-        self.done_icon = QLabel()
-        self.done_icon.setPixmap(icons.pixmap("check_circle", theme.OK_TEXT, self.px(24)))
-        self.done_text = QLabel()
-        self.done_text.setStyleSheet(f"color: {theme.OK_TEXT}; font-size: {pt * 0.92:.1f}pt;"
-                                     " font-weight: 600;")
-        done_row.addStretch(1)
-        done_row.addWidget(self.done_icon)
-        done_row.addWidget(self.done_text)
-        done_row.addStretch(1)
-        self.done.hide()
         row = QHBoxLayout()
         row.setSpacing(self.px(12))
         self.note = QLabel()
@@ -87,7 +71,6 @@ class ConfirmWindow(QWidget):
         row.addWidget(self.yes)
         layout.addWidget(self.heading)
         layout.addWidget(self.question)
-        layout.addWidget(self.done)
         layout.addLayout(row)
         self.setFixedWidth(self.px(WIDTH))
         self.timer = QTimer(self)
@@ -102,7 +85,8 @@ class ConfirmWindow(QWidget):
         """Από το ``confirm`` της κατάστασης (ClientTray.refresh)."""
         self.data = None if data is None else dict(data)
         state = (data or {}).get("state")
-        if data is None or state in (cf.OTHER, cf.EXPIRED):
+        # «Ναι» κλείνει αμέσως (σχόλιο χρήστη 10/12/2026: χωρίς «Καταγράφηκε» και αναμονή).
+        if data is None or state in (cf.YES, cf.OTHER, cf.EXPIRED):
             if self.isVisible():
                 self.hide()
                 self.timer.stop()
@@ -111,20 +95,12 @@ class ConfirmWindow(QWidget):
         if state == cf.ASK:
             self.question.setText(data["question"])
             self.question.show()
-            self.done.hide()
             self.yes.show()
             self.yes.setEnabled(True)
             self._tick()
             if self.shown_for != data["id"]:
                 self.shown_for = data["id"]
                 self._show()
-        elif state == cf.YES:
-            when = time.strftime("%H:%M", time.localtime(data.get("answered") or self.clock()))
-            self.done_text.setText(RECORDED.format(when))
-            self.done.show()
-            self.question.hide()
-            self.yes.hide()
-            self.note.setText(CLOSING)
         self.adjustSize()
 
     def _show(self) -> None:
@@ -152,6 +128,10 @@ class ConfirmWindow(QWidget):
         self.yes.setEnabled(False)
         if self.on_answer(self.data["id"]) is False:
             self.yes.setEnabled(True)
+            return
+        self.hide()                 # αμέσως, χωρίς να περιμένει την ενημέρωση κατάστασης
+        self.timer.stop()
+        self.closed.emit()
 
     def closeEvent(self, event) -> None:   # noqa: N802 (Qt)
         """✕: κρύβεται· η ερώτηση μένει αναπάντητη μέχρι να λήξει."""
@@ -166,7 +146,6 @@ class ConfirmWindow(QWidget):
         return {"visible": self.isVisible(), "title": self.windowTitle(),
                 "heading": self.heading.text(),
                 "question": "" if self.question.isHidden() else self.question.text(),
-                "done": "" if self.done.isHidden() else self.done_text.text(),
                 "note": self.note.text(), "yes": not self.yes.isHidden() and self.yes.isEnabled(),
                 "on_top": bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint),
                 "dismissed": self.dismissed}

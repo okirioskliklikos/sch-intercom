@@ -442,11 +442,18 @@ class QtTests(unittest.TestCase):
         self.assertTrue(dump["yes"])
         window.yes.click()
         self.assertEqual(answers, ["a1b2c3d4"])
+        self.assertFalse(window.dump()["visible"])      # «Ναι» κλείνει αμέσως
         window.update({"id": "a1b2c3d4", "question": sc.QUESTION, "deadline": now + 84,
                        "state": cc.YES, "answered": now})
-        self.assertIn("Καταγράφηκε", window.dump()["done"])
-        window.update(None)
         self.assertFalse(window.dump()["visible"])
+        # Αν η αποστολή αποτύχει (χωρίς σύνδεση), μένει ανοιχτό για νέα προσπάθεια.
+        failing = ConfirmWindow(lambda _ident: False)
+        self.addCleanup(failing.deleteLater)
+        failing.update({"id": "b1b2c3d4", "question": sc.QUESTION, "deadline": now + 84,
+                        "state": cc.ASK, "asked": now})
+        failing.yes.click()
+        self.assertTrue(failing.dump()["visible"])
+        self.assertTrue(failing.dump()["yes"])
 
 
 if __name__ == "__main__":
