@@ -15,7 +15,7 @@ class ManagerTray(QSystemTrayIcon):
         self.title.setEnabled(False)
         self.menu.addSeparator()
         open_action = self.menu.addAction(icons.icon("home", theme.TEXT_MUTED),
-                                          "Άνοιγμα Manager...", self.open_window)
+                                          "Άνοιγμα Manager", self.open_window)
         self.menu.setDefaultAction(open_action)
         self.automatic = self.menu.addAction("", self.toggle_automatic)
         self.menu.addAction(icons.icon("settings", theme.TEXT_MUTED), "Ρυθμίσεις…",
