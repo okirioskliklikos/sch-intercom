@@ -194,14 +194,14 @@ def run_popup(app, tray, parts, args) -> int:
 
 
 def run_confirm(app, args) -> int:
-    """Παράθυρο «Επιβεβαίωση ακρόασης» με 1:24 που απομένει (όπως το mockup v7)."""
+    """Παράθυρο «Επιβεβαίωση ακρόασης» όπως μόλις φτάνει: 2:00 και αντίστροφη μέτρηση."""
     from client import confirm as cc
     from client.qt_confirm import ConfirmWindow
-    from shared.confirm import QUESTION
+    from shared.confirm import QUESTION, SECONDS
     now = time.time()
     window = ConfirmWindow(lambda ident: print(f"Ναι ({ident}) — στην επίδειξη δεν στέλνεται"),
                            scale=(args.scale or 100) / 100)
-    data = {"id": "a1b2c3d4", "question": QUESTION, "asked": now - 36, "deadline": now + 84,
+    data = {"id": "a1b2c3d4", "question": QUESTION, "asked": now, "deadline": now + SECONDS,
             "state": cc.ASK}
     window.update(data)
     for _ in range(5):
