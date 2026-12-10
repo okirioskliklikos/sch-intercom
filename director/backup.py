@@ -106,7 +106,7 @@ def _json(data: bytes) -> dict:
     return value
 
 
-PASSWORD_MIN = 8   # Michail 23/11/2026: 8 αντί για 12
+PASSWORD_MIN = 8   # O kirios Kliklikos 23/11/2026: 8 αντί για 12
 
 
 def _password(value: str, *, strict: bool = True) -> bytes:

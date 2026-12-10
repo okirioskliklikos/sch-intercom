@@ -481,7 +481,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual(self.rooms.totals.text(), "2 υπολογιστές · 1 αίθουσα · 1 online")
 
     def test_room_check_when_online_computer_has_current_version(self):
-        # Michail 27/11/2026: ✓ δίπλα στην αίθουσα αν ≥1 online έχει την τρέχουσα έκδοση.
+        # O kirios Kliklikos 27/11/2026: ✓ δίπλα στην αίθουσα αν ≥1 online έχει την τρέχουσα έκδοση.
         a = self.approved("C2627-Γ1", "Board1", "a")
         b = self.approved("C2627-Γ1", "PC", "b")
         c = self.approved("C2627-Γ2", "Board1", "c")
