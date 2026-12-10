@@ -112,6 +112,19 @@ class FakeBroadcaster:
         return len(ids)
 
 
+class LeavingBroadcaster(FakeBroadcaster):
+    """Ένας υπολογιστής αποσυνδέεται ανάμεσα στο στιγμιότυπο και στην αποστολή."""
+
+    def __init__(self, clients, leaving):
+        super().__init__(clients)
+        self.leaving = leaving
+
+    def send_to_ids(self, ids, frame):
+        self.send_to(ids, frame)
+        rooms = dict(self.clients)
+        return [(cid, rooms[cid]) for cid in ids if cid != self.leaving]
+
+
 class ManagerTests(unittest.TestCase):
     def make(self, clients=(("c1", "Α1"), ("c2", "Α1"), ("c3", "Β1")), busy=False):
         self.now = [1_765_000_000.0]
@@ -152,6 +165,16 @@ class ManagerTests(unittest.TestCase):
                          (al.KIND_CONFIRM, ["Α1", "Β1"], ["Γ1"]))
         self.assertEqual(sorted(entry["answers"]), ["Α1", "Β1"])
         self.assertTrue(confirm.can_request)
+
+    def test_room_whose_only_pc_left_counts_as_undelivered(self):
+        """Εύρημα review 10/12/2026: παραλήπτες από την πραγματική αποστολή."""
+        confirm = self.make()
+        self.broadcaster = LeavingBroadcaster(self.broadcaster.clients, "c3")
+        confirm.broadcaster = self.broadcaster
+        view = confirm.request(["Α1", "Β1"])
+        self.assertEqual(view["total"], 1)
+        entry = self.log.entries[-1]
+        self.assertEqual((entry["rooms"], entry["undelivered"]), (["Α1"], ["Β1"]))
 
     def test_expiry_marks_missing_rooms(self):
         confirm = self.make()
