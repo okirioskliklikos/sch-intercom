@@ -269,7 +269,9 @@ class ScenarioStore:
                 scenario["rooms"] = sorted({new if room == old else room for room in rooms})
                 changed += 1
             if changed:
-                self._pending = set()
+                # Τα ``_pending`` (αρχεία προσχεδίου στον επεξεργαστή) μένουν: αλλιώς η
+                # αποθήκευση εδώ σβήνει από τον δίσκο εικόνα που μόλις προστέθηκε σε σενάριο
+                # που δεν έχει αποθηκευτεί ακόμη (review 10/12/2026, PR 117).
                 self._save(doc)
         return changed
 

@@ -32,7 +32,17 @@ class FakeBroadcaster:
     def __init__(self, online):
         self.online = online
         self.join_hooks = []
+        self.joined_hooks = []
         self.frames = []
+
+    def connect(self, client_id, room, *, accepted=True):
+        """Όπως το AudioBroadcaster.add_client: join_hooks, και joined_hooks μόνο αν η
+        σύνδεση γίνει δεκτή."""
+        frames = [f for hook in self.join_hooks for f in hook(client_id, room)]
+        if accepted:
+            for hook in self.joined_hooks:
+                hook(client_id, room)
+        return frames
 
     def clients_snapshot(self):
         return list(self.online)
@@ -231,7 +241,7 @@ class RecipientsTests(Base):
         self.runner.start(self.g1["id"], source="schedule")
         self.assertTrue(self.runner.active)
         self.clock.now += 5
-        self.broadcaster.join_hooks[0]("late", ROOM)        # συνδέθηκε στη μέση
+        self.broadcaster.connect("late", ROOM)              # συνδέθηκε στη μέση
         self.runner.stop()
         entry = self.log.all()[-1]
         self.assertEqual(entry["reached"], [ROOM])
@@ -268,6 +278,44 @@ class RecipientsTests(Base):
         self.runner.start(self.g1["id"])
         self.runner.stop()
         self.assertEqual(self.log.all()[-1]["reached"], [ROOM])
+
+    def test_rejected_connection_is_not_reached(self):
+        """Review PR 117: ο Manager απέρριψε τη σύνδεση (π.χ. όριο υπολογιστών) αφού
+        ετοίμασε την εντολή· η αίθουσα δεν μετράει «έφτασε»."""
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        frames = self.broadcaster.connect("late", ROOM, accepted=False)
+        self.assertEqual(decode_scenario(frames[0][20:])["op"], "run")
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+
+    def test_real_broadcaster_full_does_not_count(self):
+        import socket
+        from director.broadcast import AudioBroadcaster
+        broadcaster = AudioBroadcaster(max_clients=1, on_event=lambda _e: None)
+        self.addCleanup(broadcaster.close)
+        self.runner.detach()
+        self.runner.attach(broadcaster)
+
+        def connect(client_id, room):
+            with socket.create_server(("127.0.0.1", 0)) as server:
+                theirs = socket.create_connection(server.getsockname())
+                ours, _ = server.accept()
+            self.addCleanup(theirs.close)
+            return broadcaster.add_client(ours, client_id, room, ("127.0.0.1", 40000))
+
+        a = "11111111-1111-4111-8111-111111111111"
+        b = "22222222-2222-4222-8222-222222222222"
+        self.assertTrue(connect(a, "C2627-Γ2"))          # πιάνει τη μόνη θέση
+        self.runner.start(self.g1["id"], source="schedule")
+        self.assertFalse(connect(b, "C2627-Γ3"))         # απορρίπτεται: όριο
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+        self.runner.start(self.g1["id"], source="schedule")
+        broadcaster.disconnect_client(a)
+        self.assertTrue(connect(b, "C2627-Γ3"))          # δεκτή: μετράει
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], ["C2627-Γ3"])
 
     def test_old_entries_without_reached_unchanged(self):
         from director import announcement_log as al

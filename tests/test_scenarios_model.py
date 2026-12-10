@@ -253,6 +253,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual({s["name"] for s in catalog["scenarios"]},
                          {"Μόνο Γ1", "Γ1 και Γ2", "Όλες"})
 
+    def test_rename_room_keeps_draft_files(self):
+        """Review PR 117: εικόνα που μόλις προστέθηκε σε προσχέδιο (δεν αποθηκεύτηκε ακόμη)
+        δεν σβήνεται από τον δίσκο όταν μετονομάζεται αίθουσα."""
+        self.make("Μόνο Γ1", rooms=["C2526-Γ1"])
+        draft, _entry, _ = self.store.add_file(self.image("νέα.png", size=(41, 31)), "image")
+        self.assertEqual(self.store.rename_room("C2526-Γ1", "C2627-Γ1"), 1)
+        path = self.store.file_path(draft)
+        self.assertIsNotNone(path)
+        self.assertTrue(path.is_file())
+        saved = self.store.save_scenario({"name": "Προσχέδιο", "steps": [
+            {"type": "image", "start": "run", "file": draft}]})
+        self.assertTrue(self.store.file_path(draft).is_file())
+        self.assertEqual(saved["steps"][0]["file"], draft)
+
     def test_save_reload_and_unused_files_removed(self):
         scenario = self.make()
         self.assertEqual(len(list(self.store.files_dir.iterdir())), 2)
