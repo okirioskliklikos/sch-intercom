@@ -24,6 +24,13 @@
   ``event``: ``approved`` (``via`` code/clone/reset), ``change`` (``to_room``/``to_name``,
   ``state`` pending/approved/denied), ``revoked`` (``new_code``). ``ref`` = το id της κάρτας
   στις «Αιτήσεις» (αλλαγή: το client_id, αυτόματη έγκριση: το id της καταγραφής).
+- ``kind: "confirm"`` (επιβεβαίωση ακρόασης, docs/katagrafes.md §7.1)::
+
+    {"v": 1, "id": "…", "kind": "confirm", "start": …, "end": …, "question": "…",
+     "rooms": ["Α1", "Β2"], "undelivered": ["Γ1"], "answers": {"Α1": {"t": …, "pc": "Board1"}}}
+
+  ``rooms`` = όσες ρωτήθηκαν (είχαν συνδεδεμένο υπολογιστή), ``undelivered`` = επιλεγμένες
+  χωρίς κανέναν υπολογιστή. Γράφεται στην αποστολή και ξαναγράφεται στο τέλος των 2 λεπτών.
 """
 from __future__ import annotations
 
@@ -42,6 +49,7 @@ VERSION = 1
 KIND_LIVE = "live"
 KIND_PC = "pc"
 KIND_SCENARIO = "scenario"
+KIND_CONFIRM = "confirm"
 EVENT_APPROVED = "approved"
 EVENT_CHANGE = "change"
 EVENT_REVOKED = "revoked"
@@ -225,6 +233,33 @@ class AnnouncementLog:
         self._append(entry)
         return dict(entry)
 
+    # --- επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1) -----------------------------------
+    def confirm_begin(self, ident: str, *, question: str, rooms, undelivered=(),
+                      start: float | None = None) -> dict:
+        entry = {"v": VERSION, "id": ident, "kind": KIND_CONFIRM,
+                 "start": self.clock() if start is None else float(start),
+                 "question": str(question), "rooms": sorted(str(r) for r in rooms),
+                 "undelivered": sorted(str(r) for r in undelivered), "answers": {}}
+        with self._lock:
+            self.entries.append(entry)
+            self.revision += 1
+        self._append(entry)
+        return dict(entry)
+
+    def confirm_end(self, ident: str, *, answers: dict, end: float | None = None) -> bool:
+        with self._lock:
+            entry = next((item for item in self.entries
+                          if item.get("id") == ident and item.get("kind") == KIND_CONFIRM), None)
+            if entry is None:
+                return False
+            entry["answers"] = {str(room): {"t": float(value.get("t", 0)),
+                                            "pc": str(value.get("pc", ""))}
+                                for room, value in answers.items()}
+            entry["end"] = max(entry["start"], self.clock() if end is None else float(end))
+            self.revision += 1
+        self._rewrite()
+        return True
+
     def change_decided(self, client_id: str, created: float, state: str) -> bool:
         """Η αίτηση αλλαγής απαντήθηκε: ενημερώνεται η γραμμή της (ίδια ``created``)."""
         with self._lock:
@@ -334,6 +369,9 @@ def groups(entries: list[dict], *, now: float | None = None,
         if entry.get("kind") == KIND_SCENARIO:
             result[-1]["rows"].append(scenario_row(entry))
             continue
+        if entry.get("kind") == KIND_CONFIRM:
+            result[-1]["rows"].append(confirm_row(entry))
+            continue
         live = not isinstance(entry.get("end"), (int, float))
         text = str(entry.get("text") or "")
         result[-1]["rows"].append({
@@ -430,6 +468,53 @@ def scenario_row(entry: dict) -> dict:
             "duration": "" if live or skipped else duration_text(entry["end"] - entry["start"])}
 
 
+CONFIRM_TITLE = "Επιβεβαίωση ακρόασης"
+CONFIRM_LABELS = ("Ερώτηση", "Ναι", "Χωρίς απάντηση", "Δεν παραδόθηκε")
+
+
+def _short_rooms(rooms) -> list[str]:
+    from director.room_order import sort_rooms
+    return [short_room(room) for room in sort_rooms([str(room) for room in rooms])]
+
+
+def confirm_text(entry: dict) -> tuple[int, int]:
+    """(πόσες απάντησαν «Ναι», πόσες ρωτήθηκαν)."""
+    rooms = entry.get("rooms") or []
+    answers = entry.get("answers") or {}
+    return sum(1 for room in rooms if room in answers), len(rooms)
+
+
+def confirm_row(entry: dict) -> dict:
+    """«Επιβεβαίωση ακρόασης: άκουσαν την ανακοίνωση 14/17 αίθουσες»· κλικ → λεπτομέρειες."""
+    live = not isinstance(entry.get("end"), (int, float))
+    yes, total = confirm_text(entry)
+    rooms = list(entry.get("rooms") or [])
+    answers = entry.get("answers") or {}
+    asked = len(rooms) + len(entry.get("undelivered") or [])
+    sent = time.strftime("%H:%M", time.localtime(entry["start"]))
+    details = [(CONFIRM_LABELS[0], f"{entry.get('question', '')} · στάλθηκε {sent}")]
+    said_yes = [room for room in rooms if room in answers]
+    if said_yes:
+        details.append((f"{CONFIRM_LABELS[1]} ({len(said_yes)})",
+                        ", ".join(_short_rooms(said_yes))))
+    silent = [room for room in rooms if room not in answers]
+    if silent and not live:
+        details.append((f"{CONFIRM_LABELS[2]} ({len(silent)})", ", ".join(_short_rooms(silent))))
+    undelivered = list(entry.get("undelivered") or [])
+    if undelivered:
+        details.append((f"{CONFIRM_LABELS[3]} ({len(undelivered)})",
+                        ", ".join(_short_rooms(undelivered))
+                        + " · κανένας υπολογιστής συνδεδεμένος"))
+    summary = f"{CONFIRM_TITLE}: άκουσαν την ανακοίνωση {yes}/{total} αίθουσες"
+    return {"id": entry["id"], "kind": KIND_CONFIRM,
+            "time": sent, "rooms": "", "count": (f"{asked} αίθουσες" if asked != 1
+                                                 else "1 αίθουσα"),
+            "text": "", "preview": summary, "yes": yes, "total": total,
+            "details": details, "live": live,
+            "duration": "" if live else ("—" if entry.get("interrupted")
+                                         else duration_text(entry["end"] - entry["start"]))}
+
+
 def delete_day(entry: dict) -> str:
     """«Τετάρτης 2/12, 10:58» (γενική), για τον διάλογο διαγραφής."""
     moment = time.localtime(entry["start"])
@@ -438,7 +523,8 @@ def delete_day(entry: dict) -> str:
 
 
 def delete_prompt(entry: dict) -> str:
-    what = "η εκτέλεση σεναρίου" if entry.get("kind") == KIND_SCENARIO else "η ανακοίνωση"
+    what = {KIND_SCENARIO: "η εκτέλεση σεναρίου",
+            KIND_CONFIRM: "η επιβεβαίωση ακρόασης"}.get(entry.get("kind"), "η ανακοίνωση")
     return f"Να διαγραφεί {what} της {delete_day(entry)};"
 
 
@@ -448,6 +534,7 @@ def short_preview(text: str, limit: int = 90) -> str:
     return flat if len(flat) <= limit else flat[:limit - 1].rstrip() + "…"
 
 
-__all__ = ["AnnouncementLog", "EMPTY", "KIND_PC", "KIND_SCENARIO", "scenario_row", "scenario_text", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
+__all__ = ["AnnouncementLog", "CONFIRM_TITLE", "EMPTY", "KIND_CONFIRM", "KIND_PC", "KIND_SCENARIO",
+           "confirm_row", "scenario_row", "scenario_text", "pc_row", "pc_text", "NO_TEXT", "PERIOD", "TITLE", "delete_day", "delete_prompt",
            "short_preview",
            "groups", "log_path", "logs_dir", "rooms_text"]

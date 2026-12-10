@@ -77,6 +77,9 @@ class AudioBroadcaster:
         #: director.scenario_runner).
         self.join_hooks: list[Callable[[str, str], list[bytes]]] = []
         self._volume_frame: bytes | None = None
+        #: Επιβεβαίωση ακρόασης: (client_id, αίθουσα, όνομα, id αιτήματος) όταν ένας Client
+        #: πατήσει «Ναι» (director.confirm.ConfirmRequests).
+        self.on_confirm: Callable[[str, str, str, str], None] | None = None
 
     @property
     def client_count(self) -> int:
@@ -217,7 +220,8 @@ class AudioBroadcaster:
             session = _ClientSession(client_id, room, connection, address,
                                      self.queue_blocks, self._remove_client,
                                      self._record_heartbeat, self.heartbeat_timeout,
-                                     on_change_request=self._change_request)
+                                     on_change_request=self._change_request,
+                                     on_confirm=self._confirm_answer)
             session.selected = self._is_selected(session)
             if name is not None:
                 session.name = name
@@ -352,6 +356,20 @@ class AudioBroadcaster:
             return
         if status is not None:
             session.enqueue(encode_change_status(**status))
+
+    def _confirm_answer(self, session: "_ClientSession", ident: str) -> None:
+        """Από το νήμα ανάγνωσης του Client: «Ναι» στην επιβεβαίωση ακρόασης."""
+        with self._lock:
+            if self._sessions.get(session.client_id) is not session:
+                return
+            room, name = session.room, session.name
+        handler = self.on_confirm
+        if handler is None:
+            return
+        try:
+            handler(session.client_id, room, name, ident)
+        except Exception as exc:  # noqa: BLE001 — η σύνδεση του Client δεν κόβεται γι' αυτό
+            self.on_event(f"[Manager] Επιβεβαίωση από {session.client_id[:8]}: {exc}")
 
     def request_update_check(self, client_ids=None) -> int:
         """Φάση 5B2: «κάνε CHECK ενημέρωσης τώρα» (None = όλοι). Επιστρέφει πόσοι το πήραν."""
@@ -538,9 +556,11 @@ class _ClientSession:
                  on_disconnect: Callable[["_ClientSession"], None],
                  on_heartbeat: Callable[["_ClientSession", float], None] | None = None,
                  heartbeat_timeout: float = HEARTBEAT_TIMEOUT_SECONDS,
-                 on_change_request: Callable[["_ClientSession", str, str], None] | None = None):
+                 on_change_request: Callable[["_ClientSession", str, str], None] | None = None,
+                 on_confirm: Callable[["_ClientSession", str], None] | None = None):
         self.client_id = client_id
         self.on_change_request = on_change_request
+        self.on_confirm = on_confirm
         self.room = room
         self.name = ""
         self.connection = connection
@@ -592,7 +612,9 @@ class _ClientSession:
                                lambda at: self.on_heartbeat(self, at),
                                timeout=self.heartbeat_timeout,
                                on_change_request=None if self.on_change_request is None
-                               else lambda room, name: self.on_change_request(self, room, name))
+                               else lambda room, name: self.on_change_request(self, room, name),
+                               on_confirm=None if self.on_confirm is None
+                               else lambda ident: self.on_confirm(self, ident))
         except (OSError, EOFError, ValueError, TimeoutError):
             pass
         finally:

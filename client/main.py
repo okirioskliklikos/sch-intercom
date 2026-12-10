@@ -26,6 +26,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
                           MESSAGE_ANNOUNCEMENT_VOLUME, decode_announcement_volume,
                           MESSAGE_SCENARIOS, MESSAGE_SCENARIO, decode_scenarios,
+                          MESSAGE_CONFIRM, decode_confirm,
                           decode_scenario,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
@@ -132,6 +133,7 @@ def pump_frames(
     announcement_volume: Callable[[int], None] | None = None,
     scenarios: Callable[[str], None] | None = None,
     scenario=None,
+    confirm: Callable[[dict], None] | None = None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -147,6 +149,7 @@ def pump_frames(
     announcement_volume: ένταση ανακοινώσεων (%) από τις Ρυθμίσεις → Ήχοι του Manager.
     scenarios: Σενάρια, το rev του καταλόγου της αίθουσας (λήψη στη θύρα 50560).
     scenario: Σενάρια, shared.scenario_player.ScenarioPlayer (run/pause/duck/stop).
+    confirm: επιβεβαίωση ακρόασης ({op: ask|done, id, …}, client.confirm.ConfirmState.message).
     Άγνωστα μικρά μηνύματα ελέγχου (νεότερου Manager) αγνοούνται.
     """
     from shared.announcement_text import TextAssembler
@@ -239,6 +242,16 @@ def pump_frames(
             else:
                 if scenario is not None:
                     scenario.command(command)
+        elif message.kind == MESSAGE_CONFIRM:
+            try:
+                data = decode_confirm(message.payload)
+            except ValueError as exc:
+                print(f"[Client] Αγνοείται επιβεβαίωση ακρόασης: {exc}", flush=True)
+            else:
+                if test_report is not None:
+                    test_report.event("confirm", op=data["op"], id=data["id"])
+                if confirm is not None:
+                    confirm(data)
         elif message.kind == MESSAGE_TEXT:
             # Α4: κομμάτια κειμένου πριν από τον ήχο έναρξης· ολόκληρο → text({id, mode, text}).
             try:
@@ -349,6 +362,7 @@ def play_stream(
     volume_changed: Callable[[int], None] | None = None,
     scenarios: Callable[[str], None] | None = None,
     scenario=None,
+    confirm: Callable[[dict], None] | None = None,
 ) -> None:
     """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
     ανακοίνωσης (client.popup).
@@ -460,7 +474,7 @@ def play_stream(
                         change_status=change_status, new_identity=new_identity,
                         sounds=sounds, chimes=chimes, text=text,
                         announcement_volume=on_volume, scenarios=scenarios,
-                        scenario=scenario)
+                        scenario=scenario, confirm=confirm)
         finally:
             if presence is not None:
                 presence.attach(None)
@@ -800,6 +814,9 @@ def build_parser() -> argparse.ArgumentParser:
     # Μόνο για αυτόματες δοκιμές: αρχείο ανάκαμψης έντασης εκτός της κανονικής εγκατάστασης.
     parser.add_argument("--volume-recovery-file", type=Path, default=None,
                         help=argparse.SUPPRESS)
+    # Μόνο για αυτόματες δοκιμές: «Ναι» στην επιβεβαίωση ακρόασης μετά από τόσα s, χωρίς GUI.
+    parser.add_argument("--test-confirm-answer", type=float, default=None,
+                        help=argparse.SUPPRESS)
     parser.add_argument("--update-port", type=int, default=UPDATE_PORT,
                         help=argparse.SUPPRESS)
     # Μόνο για τις αυτόματες δοκιμές 5B2: κλειδί υπογραφής δοκιμής αντί του ενσωματωμένου.
@@ -1094,6 +1111,9 @@ def main() -> None:
 
     # 5B2: ενημερώσεις μόνο σε εγκατεστημένο Client (current.json του εγκαταστάτη).
     history = st.History(args.identity_file.with_name(st.HISTORY_FILE)).load()
+    # Επιβεβαίωση ακρόασης: ερώτηση του Manager → παράθυρο «Ναι» → απάντηση (client.confirm).
+    from client.confirm import ConfirmState
+    confirm_state = ConfirmState(status, history, auto_answer=args.test_confirm_answer)
 
     #: Α4: κείμενο που ήρθε πριν από τον ήχο έναρξης· ανήκει στην επόμενη ανακοίνωση.
     pending_text: dict = {"value": None, "at": 0.0}
@@ -1274,6 +1294,13 @@ def main() -> None:
         # 5C2: τα αιτήματα αλλαγής φεύγουν από το ίδιο νήμα με τα heartbeat.
         outbox: queue.Queue = queue.Queue()
         changes.connected(outbox)
+
+        def send_answer(frame: bytes) -> bool:
+            outbox.put(frame)
+            if test_report is not None:
+                test_report.event("confirm_answer")
+            return True
+        confirm_state.send = send_answer
         sender = threading.Thread(target=heartbeat_sender, args=(connection, heartbeat_stop),
                                   kwargs={"outbox": outbox},
                                   name="client-heartbeat", daemon=True)
@@ -1300,8 +1327,9 @@ def main() -> None:
                         taps=popup_parts["taps"], presence=popup_parts["presence"],
                         text=on_text,
                         scenarios=lambda rev: scenario_sync.trigger(manager_host, rev),
-                        scenario=scenario_player)
+                        scenario=scenario_player, confirm=confirm_state.message)
         finally:
+            confirm_state.send = None
             changes.disconnected()
             current["connection"] = None
             announcement.set(False)
@@ -1504,6 +1532,7 @@ def main() -> None:
     # Κανονικό κλείσιμο όταν το ζητά ο supervisor (χωρίς εικονίδια-φαντάσματα στο tray).
     from client.stop_request import watch as watch_stop_request
     watch_stop_request(stop_network, stop)
+    confirm_state.start_ticker(stop)
     try:
         if gui:
             try:
@@ -1514,6 +1543,7 @@ def main() -> None:
                 run_tray(status, history, network, stop=stop_network, dump_file=args.status_dump,
                          show_window=args.show_window, on_change=handle_change,
                          on_scale=set_scale, popup=popup_parts, on_code=submit_code,
+                         on_confirm=confirm_state.answer,
                          scenario={"player": scenario_player, "levels": spectrum_tap.levels})
                 print("Ο Client τερματίστηκε.", flush=True)
                 return

@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QRadioButton, QScrollArea, QSizePolicy,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from director.broadcast import AudioBroadcaster, MAX_CLIENTS
 from director.chimes import PHASE_END, PHASE_IDLE, PHASE_START
@@ -70,6 +70,11 @@ SECURITY_REFRESH_SECONDS = 1.0
 #: Ρόλος/εξυπηρέτηση/άλλοι Managers (επάνω μπάρα και ειδοποιήσεις) το πολύ τόσο συχνά.
 ROLE_REFRESH_SECONDS = 0.5
 TEXT_CLEAR_ROOMS = "Καθαρισμός"
+#: Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1, mockup v6/v7, αποφάσεις 9–10/12/2026).
+TEXT_CONFIRM_ACTION = "Ζήτα επιβεβαίωση ακρόασης"
+TEXT_CONFIRM_SUMMARY = "Άκουσαν την ανακοίνωση"
+TEXT_CONFIRM_WAITING = "μετά το τέλος"
+CONFIRM_NONE_COLOR = theme.SCENARIO_STEP  # γκρι «—» χωρίς απάντηση
 #: 4.3C2: ειδοποιήσεις «γεμάτος» / ίδια ταυτότητα.
 CAPACITY_REFRESH_SECONDS = 1.0
 
@@ -369,8 +374,14 @@ class RoomRow(QWidget):
         self.label = ElidedLabel(short_room(room), tooltip=room)
         self.label.setObjectName("roomName")
         self.dot = StatusDot(theme.ROOM_DOT_OFFLINE)
+        # Επιβεβαίωση ακρόασης: μπλε ✓ (Ναι) ή γκρι «—» (χωρίς απάντηση) πριν από την κουκκίδα.
+        self.mark = QLabel()
+        self.mark.setFixedWidth(px(18))
+        self.mark.setVisible(False)  # χωρίς σημάδι το όνομα κρατά όλο το πλάτος
+        self.mark_kind: str | None = None
         layout.addWidget(self.checkbox)
         layout.addWidget(self.label, 1)
+        layout.addWidget(self.mark)
         layout.addWidget(self.dot)
         self.checkbox.toggled.connect(lambda checked: on_toggled(room, checked))
 
@@ -387,6 +398,21 @@ class RoomRow(QWidget):
         self.checkbox.setEnabled(enabled)
         self.dot.set_color(theme.ROOM_DOT_ONLINE if online else theme.ROOM_DOT_OFFLINE)
         self.dot.setToolTip("Online" if online else "Κανένας Client online")
+
+    def set_mark(self, kind: str | None, tip: str = "") -> None:
+        """``"yes"`` → μπλε ✓, ``"none"`` → γκρι «—», None → τίποτα."""
+        if kind != self.mark_kind:
+            self.mark_kind = kind
+            if kind == "yes":
+                self.mark.setPixmap(icons.pixmap("check", theme.PRIMARY, px(18),
+                                                 stroke_width=2.6))
+            elif kind == "none":
+                self.mark.setPixmap(icons.pixmap("minus", CONFIRM_NONE_COLOR, px(18),
+                                                 stroke_width=2.0))
+            else:
+                self.mark.clear()
+            self.mark.setVisible(kind is not None)
+        self.mark.setToolTip(tip if kind else "")
 
 
 class _ResizeNotifier(QWidget):
@@ -601,7 +627,8 @@ class DirectorWindow(QMainWindow):
                  role=None, role_options: dict | None = None,
                  updates=None, updates_options: dict | None = None,
                  sounds=None, sounds_options: dict | None = None,
-                 announcement_log=None, scenarios: dict | None = None):
+                 announcement_log=None, scenarios: dict | None = None,
+                 confirm=None):
         super().__init__()
         # Σενάρια: {"store", "runner", "missing", ...} (ScenariosPage)· None = χωρίς σελίδα.
         self.scenarios = scenarios
@@ -653,6 +680,13 @@ class DirectorWindow(QMainWindow):
         self.page: QWidget | None = None
         self.notice: tuple[str, float] | None = None
         self._capacity_refreshed = -math.inf
+        # Επιβεβαίωση ακρόασης (director.confirm.ConfirmRequests): στέλνεται μετά το τέλος
+        # ανακοίνωσης που είναι σε εξέλιξη· τα ✓ φεύγουν με νέα ανακοίνωση.
+        if confirm is None:
+            from director.confirm import ConfirmRequests
+            confirm = ConfirmRequests(broadcaster, log=announcement_log,
+                                      busy=self._announcement_busy)
+        self.confirm = confirm
 
         self.setWindowTitle(WINDOW_TITLE)
         self.setWindowIcon(icons.app_icon())
@@ -1267,9 +1301,51 @@ class DirectorWindow(QMainWindow):
         title_layout.addWidget(title)
         title_layout.addWidget(self.online_count)
         title_layout.addStretch(1)
+        # ⋮ τέρμα δεξιά: «Ζήτα επιβεβαίωση ακρόασης» (απόφαση χρήστη 9–10/12/2026).
+        from director.qt_security import _menu_button, _menu_icon
+        from PySide6.QtGui import QAction
+        self.confirm_action = QAction(_menu_icon("check", theme.TEXT), TEXT_CONFIRM_ACTION)
+        self.confirm_action.triggered.connect(self.request_confirm)
+        self.rooms_menu = _menu_button("Ενέργειες αιθουσών", [self.confirm_action])
+        # Το ⋮ δεν ψηλώνει τη γραμμή του τίτλου.
+        self.rooms_menu.setFixedSize(px(26), min(px(26), title.sizeHint().height()))
+        title_layout.addWidget(self.rooms_menu)
         card, layout = _card(title_row)
         card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.rooms_card, self.rooms_card_layout, self.rooms_title = card, layout, title_row
+
+        # Πλαίσιο κάτω από τον τίτλο, σε όλο το πλάτος της κάρτας (mockup v6): «Άκουσαν την
+        # ανακοίνωση 10/17 αίθουσες» και δεξιά ο χρόνος που απομένει ή ✕ μετά το τέλος.
+        self.confirm_box = QFrame()
+        self.confirm_box.setObjectName("confirmBox")
+        box = QHBoxLayout(self.confirm_box)
+        box.setContentsMargins(px(10), px(3), px(4), px(3))
+        box.setSpacing(px(6))
+        self.confirm_text = QLabel()
+        self.confirm_text.setTextFormat(Qt.TextFormat.RichText)
+        self.confirm_text.setObjectName("confirmText")
+        self.confirm_text.setMinimumWidth(1)
+        self.confirm_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.confirm_time = QLabel()
+        self.confirm_time.setObjectName("muted")
+        self.confirm_close = QToolButton()
+        self.confirm_close.setObjectName("rowMenu")
+        self.confirm_close.setIcon(icons.icon("close", theme.TEXT_MUTED, size=px(14),
+                                              stroke_width=2.4))
+        self.confirm_close.setIconSize(QSize(px(14), px(14)))
+        # Ίδιο ύψος πλαισίου με χρόνο ή με ✕ (σταθερό ύψος κάρτας).
+        self.confirm_close.setFixedSize(px(22), self.confirm_time.sizeHint().height())
+        self.confirm_close.setToolTip("Καθαρισμός επιβεβαίωσης")
+        self.confirm_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.confirm_close.clicked.connect(self.dismiss_confirm)
+        box.addWidget(self.confirm_text, 1)
+        box.addWidget(self.confirm_time)
+        box.addWidget(self.confirm_close)
+        self.confirm_box.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.confirm_box.setFixedHeight(self.confirm_time.sizeHint().height() + px(3) * 2 + 2)
+        self.confirm_box.hide()
+        layout.addWidget(self.confirm_box)
+        self._confirm_signature = None
 
         self.empty_rooms = QLabel("Δεν έχει συνδεθεί ακόμη κανένας Client.")
         self.empty_rooms.setObjectName("muted")
@@ -1388,6 +1464,10 @@ class DirectorWindow(QMainWindow):
         if error:
             self.notice = None
         self.mic.clear_error_if_ready()
+        try:
+            self.confirm.tick()
+        except Exception as exc:  # noqa: BLE001 — η Κεντρική δεν σταματά γι' αυτό
+            print(f"[Manager] Επιβεβαίωση ακρόασης: {exc}", flush=True)
         self._refresh_rooms()
         self._refresh_announcement()
         if self.scenarios is not None:
@@ -1474,6 +1554,63 @@ class DirectorWindow(QMainWindow):
         self.clear_button.setVisible(bool(rooms))
         self.clear_button.setEnabled(
             not locked and (self.mode == MODE_ALL or bool(self.checked)))
+        self._refresh_confirm()
+
+    # --- επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1) --------------------------------
+    def _announcement_busy(self) -> bool:
+        """Ανακοίνωση σε εξέλιξη (ήχος έναρξης, ομιλία ή ήχος λήξης)."""
+        if self.mic.live:
+            return True
+        sequence = getattr(self.mic, "sequence", None)
+        return sequence is not None and sequence.phase != PHASE_IDLE
+
+    def confirm_targets(self) -> list[str]:
+        """Οι επιλεγμένες αίθουσες με υπολογιστή online («Όλες»: όλες οι online)."""
+        return [room for room, is_online in self.rooms
+                if is_online and (self.mode == MODE_ALL or room in self.checked)]
+
+    def request_confirm(self) -> bool:
+        targets = self.confirm_targets()
+        try:
+            self.confirm.request(targets)
+        except ValueError as exc:
+            self.show_notice(str(exc))
+            return False
+        self._refresh_confirm()
+        return True
+
+    def dismiss_confirm(self) -> None:
+        self.confirm.dismiss()
+        self._refresh_confirm()
+
+    def _refresh_confirm(self) -> None:
+        view = self.confirm.view()
+        self.confirm_action.setEnabled(self.confirm.can_request and bool(self.confirm_targets()))
+        signature = (view["state"], view["yes"], view["total"], view["remaining"],
+                     tuple(sorted(view["marks"].items())), tuple(sorted(view["tips"].items())),
+                     tuple(self.room_rows))
+        if signature == self._confirm_signature:
+            return
+        self._confirm_signature = signature
+        for room, row in self.room_rows.items():
+            row.set_mark(view["marks"].get(room), view["tips"].get(room, ""))
+        visible = view["state"] is not None
+        if visible:
+            self.confirm_text.setText(
+                f'{TEXT_CONFIRM_SUMMARY} <b style="color:{theme.PRIMARY}">'
+                f'{view["yes"]}/{view["total"]}</b> αίθουσες')
+            self.confirm_box.setToolTip(view["tooltip"])
+            done = view["state"] == "done"
+            self.confirm_time.setText(TEXT_CONFIRM_WAITING if view["state"] == "waiting"
+                                      else view["remaining"])
+            self.confirm_time.setVisible(not done)
+            self.confirm_close.setVisible(done)
+        if visible != (not self.confirm_box.isHidden()):
+            self.confirm_box.setVisible(visible)
+            # Ίδιο ύψος κάρτας: με το πλαίσιο χωρούν λιγότερες αίθουσες σε κάθε στήλη.
+            self._room_shape = None
+            self._room_rows_per_column = None
+            self._layout_rooms()
 
     def _registry_rooms(self) -> set[str]:
         """Αίθουσες με εγκεκριμένους υπολογιστές στο μητρώο (όπως η σελίδα «Αίθουσες»)."""
@@ -1615,6 +1752,8 @@ class DirectorWindow(QMainWindow):
         chrome = (margins.top() + margins.bottom() + self.rooms_card_layout.spacing()
                   + self.rooms_title.sizeHint().height() + 2
                   + self.rooms_card_layout.spacing() + self.clear_button.sizeHint().height())
+        if not self.confirm_box.isHidden():
+            chrome += self.confirm_box.sizeHint().height() + self.rooms_card_layout.spacing()
         names = list(self.room_rows)
         width = self._room_column_width()
         spacing = self.room_grid.horizontalSpacing()

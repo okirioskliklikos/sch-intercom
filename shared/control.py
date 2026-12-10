@@ -14,6 +14,8 @@ import time
 HEARTBEAT = b"SIHB"
 #: 5C2: αίτημα αλλαγής αίθουσας/ονόματος (μετρά και ως heartbeat).
 CHANGE_REQUEST = b"SICR"
+#: Επιβεβαίωση ακρόασης: «Ναι» στην ερώτηση του Manager (shared.confirm· μετρά ως heartbeat).
+CONFIRM_ANSWER = b"SICF"
 MAGIC_BYTES = 4
 CHANGE_LENGTH = struct.Struct("!H")
 HEARTBEAT_INTERVAL_SECONDS = 2.0
@@ -27,6 +29,12 @@ def encode_change_request(room: str, name: str) -> bytes:
     from shared.change_request import encode_request
     payload = encode_request(room, name)
     return CHANGE_REQUEST + CHANGE_LENGTH.pack(len(payload)) + payload
+
+
+def encode_confirm_answer(ident: str) -> bytes:
+    from shared.confirm import encode_answer
+    payload = encode_answer(ident)
+    return CONFIRM_ANSWER + CHANGE_LENGTH.pack(len(payload)) + payload
 
 
 def heartbeat_sender(connection: socket.socket, stop: threading.Event, *,
@@ -66,17 +74,26 @@ def heartbeat_sender(connection: socket.socket, stop: threading.Event, *,
 
 def heartbeat_receiver(connection: socket.socket, stop: threading.Event,
                        on_heartbeat, *, timeout: float = HEARTBEAT_TIMEOUT_SECONDS,
-                       clock=time.monotonic, on_change_request=None) -> None:
+                       clock=time.monotonic, on_change_request=None,
+                       on_confirm=None) -> None:
     """Διαβάζει αποκλειστικά Client → Director, με timeout από το τελευταίο heartbeat.
 
     Συγκεντρώνει τμηματικές TCP αναγνώσεις. Η socket timeout 1 s του
     broadcaster δεν διαγράφει μερικώς ληφθέντα bytes.
     ``on_change_request(room, name)``: 5C2· χωρίς αυτό ένα αίτημα είναι σφάλμα.
     Άκυρο αίτημα (μορφή/τιμές) κλείνει τη σύνδεση όπως ένα άκυρο heartbeat.
+    ``on_confirm(id)``: «Ναι» στην επιβεβαίωση ακρόασης (``SICF``)· χωρίς αυτό είναι σφάλμα.
     """
     if timeout <= 0:
         raise ValueError("Το όριο heartbeat πρέπει να είναι θετικό")
     from shared.change_request import MAX_PAYLOAD, decode_request
+    from shared.confirm import MAX_PAYLOAD as CONFIRM_MAX, decode_answer
+    handlers = {}
+    if on_change_request is not None:
+        handlers[CHANGE_REQUEST] = (MAX_PAYLOAD,
+                                    lambda payload: on_change_request(*decode_request(payload)))
+    if on_confirm is not None:
+        handlers[CONFIRM_ANSWER] = (CONFIRM_MAX, lambda payload: on_confirm(decode_answer(payload)))
     latest = clock()
     pending = bytearray()
     wanted = MAGIC_BYTES
@@ -98,21 +115,22 @@ def heartbeat_receiver(connection: socket.socket, stop: threading.Event,
             on_heartbeat(latest)
             pending.clear()
             wanted = MAGIC_BYTES
-        elif magic == CHANGE_REQUEST and on_change_request is not None:
+        elif magic in handlers:
+            limit, handle = handlers[magic]
             header = MAGIC_BYTES + CHANGE_LENGTH.size
             if wanted == MAGIC_BYTES:
                 wanted = header
                 continue
             if wanted == header:
                 length = CHANGE_LENGTH.unpack(bytes(pending[MAGIC_BYTES:header]))[0]
-                if not 1 <= length <= MAX_PAYLOAD:
-                    raise ValueError("Μη έγκυρο αίτημα αλλαγής")
+                if not 1 <= length <= limit:
+                    raise ValueError("Μη έγκυρο μήνυμα Client")
                 wanted = header + length
                 continue
-            room, name = decode_request(bytes(pending[header:]))
+            payload = bytes(pending[header:])
             latest = clock()
             on_heartbeat(latest)
-            on_change_request(room, name)
+            handle(payload)
             pending.clear()
             wanted = MAGIC_BYTES
         else:

@@ -338,6 +338,15 @@ QMainWindow, #page {{
     font-size: {m.font_pt(FONT_CARD_TITLE)}pt;
     font-weight: 600;
 }}
+QFrame#confirmBox {{
+    background: {PRIMARY_LIGHT};
+    border: 1px solid {CODE_BOX_BORDER};
+    border-radius: 6px;
+}}
+QFrame#confirmBox QLabel {{
+    background: transparent;
+    border: none;
+}}
 #onlineCount {{
     font-size: {m.font_pt(FONT_CARD_TITLE)}pt;
     font-weight: 600;
