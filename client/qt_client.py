@@ -514,7 +514,12 @@ class _HistoryView(QScrollArea):
         when.setMinimumWidth(px(46))
         icon = QLabel()
         color = theme.LIVE if row["live"] else theme.TEXT_MUTED
-        icon.setPixmap(icons.pixmap("announcements" if row["known"] else "info", color,
+        confirm = row.get("confirm")
+        if confirm:
+            # Επιβεβαίωση ακρόασης (mockup v7): μπλε ✓ σε κύκλο για «Ναι», γκρι χωρίς απάντηση.
+            color = theme.TEXT_MUTED if confirm == "expired" else theme.PRIMARY
+        icon.setPixmap(icons.pixmap("check_circle" if confirm else
+                                    ("announcements" if row["known"] else "info"), color,
                                     px(theme.ICON)))
         text = row.get("text") or ""
         if text:
@@ -525,6 +530,8 @@ class _HistoryView(QScrollArea):
                                on_toggle=lambda k=key: self._toggle(k))
         else:
             kind = QLabel(row["kind"])
+            if confirm == "expired":
+                kind.setObjectName("muted")
         kind.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         line.addWidget(when, 0, Qt.AlignmentFlag.AlignTop)
         line.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
@@ -1145,7 +1152,8 @@ class ClientTray(QObject):
                  dialog_hook: Callable[[QDialog], int] | None = None,
                  popup: dict | None = None,
                  on_code: Callable[[str], object] | None = None,
-                 scenario: dict | None = None):
+                 scenario: dict | None = None,
+                 on_confirm: Callable[[str], object] | None = None):
         super().__init__()
         self.status = status
         self.history = history
@@ -1205,6 +1213,7 @@ class ClientTray(QObject):
         # Α3: παράθυρο ανακοίνωσης (μόνο αν υπάρχουν τα μέρη του: GUI + numpy).
         self.popup_parts = popup if popup and popup.get("choice") is not None else None
         self.scenario_window = None
+        self.confirm_window = None
         self.popup = None
         self.popup_controller = None
         self.toasts: list[tuple[str, str]] = []
@@ -1234,6 +1243,12 @@ class ClientTray(QObject):
             self.scenario_window.closed.connect(self.write_dump)
             if self.popup_controller is not None:
                 self.popup_controller.host = self._scenario_host
+        # Επιβεβαίωση ακρόασης: παράθυρο με «Ναι» (client.qt_confirm).
+        self.confirm_window = None
+        if on_confirm is not None:
+            from client.qt_confirm import ConfirmWindow
+            self.confirm_window = ConfirmWindow(on_confirm, scale=_metrics.scale)
+            self.confirm_window.closed.connect(self.write_dump)
         status.add_listener(self.notify)
         self.refresh()
         if tray_available:
@@ -1321,6 +1336,8 @@ class ClientTray(QObject):
         self.window.render(snap, self.history.all())
         if self.popup_controller is not None and not self.popup_parts.get("no_window"):
             self.popup_controller.update(snap.get("live_since"), snap.get("live_text"))
+        if self.confirm_window is not None:
+            self.confirm_window.update(snap.get("confirm"))
         # Δ: ανάκληση / χωρίς εγγραφή· το παράθυρο ανοίγει μόνο του μία φορά στις
         # Ρυθμίσεις, με την κάρτα του κωδικού εγκατάστασης.
         if st.code_card(snap) is not None and self._opened_for != f"code-{snap['state']}":
@@ -1441,6 +1458,7 @@ class ClientTray(QObject):
             "animation": self.popup_parts["choice"].snapshot()
             if self.popup_parts is not None else None,
             "toasts": [list(item) for item in self.toasts],
+            "confirm": self.confirm_window.dump() if self.confirm_window is not None else None,
             "gl": self.gl,
         }
 
@@ -1463,11 +1481,13 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
              on_scale: Callable[[int], None] | None = None,
              popup: dict | None = None,
              on_code: Callable[[str], object] | None = None,
-             scenario: dict | None = None) -> int:
+             scenario: dict | None = None,
+             on_confirm: Callable[[str], object] | None = None) -> int:
     """Qt στο κύριο thread, ``network`` σε thread εργασίας· επιστρέφει όταν τελειώσει."""
     app = setup_application(ui_scale=status.snapshot().get("scale"))
     tray = ClientTray(status, history, dump_file=dump_file, on_change=on_change,
-                      on_scale=on_scale, popup=popup, on_code=on_code, scenario=scenario)
+                      on_scale=on_scale, popup=popup, on_code=on_code, scenario=scenario,
+                      on_confirm=on_confirm)
     if show_window:
         tray.open_window()
     bridge = tray.bridge

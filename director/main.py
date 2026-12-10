@@ -127,6 +127,8 @@ def show_help() -> str:
                                       Clients θεωρείται χαμένο· μόνο Κύριος)
   announce ... --duck|--same|--pause  Όσο τρέχει σενάριο: χαμηλώνει / ίδια ένταση / παύση
   scenario list | status | run <όνομα> | next | stop   Σενάρια (next = «Συνέχεια»)
+  confirm [αίθουσα ...]  Επιβεβαίωση ακρόασης («Παρακαλώ, ακούσατε…;», 2 λεπτά)·
+                 confirm status / confirm clear
   sounds        Ήχοι ανακοινώσεων και σε πόσες ενεργές αίθουσες έχουν φτάσει
                  (αλλαγή: python -m director.sounds set/default)
   quit          Τερματισμός Director"""
@@ -598,7 +600,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  enrollment: EnrollmentServer | None = None, trust=None,
                  approvals=None, controller=None, watcher=None, state_path=None,
                  registry_file=None, tls_cert=None, sounds=None, gate=None,
-                 runner=None) -> None:
+                 runner=None, confirm_seconds: int | None = None) -> None:
     """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
 
     ``sounds``: Α1, director.sounds.SoundDistributor της θύρας 50560.
@@ -616,6 +618,15 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
         sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes, log=log)
         sequence.runner = runner
+    # Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1): «confirm [αίθουσα ...]».
+    from director.chimes import PHASE_IDLE as _IDLE
+    from director.confirm import ConfirmRequests
+    from shared.confirm import SECONDS as _CONFIRM_SECONDS
+    confirm = ConfirmRequests(
+        broadcaster, log=sequence.log if sequence is not None else None,
+        busy=lambda: sequence is not None and sequence.phase != _IDLE,
+        seconds=confirm_seconds or _CONFIRM_SECONDS)
+    confirm.start_ticker(stop)
     print("Πληκτρολογήστε help για τις διαθέσιμες εντολές.", flush=True)
     while not stop.is_set():
         try:
@@ -859,6 +870,18 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             elif command == "set-name" and len(values) >= 2 and trust is not None:
                 info = trust.update_info(values[0], broadcaster, name=" ".join(values[1:]))
                 print(f"Ενημερώθηκε όνομα: {info['name']}", flush=True)
+            elif command == "confirm" and values == ["status"]:
+                print(confirm.status_line(), flush=True)
+            elif command == "confirm" and values == ["clear"]:
+                print("Καθαρίστηκε" if confirm.dismiss() else "Δεν υπάρχει ολοκληρωμένο αίτημα",
+                      flush=True)
+            elif command == "confirm":
+                online = {room for _, room in broadcaster.clients_snapshot()}
+                # Αίθουσες χωρίς συνδεδεμένο υπολογιστή γράφονται «Δεν παραδόθηκε».
+                view = confirm.request(set(values) if values else online)
+                print(f"Επιβεβαίωση ακρόασης σε {view['total']} αίθουσες"
+                      + (" (μετά το τέλος της ανακοίνωσης)" if view["state"] == "waiting" else ""),
+                      flush=True)
             elif command == "announce" and sequence is not None and values == ["stop"]:
                 sequence.stop()
                 remaining = sequence.remaining
@@ -932,6 +955,8 @@ def main() -> None:
                         default=None, help=argparse.SUPPRESS)
     # Μόνο για τις δοκιμές 4.4 (μαζί με --test-tone): ένα γεγονός ανά block σε αρχείο JSONL.
     parser.add_argument("--test-report", type=Path, default=None, help=argparse.SUPPRESS)
+    # Μόνο για τις αυτόματες δοκιμές: συντομότερη επιβεβαίωση ακρόασης αντί για 120 s.
+    parser.add_argument("--test-confirm-seconds", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--extra-beacon-port", type=int, default=None,
                         help=argparse.SUPPRESS)
     parser.add_argument("--update-port", type=int, default=UPDATE_PORT,
@@ -1078,7 +1103,8 @@ def main() -> None:
                         "state_path": manager_state_path(args.registry_file),
                         "registry_file": args.registry_file, "tls_cert": args.tls_cert,
                         "sounds": updates.sounds, "gate": gate,
-                        "runner": updates.runner},
+                        "runner": updates.runner,
+                        "confirm_seconds": args.test_confirm_seconds},
                 daemon=True, name="director-commands")
             commands.start()
             reporter = threading.Thread(

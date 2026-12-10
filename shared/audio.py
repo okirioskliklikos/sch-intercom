@@ -56,6 +56,9 @@ MESSAGE_ANNOUNCEMENT_VOLUME = 10
 MESSAGE_SCENARIOS = 11
 #: Σενάρια (§5.1): JSON {op, run, …} — run/pause/duck/stop, στην ίδια FIFO ουρά με τα PCM.
 MESSAGE_SCENARIO = 12
+#: Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1): JSON {op: ask|done, id, …} (shared.confirm).
+#: Χωρίς αλλαγή πρωτοκόλλου σύνδεσης· παλιότερος Client το αγνοεί.
+MESSAGE_CONFIRM = 13
 SCENARIO_OPS = ("run", "pause", "duck", "stop")
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
@@ -224,6 +227,19 @@ def decode_announcement_volume(payload: bytes) -> int:
         raise ValueError("Volume payload too large")
     from shared.announcement_volume import decode_payload
     return decode_payload(payload)
+
+
+def encode_confirm(op: str, ident: str, **fields) -> bytes:
+    """Director → Client: ερώτηση επιβεβαίωσης ακρόασης ή «απαντήθηκε» (shared.confirm)."""
+    from shared.confirm import encode_message
+    payload = encode_message(op, ident, **fields)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION,
+                        MESSAGE_CONFIRM, len(payload), 0, 0) + payload
+
+
+def decode_confirm(payload: bytes) -> dict:
+    from shared.confirm import decode_message
+    return decode_message(payload)
 
 
 def encode_chime(role: str, sha256: str) -> bytes:

@@ -22,10 +22,10 @@ from __future__ import annotations
 from collections.abc import Callable
 import html
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from director import announcement_log as al
 from shared.ui import icons, theme
@@ -65,6 +65,31 @@ class _Clickable(QLabel):
             self.on_click()
             return
         super().mousePressEvent(event)
+
+
+class _SelectableText(QLabel):
+    """Ανοιχτό κείμενο: σύρσιμο με το ποντίκι = επιλογή (Ctrl+C)· **απλό κλικ** = κλείσιμο της
+    γραμμής (σχόλιο χρήστη 10/12/2026: το κλικ πάνω στο κείμενο δεν έκλεινε τη γραμμή)."""
+
+    def __init__(self, text: str, on_click: Callable[[], None], parent=None):
+        super().__init__(text, parent)
+        self.on_click = on_click
+        self._pressed_at = None
+
+    def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
+        self._pressed_at = event.position().toPoint() \
+            if event.button() == Qt.MouseButton.LeftButton else None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:   # noqa: N802 (Qt)
+        super().mouseReleaseEvent(event)
+        start, self._pressed_at = self._pressed_at, None
+        if start is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        moved = (event.position().toPoint() - start).manhattanLength()
+        if moved < QApplication.startDragDistance() and not self.hasSelectedText():
+            # Μετά το γεγονός: το refresh ξαναφτιάχνει τη γραμμή (και αυτό το label).
+            QTimer.singleShot(0, self.on_click)
 
 
 class _ElidedClickable(_Clickable):
@@ -142,9 +167,15 @@ class LogRow(QFrame):
         self.pc = row.get("kind") == al.KIND_PC
         icon = QLabel()
         scenario = row.get("kind") == al.KIND_SCENARIO
-        icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else
-                                    ("scenarios" if scenario else "announcements"),
-                                    theme.LIVE if row["live"] else theme.TEXT_MUTED, _px(16)))
+        confirm = row.get("kind") == al.KIND_CONFIRM
+        self.details: list[tuple[str, str]] = []
+        if confirm:
+            icon.setPixmap(icons.pixmap("check_circle", theme.PRIMARY, _px(16)))
+        else:
+            icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else
+                                        ("scenarios" if scenario else "announcements"),
+                                        theme.LIVE if row["live"] else theme.TEXT_MUTED,
+                                        _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
         # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).
@@ -168,8 +199,36 @@ class LogRow(QFrame):
             else:
                 self.text = _ElidedClickable(f'{row["rooms"]} · {row["preview"]}', None)
             self.text.setObjectName("muted")
+        elif confirm:
+            # Επιβεβαίωση ακρόασης: «… άκουσαν την ανακοίνωση **14/17** αίθουσες» (mockup v7)·
+            # κλικ → Ερώτηση / Ναι / Χωρίς απάντηση / Δεν παραδόθηκε.
+            head, _, _ = row["preview"].rpartition(f'{row["yes"]}/{row["total"]}')
+            self.text = QLabel(f'{html.escape(head)}<b style="color:{theme.PRIMARY}">'
+                               f'{row["yes"]}/{row["total"]}</b> αίθουσες')
+            self.text.setTextFormat(Qt.TextFormat.RichText)
+            self.text.setObjectName("muted")
+            self.text.setMinimumWidth(1)
+            self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            if self.opened:
+                self.rooms = QWidget()
+                grid = QGridLayout(self.rooms)
+                grid.setContentsMargins(0, _px(2), 0, 0)
+                grid.setHorizontalSpacing(_px(18))
+                grid.setVerticalSpacing(_px(4))
+                self.details = []
+                for index, (label, value) in enumerate(row.get("details") or []):
+                    name = QLabel(label)
+                    name.setObjectName("muted")
+                    text = QLabel(value)
+                    text.setWordWrap(True)
+                    text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                    grid.addWidget(name, index, 0, Qt.AlignmentFlag.AlignTop)
+                    grid.addWidget(text, index, 1, Qt.AlignmentFlag.AlignTop)
+                    self.details.append((label, value))
+                grid.setColumnStretch(1, 1)
         elif self.opened:
-            self.text = _Clickable(row["text"] if has_text else row["preview"], None)
+            self.text = (_SelectableText(row["text"], lambda: page.toggle(row["id"]))
+                         if has_text else _Clickable(row["preview"], None))
             self.text.setWordWrap(True)
             # Το κείμενο επιλέγεται με το ποντίκι (Ctrl+C)· η αντιγραφή όλου είναι στο ⋮.
             self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
@@ -215,7 +274,7 @@ class LogRow(QFrame):
         elif not row["live"]:
             from director.qt_security import _menu_button, _menu_icon
             actions = []
-            if has_text:
+            if has_text and not confirm:
                 # «Αντιγραφή κειμένου» στο ⋮ πάνω από τη «Διαγραφή…» (απόφαση 28, 9/12/2026).
                 self.copy_action = QAction(_menu_icon("copy", theme.TEXT_MUTED), COPY)
                 self.copy_action.triggered.connect(self._copy)
@@ -357,7 +416,9 @@ class LogsPage(QWidget):
                 column.addWidget(widget)
                 self.row_widgets[row["id"]] = widget
                 self.rows.append({"day": group["day"], **row,
-                                  "open": widget.opened})
+                                  "open": widget.opened,
+                                  **({"shown": [list(item) for item in widget.details]}
+                                     if widget.details else {})})
         column.addStretch(1)
         position = self.scroll.verticalScrollBar().value()
         self.scroll.setWidget(holder)

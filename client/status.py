@@ -69,7 +69,9 @@ class ClientStatus:
               # Α3: animation του παραθύρου ανακοίνωσης {mode, auto}.
               "animation",
               # Α4: κείμενο της τρέχουσας ανακοίνωσης {id, mode, text} ή None.
-              "live_text")
+              "live_text",
+              # Επιβεβαίωση ακρόασης {id, question, deadline, state} ή None (client.confirm).
+              "confirm")
 
     def __init__(self, *, clock: Callable[[], float] = time.time, **initial):
         self.clock = clock
@@ -100,6 +102,8 @@ class ClientStatus:
             data["animation"] = dict(data["animation"])
         if data["live_text"] is not None:
             data["live_text"] = dict(data["live_text"])
+        if data["confirm"] is not None:
+            data["confirm"] = dict(data["confirm"])
         return data
 
     def update(self, **fields) -> bool:
@@ -454,8 +458,13 @@ HISTORY_FILE = "history.jsonl"
 HISTORY_DAYS = 30
 HISTORY_VERSION = 1
 KIND_LIVE = "live"
+#: Επιβεβαίωση ακρόασης (client.confirm): στιγμιαίο γεγονός με ``answer`` yes/other/expired.
+KIND_CONFIRM = "confirm"
 #: Γνωστά είδη· άγνωστο είδος (νεότερης έκδοσης) δείχνεται γενικά με τον τίτλο του.
-KINDS = {KIND_LIVE: "Ζωντανή ανακοίνωση"}
+KINDS = {KIND_LIVE: "Ζωντανή ανακοίνωση", KIND_CONFIRM: "Επιβεβαίωση ακρόασης"}
+#: «Επιβεβαίωση ακρόασης · Ναι» (mockup v7)· ``other`` = απάντησε άλλος υπολογιστής της αίθουσας.
+CONFIRM_ANSWERS = {"yes": "Ναι", "other": "Ναι (άλλος υπολογιστής)",
+                   "expired": "χωρίς απάντηση"}
 GENERIC_KIND = "Ανακοίνωση"
 
 
@@ -522,6 +531,21 @@ class History:
                 if text:
                     self.current["text"] = text
 
+    def add(self, kind: str, **fields) -> dict:
+        """Στιγμιαίο γεγονός (``end`` = ``start``), π.χ. επιβεβαίωση ακρόασης."""
+        now = self.clock()
+        event = {"v": HISTORY_VERSION, "kind": kind, "start": now, "end": now,
+                 **{key: value for key, value in fields.items() if value not in (None, "")}}
+        with self._lock:
+            self.events.append(event)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        return dict(event)
+
     def end(self) -> dict | None:
         with self._lock:
             event, self.current = self.current, None
@@ -586,6 +610,14 @@ def history_groups(events: list[dict], *, now: float | None = None) -> list[dict
         if not groups or groups[-1]["day"] != heading:
             groups.append({"day": heading, "rows": []})
         live = not isinstance(event.get("end"), (int, float))
+        if event.get("kind") == KIND_CONFIRM:
+            answer = str(event.get("answer") or "expired")
+            groups[-1]["rows"].append({
+                "time": time.strftime("%H:%M", time.localtime(event["start"])),
+                "kind": f"{KINDS[KIND_CONFIRM]} · {CONFIRM_ANSWERS.get(answer, answer)}",
+                "known": True, "duration": "", "live": False, "text": "",
+                "confirm": answer})
+            continue
         groups[-1]["rows"].append({
             "time": time.strftime("%H:%M", time.localtime(event["start"])),
             "kind": kind_label(event),
