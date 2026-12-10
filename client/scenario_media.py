@@ -266,8 +266,10 @@ class ScenarioSync:
         if not self._verified:
             cache.verify()
             self._verified = True
-        if rev == cache.rev and not cache.missing():
-            return "current"
+        # Ακόμη και με τον τρέχοντα κατάλογο και όλα τα αρχεία, σύνδεση και «scenarios-have»:
+        # ο Manager κρατά τις αναφορές μόνο στη μνήμη και μετά από επανεκκίνηση έδειχνε για
+        # πάντα «Λείπουν αρχεία» (εύρημα review 10/12/2026). Όπως στους ήχους (client.sounds):
+        # μία σύντομη σύνδεση ανά σύνδεση ήχου· ο Manager δεν ξαναστέλνει όσο έχει αναφορά.
         self._wait_quiet()
         changed = False
         with self._connect(host) as stream:

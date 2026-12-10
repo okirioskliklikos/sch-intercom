@@ -90,6 +90,18 @@ class DistributionTests(unittest.TestCase):
         chime = catalog["scenarios"][0]["steps"][0]["file"]
         self.assertEqual(catalog["files"][chime]["kind"], "sound")
 
+    def test_manager_restart_gets_report_again(self):
+        """Εύρημα review 10/12/2026: Client με πλήρη τοπικά αρχεία ξαναναφέρει σε νέο Manager
+        (αλλιώς «Λείπουν αρχεία» για πάντα)."""
+        self.assertEqual(self.sync(), "downloaded")
+        self.dist = ScenarioDistributor(self.store, room_of=lambda cid: ROOM)   # επανεκκίνηση
+        self.assertIsNone(self.dist.report("client-1"))
+        self.assertEqual(self.sync(), "current")
+        rev, have = self.dist.report("client-1")
+        self.assertEqual(rev, self.dist.catalog(ROOM)[1])
+        self.assertEqual(set(have), self.files)
+        self.assertEqual(self.dist.missing_rooms(self.scenario, [("client-1", ROOM)]), [])
+
     def test_missing_rooms_only_when_no_pc_has_files(self):
         online = [("a", ROOM), ("b", ROOM), ("c", "C2627-Γ2")]
         self.assertEqual(self.dist.missing_rooms(self.scenario, online), [ROOM, "C2627-Γ2"])
