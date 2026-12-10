@@ -32,16 +32,16 @@ class FakeBroadcaster:
     def __init__(self, online):
         self.online = online
         self.join_hooks = []
-        self.joined_hooks = []
+        self.join_queued_hooks = []
         self.frames = []
 
     def connect(self, client_id, room, *, accepted=True):
-        """Όπως το AudioBroadcaster.add_client: join_hooks, και joined_hooks μόνο αν η
+        """Όπως το AudioBroadcaster.add_client: join_hooks, και join_queued_hooks μόνο αν η
         σύνδεση γίνει δεκτή."""
         frames = [f for hook in self.join_hooks for f in hook(client_id, room)]
         if accepted:
-            for hook in self.joined_hooks:
-                hook(client_id, room)
+            for hook in self.join_queued_hooks:
+                hook(room, frames)
         return frames
 
     def clients_snapshot(self):
@@ -286,6 +286,20 @@ class RecipientsTests(Base):
         self.runner.start(self.g1["id"], source="schedule")
         frames = self.broadcaster.connect("late", ROOM, accepted=False)
         self.assertEqual(decode_scenario(frames[0][20:])["op"], "run")
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+
+    def test_join_counts_for_the_run_in_its_own_frames(self):
+        """Review PR 118: δύο συνδέσεις με ίδιο client_id συμπίπτουν με αλλαγή εκτέλεσης· η
+        αποδοχή της πρώτης (μήνυμα της παλιάς εκτέλεσης) δεν πιστώνει τη νέα."""
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        first = [f for hook in self.broadcaster.join_hooks for f in hook("late", ROOM)]
+        self.runner.stop()
+        self.runner.start(self.g1["id"], source="schedule")
+        [f for hook in self.broadcaster.join_hooks for f in hook("late", ROOM)]  # 2η, απορρίπτεται
+        for hook in self.broadcaster.join_queued_hooks:       # δεκτή η 1η σύνδεση
+            hook(ROOM, first)
         self.runner.stop()
         self.assertEqual(self.log.all()[-1]["reached"], [])
 

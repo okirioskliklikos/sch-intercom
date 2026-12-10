@@ -14,7 +14,7 @@ import threading
 import time
 
 from shared import scenario as sc
-from shared.audio import encode_scenario
+from shared.audio import HEADER_BYTES, MESSAGE_SCENARIO, decode_scenario, encode_scenario
 
 TICK = 0.1
 #: Χαμήλωμα σεναρίου όσο μιλά η Διεύθυνση (≈ −12 dB· docs/scenarios.md §12).
@@ -103,9 +103,6 @@ class ScenarioRunner:
         self._broadcaster = None
         self._run: _Run | None = None
         self._announcing: str | None = None
-        #: client_id → run id που του δόθηκε στη σύνδεση· μετράει «έφτασε» μόνο όταν ο
-        #: broadcaster δεχτεί πράγματι τη σύνδεση (joined_hooks), όχι σε απόρριψη (π.χ. όριο).
-        self._joining: dict[str, str] = {}
         self.listeners: list[Callable[[], None]] = []
         #: (run id, "done"/"stopped") της τελευταίας εκτέλεσης που τελείωσε (Ζωντανή προβολή).
         self.last_end: tuple[str, str] | None = None
@@ -124,9 +121,9 @@ class ScenarioRunner:
             self._broadcaster = broadcaster
         if self._join not in broadcaster.join_hooks:
             broadcaster.join_hooks.append(self._join)
-        hooks = getattr(broadcaster, "joined_hooks", None)
-        if hooks is not None and self._joined not in hooks:
-            hooks.append(self._joined)
+        hooks = getattr(broadcaster, "join_queued_hooks", None)
+        if hooks is not None and self._join_queued not in hooks:
+            hooks.append(self._join_queued)
 
     def detach(self) -> None:
         """Σταμάτησε η εξυπηρέτηση: το σενάριο που τρέχει διακόπτεται."""
@@ -136,9 +133,9 @@ class ScenarioRunner:
             broadcaster, self._broadcaster = self._broadcaster, None
         if broadcaster is not None and self._join in broadcaster.join_hooks:
             broadcaster.join_hooks.remove(self._join)
-        hooks = getattr(broadcaster, "joined_hooks", None)
-        if hooks is not None and self._joined in hooks:
-            hooks.remove(self._joined)
+        hooks = getattr(broadcaster, "join_queued_hooks", None)
+        if hooks is not None and self._join_queued in hooks:
+            hooks.remove(self._join_queued)
 
     @property
     def attached(self) -> bool:
@@ -218,7 +215,6 @@ class ScenarioRunner:
                 return [encode_scenario(op="idle")]
             position = run.position(self.clock())
             frames = [self._run_frame(run, position)]
-            self._joining[client_id] = run.id
             if run.paused_at is not None:
                 frames.append(encode_scenario(op="pause", run=run.id, seg=run.segment,
                                               at=int(position * 1000)))
@@ -226,13 +222,24 @@ class ScenarioRunner:
                 frames.append(encode_scenario(op="duck", run=run.id, gain=run.duck))
         return frames
 
-    def _joined(self, client_id: str, room: str) -> None:
-        """Η σύνδεση έγινε δεκτή: η εντολή ``run`` του ``_join`` μπήκε στην ουρά της."""
-        with self._lock:
-            run_id = self._joining.pop(client_id, None)
-            run = self._run
-            if run is not None and run.id == run_id:
-                run.reached.add(room)
+    def _join_queued(self, room: str, frames: list[bytes]) -> None:
+        """Η σύνδεση έγινε δεκτή και τα ``frames`` μπήκαν στην ουρά της: μετράει «έφτασε» μόνο
+        η εντολή ``run`` **της εκτέλεσης που γράφει το ίδιο το μήνυμα** (όχι η τελευταία για
+        το client_id: δύο συνδέσεις με ίδιο id μπορεί να συμπέσουν με αλλαγή εκτέλεσης·
+        λύση του PR 118)."""
+        for frame in frames:
+            if len(frame) <= HEADER_BYTES or frame[3] != MESSAGE_SCENARIO:
+                continue
+            try:
+                command = decode_scenario(frame[HEADER_BYTES:])
+            except ValueError:
+                continue
+            if command["op"] != "run":
+                continue
+            with self._lock:
+                run = self._run
+                if run is not None and run.id == command["run"]:
+                    run.reached.add(room)
 
     # -- ενέργειες ------------------------------------------------------------------------
     def start(self, scenario_id: str, *, source: str = "manual") -> RunStatus:
