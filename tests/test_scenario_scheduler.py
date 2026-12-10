@@ -145,6 +145,52 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.runner.started, [])
         self.assertIn("60 s", self.runner.history.skipped[0][1])
 
+    def _wait_for_announcement(self):
+        """Το συμβάν των 09:00 μπαίνει στην ουρά αναμονής της ανακοίνωσης."""
+        self.runner.live_announcement = True
+        scheduler = self.scheduler()
+        scheduler.poll()
+        self.clock.go(seconds=11)
+        scheduler.poll()
+        self.assertEqual(len(scheduler.waiting), 1)
+        return scheduler
+
+    def test_paused_while_waiting_does_not_run(self):
+        """Εύρημα review 10/12/2026: παύση όσο περίμενε την ανακοίνωση."""
+        scheduler = self._wait_for_announcement()
+        self.store.set_paused(self.bell["id"], "forever")
+        self.runner.live_announcement = False
+        self.clock.go(seconds=1)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [])
+        self.assertEqual(scheduler.waiting, [])
+        self.assertEqual(self.runner.history.skipped, [])
+        self.assertEqual(scheduler.fired(f"{self.bell['id']}|2026-12-09|09:00"), "cancelled")
+        self.clock.go(seconds=1)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [])
+
+    def test_changed_or_deleted_while_waiting_does_not_run(self):
+        scheduler = self._wait_for_announcement()
+        changed = dict(self.store.get(self.bell["id"]))
+        changed["schedule"] = dict(changed["schedule"], times=["10:00"])
+        self.store.save_scenario(changed)
+        self.runner.live_announcement = False
+        self.clock.go(seconds=1)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [])
+
+    def test_announcement_ending_after_60s_skips_not_runs(self):
+        """Εύρημα review: η ανακοίνωση τελειώνει μεταξύ δύο ελέγχων, μετά τα 60 s."""
+        scheduler = self._wait_for_announcement()     # 09:00:01
+        self.clock.go(seconds=50)
+        scheduler.poll()                                # 09:00:51, ακόμη ανακοίνωση
+        self.runner.live_announcement = False
+        self.clock.go(seconds=15)                       # 09:01:06 (π.χ. μετά από αναστολή)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [])
+        self.assertIn("60 s", self.runner.history.skipped[0][1])
+
     def test_not_serving_is_not_a_skip(self):
         self.runner.serving = False
         scheduler = self.scheduler()
