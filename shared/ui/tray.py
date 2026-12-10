@@ -41,7 +41,7 @@ def tray_pixmap(size: int, color: str, dot_color: str | None, *,
         painter.drawEllipse(center, outer, outer)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         if outlined:
-            width = TRAY_RING_WIDTH * side / 18.4  # ίδια κλίμακα με το viewBox των κυμάτων
+            width = max(1.5, TRAY_RING_WIDTH * side / 18.4)
             pen = painter.pen()
             pen.setStyle(Qt.PenStyle.SolidLine)
             pen.setColor(QColor(dot_color))
