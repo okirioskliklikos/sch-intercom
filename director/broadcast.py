@@ -76,6 +76,7 @@ class AudioBroadcaster:
         #: Σενάρια: (client_id, αίθουσα) → μηνύματα για κάθε νέα σύνδεση (director.scenario_media,
         #: director.scenario_runner).
         self.join_hooks: list[Callable[[str, str], list[bytes]]] = []
+        self.join_queued_hooks: list[Callable[[str, list[bytes]], None]] = []
         self._volume_frame: bytes | None = None
         #: Επιβεβαίωση ακρόασης: (client_id, αίθουσα, όνομα, id αιτήματος) όταν ένας Client
         #: πατήσει «Ναι» (director.confirm.ConfirmRequests).
@@ -262,6 +263,11 @@ class AudioBroadcaster:
         except OSError:
             self._remove_client(session)
             return False
+        for hook in tuple(self.join_queued_hooks):
+            try:
+                hook(room, join_frames)
+            except Exception as exc:  # noqa: BLE001 — η σύνδεση ήδη εξυπηρετείται
+                self.on_event(f"[Manager] Σφάλμα καταγραφής σύνδεσης {client_id}: {exc}")
         self.on_event(f"[Manager] {client_id} ({room}) συνδέθηκε — σύνολο {self.client_count}")
         return True
 

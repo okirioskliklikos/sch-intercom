@@ -33,6 +33,7 @@ VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "ed
 class DemoBroadcaster:
     def __init__(self):
         self.join_hooks = []
+        self.join_queued_hooks = []
 
     def send_to(self, _client_ids, _frame):
         return 0

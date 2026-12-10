@@ -269,7 +269,6 @@ class ScenarioStore:
                 scenario["rooms"] = sorted({new if room == old else room for room in rooms})
                 changed += 1
             if changed:
-                self._pending = set()
                 self._save(doc)
         return changed
 

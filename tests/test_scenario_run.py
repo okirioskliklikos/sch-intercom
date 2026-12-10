@@ -32,6 +32,7 @@ class FakeBroadcaster:
     def __init__(self, online):
         self.online = online
         self.join_hooks = []
+        self.join_queued_hooks = []
         self.frames = []
 
     def clients_snapshot(self):
@@ -231,7 +232,8 @@ class RecipientsTests(Base):
         self.runner.start(self.g1["id"], source="schedule")
         self.assertTrue(self.runner.active)
         self.clock.now += 5
-        self.broadcaster.join_hooks[0]("late", ROOM)        # συνδέθηκε στη μέση
+        frames = self.broadcaster.join_hooks[0]("late", ROOM)
+        self.broadcaster.join_queued_hooks[0](ROOM, frames)
         self.runner.stop()
         entry = self.log.all()[-1]
         self.assertEqual(entry["reached"], [ROOM])
@@ -241,6 +243,36 @@ class RecipientsTests(Base):
         self.assertTrue(row["warn"])
         self.assertNotIn(al.UNREACHED, row["preview"])
         self.assertTrue(row["preview"].endswith("διακόπηκε · δεν έφτασε σε 1 αίθουσα"))
+
+    def test_full_broadcaster_does_not_count_rejected_join(self):
+        import uuid
+        from unittest.mock import Mock, patch
+        from director.broadcast import AudioBroadcaster
+
+        broadcaster = AudioBroadcaster(max_clients=1)
+        self.runner.detach()
+        self.runner.attach(broadcaster)
+        self.addCleanup(broadcaster.close)
+        occupied_id = str(uuid.uuid4())
+        occupied = Mock(client_id=occupied_id, room="C2627-Γ2", address="local")
+        with patch("director.broadcast._ClientSession", return_value=occupied):
+            self.assertTrue(broadcaster.add_client(Mock(), occupied_id, occupied.room))
+
+        self.runner.start(self.g1["id"], source="schedule")
+        rejected_socket = Mock()
+        self.assertFalse(broadcaster.add_client(rejected_socket, str(uuid.uuid4()), ROOM))
+        rejected_socket.close.assert_called_once()
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+
+        broadcaster.disconnect_client(occupied_id)
+        self.runner.start(self.g1["id"], source="schedule")
+        accepted_id = str(uuid.uuid4())
+        accepted = Mock(client_id=accepted_id, room=ROOM, address="local")
+        with patch("director.broadcast._ClientSession", return_value=accepted):
+            self.assertTrue(broadcaster.add_client(Mock(), accepted_id, ROOM))
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [ROOM])
 
     def test_scheduled_reaching_nobody_is_not_completed(self):
         from director import announcement_log as al

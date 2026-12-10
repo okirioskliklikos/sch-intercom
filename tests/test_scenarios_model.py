@@ -253,6 +253,16 @@ class StoreTests(unittest.TestCase):
         self.assertEqual({s["name"] for s in catalog["scenarios"]},
                          {"Μόνο Γ1", "Γ1 και Γ2", "Όλες"})
 
+    def test_rename_room_preserves_new_media_for_unsaved_scenario(self):
+        self.make(rooms=["C2627-Γ1"])
+        image, _, _ = self.store.add_file(self.image("draft.png", size=(10, 12)), "image")
+        self.assertEqual(self.store.rename_room("C2627-Γ1", "C2627-Γ2"), 1)
+        self.assertTrue(self.store.file_path(image).is_file())
+        draft = self.store.save_scenario({
+            "name": "Προσχέδιο", "steps": [{"type": "image", "file": image}],
+        })
+        self.assertEqual(draft["steps"][0]["file"], image)
+
     def test_save_reload_and_unused_files_removed(self):
         scenario = self.make()
         self.assertEqual(len(list(self.store.files_dir.iterdir())), 2)

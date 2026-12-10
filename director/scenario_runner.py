@@ -14,7 +14,7 @@ import threading
 import time
 
 from shared import scenario as sc
-from shared.audio import encode_scenario
+from shared.audio import HEADER_BYTES, MESSAGE_SCENARIO, decode_scenario, encode_scenario
 
 TICK = 0.1
 #: Χαμήλωμα σεναρίου όσο μιλά η Διεύθυνση (≈ −12 dB· docs/scenarios.md §12).
@@ -121,6 +121,7 @@ class ScenarioRunner:
             self._broadcaster = broadcaster
         if self._join not in broadcaster.join_hooks:
             broadcaster.join_hooks.append(self._join)
+            broadcaster.join_queued_hooks.append(self._join_queued)
 
     def detach(self) -> None:
         """Σταμάτησε η εξυπηρέτηση: το σενάριο που τρέχει διακόπτεται."""
@@ -130,6 +131,7 @@ class ScenarioRunner:
             broadcaster, self._broadcaster = self._broadcaster, None
         if broadcaster is not None and self._join in broadcaster.join_hooks:
             broadcaster.join_hooks.remove(self._join)
+            broadcaster.join_queued_hooks.remove(self._join_queued)
 
     @property
     def attached(self) -> bool:
@@ -209,13 +211,25 @@ class ScenarioRunner:
                 return [encode_scenario(op="idle")]
             position = run.position(self.clock())
             frames = [self._run_frame(run, position)]
-            run.reached.add(room)
             if run.paused_at is not None:
                 frames.append(encode_scenario(op="pause", run=run.id, seg=run.segment,
                                               at=int(position * 1000)))
             if run.duck < 100:
                 frames.append(encode_scenario(op="duck", run=run.id, gain=run.duck))
         return frames
+
+    def _join_queued(self, room: str, frames: list[bytes]) -> None:
+        """Μετρά μόνο την εντολή εκτέλεσης που μπήκε στην ουρά αποδεκτής σύνδεσης."""
+        for frame in frames:
+            if frame[3] != MESSAGE_SCENARIO:
+                continue
+            command = decode_scenario(frame[HEADER_BYTES:])
+            if command["op"] != "run":
+                continue
+            with self._lock:
+                run = self._run
+                if run is not None and run.id == command["run"]:
+                    run.reached.add(room)
 
     # -- ενέργειες ------------------------------------------------------------------------
     def start(self, scenario_id: str, *, source: str = "manual") -> RunStatus:

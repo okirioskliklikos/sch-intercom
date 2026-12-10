@@ -105,8 +105,17 @@ class DistributionTests(unittest.TestCase):
     def test_missing_rooms_only_when_no_pc_has_files(self):
         online = [("a", ROOM), ("b", ROOM), ("c", "C2627-Γ2")]
         self.assertEqual(self.dist.missing_rooms(self.scenario, online), [ROOM, "C2627-Γ2"])
-        self.dist.record("a", "x" * 64, self.files)
+        self.dist.record("a", self.dist.catalog(ROOM)[1], self.files)
         self.assertEqual(self.dist.missing_rooms(self.scenario, online), ["C2627-Γ2"])
+
+    def test_existing_files_do_not_make_stale_catalog_ready(self):
+        self.sync()
+        revised = self.store.save_scenario(dict(self.scenario, name="Νέο όνομα"))
+        online = [("client-1", ROOM)]
+        self.assertEqual(self.dist.missing_rooms(revised, online), [ROOM])
+        self.assertEqual(self.sync(), "downloaded")
+        self.assertEqual(self.cache.have(), self.files)
+        self.assertEqual(self.dist.missing_rooms(revised, online), [])
 
     def test_change_removes_unused_files(self):
         self.sync()
