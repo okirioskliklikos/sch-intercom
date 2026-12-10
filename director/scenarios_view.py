@@ -84,8 +84,8 @@ def library_rows(store, status=None, *, today: date | None = None) -> list[dict]
             "id": scenario["id"], "name": scenario["name"], "mode": scenario["mode"],
             "color": scenario.get("color"), "steps": timeline.phases,
             "duration": sc.time_text(timeline.duration),
-            "rooms": sc.rooms_text(scenario["rooms"], short_room),
-            "rooms_full": sc.rooms_text(scenario["rooms"]),
+            "rooms": sc.rooms_text(_ordered(scenario["rooms"]), short_room),
+            "rooms_full": sc.rooms_text(_ordered(scenario["rooms"])),
             "schedule": (status.label if running else sc.schedule_text(scenario, today)),
             "running": running, "paused": paused, "empty": not scenario["steps"]})
     return rows
@@ -100,9 +100,17 @@ def _paused(scenario: dict, today: date | None) -> bool:
     return False
 
 
+def _ordered(rooms):
+    """Αποδέκτες στη σειρά της σελίδας «Αίθουσες» (None = όλες)."""
+    if rooms is None:
+        return None
+    from director.room_order import sort_rooms
+    return sort_rooms(rooms)
+
+
 def missing_text(rooms: list[str]) -> str:
     """Κίτρινη σημείωση κάτω από τη γραμμή (απόφαση 8/12)."""
-    names = ", ".join(short_room(room) for room in rooms)
+    names = ", ".join(short_room(room) for room in _ordered(rooms))
     where = "στην αίθουσα" if len(rooms) == 1 else "στις αίθουσες"
     return f"Λείπουν αρχεία {where} {names}"
 

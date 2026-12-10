@@ -37,6 +37,7 @@ TAB_CERTIFICATES = "Πιστοποιητικά"
 FOCUS_MS = 4000
 NO_REQUESTS = "Δεν υπάρχουν αιτήσεις"
 NO_COMPUTERS = "Δεν υπάρχουν εγγεγραμμένοι υπολογιστές"
+ORDER_BUTTON = "Σειρά αιθουσών"
 #: Πόσο μένει ορατό το αποτέλεσμα ενός αιτήματος που έκλεισε.
 RESULT_SECONDS = 15.0
 
@@ -881,7 +882,7 @@ class RoomsPage(_ScrollPage):
                  confirm: Callable[[str, str, str], bool] | None = None,
                  warn: Callable[[str], None] | None = None,
                  dialog_hook: Callable[[QDialog], bool] | None = None, parent=None,
-                 **_security_options):
+                 room_order_store=None, **_security_options):
         super().__init__(parent)
         self.model = model
         self.clock = clock
@@ -915,6 +916,16 @@ class RoomsPage(_ScrollPage):
         self.totals = _label("", "sectionCount")
         row.addWidget(self.totals, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.computers_lock, 0, Qt.AlignmentFlag.AlignVCenter)
+        # «Σειρά αιθουσών» δεξιά από τα σύνολα (mockup seira-aithouson v1)· όχι στον Εφεδρικό.
+        self.order_button = QPushButton(ORDER_BUTTON)
+        self.order_button.setObjectName("pill")
+        self.order_button.setIcon(icons.icon("sort", theme.TEXT, size=px(theme.ICON),
+                                             stroke_width=1.8))
+        self.order_button.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
+        self.order_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.order_button.clicked.connect(self.open_order)
+        self.order_button.hide()
+        row.addWidget(self.order_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.computers_head = head
         layout.addWidget(head)
         body = QWidget()
@@ -937,9 +948,37 @@ class RoomsPage(_ScrollPage):
         body_layout.addStretch(1)
         self.scroll = self._make_scroll(body)
         layout.addWidget(self.scroll, 1)
+        from director.qt_room_order import RoomOrderView
+        self.order_view = RoomOrderView(self.model.rooms, store=room_order_store,
+                                        on_close=self.close_order)
+        self.order_view.hide()
+        layout.addWidget(self.order_view, 1)
+
+    # --- σειρά αιθουσών -----------------------------------------------------
+    @property
+    def ordering(self) -> bool:
+        return not self.order_view.isHidden()
+
+    def open_order(self) -> None:
+        """Λειτουργία σειράς: οι κάρτες γίνονται γραμμές σε μία στήλη."""
+        if self.locked or self.ordering:
+            return
+        self.order_view.open()
+        self.computers_head.hide()
+        self.scroll.hide()
+        self.order_view.show()
+
+    def close_order(self, saved: bool = False) -> None:
+        self.order_view.hide()
+        self.computers_head.show()
+        self.scroll.show()
+        self.refresh()
 
     def focus_computer(self, client_id: str) -> bool:
         """Από τις Καταγραφές: τονίζει τον υπολογιστή στην κάρτα της αίθουσάς του."""
+        if self.ordering:
+            # Η σειρά δεν έχει αποθηκευτεί· μένει ανοιχτή, ο τονισμός δεν γίνεται.
+            return False
         self.refresh()
         widget = self.computer_rows.get(client_id)
         if widget is None:
@@ -956,10 +995,10 @@ class RoomsPage(_ScrollPage):
         return max([px(theme.ROOM_CARD_MIN), *widths])
 
     def _place_room_cards(self, width: int) -> None:
-        """Κάρτες αιθουσών σε γραμμές (αλφαβητικά), όσες χωρούν με ελάχιστο ROOM_CARD_MIN."""
+        """Κάρτες αιθουσών σε γραμμές (σειρά αιθουσών), όσες χωρούν με ελάχιστο ROOM_CARD_MIN."""
         spacing = self.room_grid.horizontalSpacing()
         columns = max(1, (width + spacing) // (self._room_card_minimum() + spacing))
-        order = (columns, tuple(self.room_cards))
+        order = (columns, tuple(self.room_cards))   # ήδη στη σειρά αιθουσών (model.rooms)
         if order == self._room_order:
             return
         self._room_order = order
@@ -1036,6 +1075,10 @@ class RoomsPage(_ScrollPage):
         def apply() -> None:
             for computer in current.computers:
                 self.model.change_room(computer.client_id, new)
+            # Η αίθουσα κρατά τη θέση της στη σειρά (συγχώνευση: τη θέση της αίθουσας-στόχου).
+            store = self.order_view.store
+            if store is not None:
+                store.rename(room, new)
         self._apply(apply)
 
     def revoke(self, client_id: str) -> None:
@@ -1097,6 +1140,8 @@ class RoomsPage(_ScrollPage):
             return
         self.locked = locked
         self.computers_lock.setVisible(locked)
+        if locked and self.ordering:
+            self.close_order(False)
         self._apply_lock()
 
     def _apply_lock(self) -> None:
@@ -1115,6 +1160,7 @@ class RoomsPage(_ScrollPage):
             self._rooms_key = key
             for card in self.room_cards.values():
                 self.room_grid.removeWidget(card)
+                card.hide()     # αλλιώς φαίνεται μέχρι το deleteLater (αλλαγή σειράς)
                 card.deleteLater()
             self.room_cards, self.room_headers, self.computer_rows = {}, {}, {}
             for room in rooms:
@@ -1130,4 +1176,7 @@ class RoomsPage(_ScrollPage):
                 self.computer_rows[computer.client_id].update_state(computer, now)
         self.totals.setText(self.model.totals(rooms) if rooms else "")
         self.no_computers.setVisible(not rooms)
+        self.order_button.setVisible(bool(rooms) and not self.locked)
+        if self.ordering:
+            self.order_view.refresh()
         self._relayout()

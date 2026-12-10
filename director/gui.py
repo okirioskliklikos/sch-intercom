@@ -63,7 +63,8 @@ def summarize_rooms(status):
     for client_id, room, online, age in status:
         counts = rooms.setdefault(room, [0, 0])
         counts[0 if online else 1] += 1
-    return [(room, online, offline) for room, (online, offline) in sorted(rooms.items())]
+    from director.room_order import sort_rooms
+    return [(room, *rooms[room]) for room in sort_rooms(rooms)]
 
 
 def room_states(status) -> list[tuple[str, bool]]:

@@ -1926,6 +1926,10 @@ class GuiRuntime:
         # Το ``main`` δίνει το ίδιο αρχείο που γράφει και τα γεγονότα υπολογιστών.
         self.announcement_log = event_log
         registry_file = getattr(args, "registry_file", None)
+        if registry_file is not None:
+            # Σειρά αιθουσών (room-order.json δίπλα στο μητρώο): ισχύει σε όλες τις σελίδες.
+            from director import room_order
+            room_order.activate(room_order.RoomOrderStore(room_order.order_path(registry_file)))
         if self.announcement_log is None and registry_file is not None:
             from director.announcement_log import AnnouncementLog, log_path
             self.announcement_log = AnnouncementLog(log_path(Path(registry_file).parent)).load()

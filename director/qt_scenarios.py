@@ -865,7 +865,8 @@ class EditorView(QWidget):
         rooms_layout.setContentsMargins(0, 0, 0, 0)
         rooms_layout.setSpacing(_px(6))
         self.room_buttons: dict[str, QPushButton] = {}
-        for room in sorted(set(self.page.rooms()) | set(rooms or [])):
+        from director.room_order import sort_rooms
+        for room in sort_rooms(set(self.page.rooms()) | set(rooms or [])):
             from shared.room_names import short_room
             button = QPushButton(short_room(room))
             button.setObjectName("tab")

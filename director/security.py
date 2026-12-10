@@ -493,7 +493,7 @@ class SecurityModel:
 
     # --- εγγεγραμμένοι ------------------------------------------------------
     def rooms(self) -> list[RoomView]:
-        """Εγκεκριμένοι υπολογιστές ανά αίθουσα (αλφαβητικά), με online/τελευταία σύνδεση."""
+        """Εγκεκριμένοι υπολογιστές ανά αίθουσα (σειρά αιθουσών), με online/τελευταία σύνδεση."""
         now = self.clock()
         status = self.broadcaster.status_snapshot()
         online = {client_id for client_id, _room, active, _age in status if active}
@@ -521,7 +521,9 @@ class SecurityModel:
         for group in groups.values():
             group.computers.sort(key=lambda c: (_sort_key(c.name), c.client_id))
         self._mark_updated(groups.values())
-        return [groups[room] for room in sorted(groups, key=_sort_key)]
+        # Σειρά της σελίδας «Αίθουσες» (αυτόματη ή χειροκίνητη, director/room_order.py).
+        from director.room_order import sort_rooms
+        return [groups[room] for room in sort_rooms(groups)]
 
     def _mark_updated(self, rooms) -> None:
         """✓ αίθουσας: ≥1 online υπολογιστής έχει (τουλάχιστον) την τρέχουσα έκδοση."""

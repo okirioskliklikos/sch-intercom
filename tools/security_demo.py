@@ -514,6 +514,27 @@ def show_logs(window, scenario: str) -> None:
         QTimer.singleShot(0, lambda: None)
 
 
+def show_order(window, mode: str) -> None:
+    """Σειρά αιθουσών: λειτουργία σειράς (auto), «Γραφείο Διευθυντή» μετά το Ε2 (manual)
+    ή το ίδιο αποθηκευμένο (saved, πίσω στις κάρτες· home: και η Κεντρική)."""
+    from PySide6.QtCore import QTimer
+
+    window.show_page("rooms")
+    page = window.rooms_page
+    page.open_order()
+    if mode in ("manual", "saved", "home"):
+        view = page.order_view
+        view.move_to("Γραφείο Διευθυντή", view.order.index("C2627-Ε2") + 1)
+        if mode in ("saved", "home"):
+            view.save()
+            card = page.room_cards.get("Γραφείο Διευθυντή")
+            if card is not None:
+                QTimer.singleShot(0, lambda: page.scroll.ensureWidgetVisible(card, 0, 200))
+        if mode == "home":
+            window.show_page("home")
+            window.refresh()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--width", type=int, default=None, help="πλάτος παραθύρου")
@@ -537,6 +558,11 @@ def main() -> None:
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
     parser.add_argument("--logs", choices=("list", "open", "rooms", "confirm"), default="list",
                         help="Α4: σελίδα «Καταγραφές»")
+    parser.add_argument("--order", choices=("none", "auto", "manual", "saved", "home"),
+                        default="none",
+                        help="σειρά αιθουσών (--page rooms): auto = λειτουργία σειράς, "
+                             "manual = μετακινημένη αίθουσα, saved = αποθηκευμένη χειροκίνητη, "
+                             "home = αποθηκευμένη και Κεντρική")
     parser.add_argument("--scale", type=int, choices=(70, 80, 90, 100, 110, 125, 135), default=None,
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
     parser.add_argument("--screenshot", type=Path, default=None,
@@ -556,6 +582,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="sch-intercom-demo-") as temp:
         print(f"Προσωρινός φάκελος: {temp} (σβήνεται στο κλείσιμο)")
         save_layout_settings(Path(temp) / "director-gui.json", {"ui_scale": scale})
+        from director import room_order
+        room_order.activate(room_order.RoomOrderStore(Path(temp) / room_order.ORDER_FILE))
         broadcaster, model, enrollment = build(Path(temp))
         broadcaster.set_notices(args.notices)
         role = build_role(Path(temp), args.role, lambda: model.trust.registry.version,
@@ -595,6 +623,8 @@ def main() -> None:
                 show_text(window, args.text)
             if args.page == "logs":
                 show_logs(window, args.logs)
+            if args.order != "none":
+                show_order(window, args.order)
             if args.page == "security" and args.tab == "certificates":
                 window.security_page.show_tab("Πιστοποιητικά")
             if args.page == "settings":
