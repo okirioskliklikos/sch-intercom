@@ -219,6 +219,10 @@ ACTION_ICON_STROKE = 2.6    # παχύτερη γραμμή εικονιδίων
 TRASH_ICON_STROKE = 2.1     # ο κάδος με 2.6 γεμίζει· λεπτότερος όπως στο mockup
 COMPUTER_INDENT = 18        # εσοχή υπολογιστών μέσα στην κάρτα της αίθουσας
 ROOM_CARD_MIN = 300         # σελίδα «Αίθουσες»: ελάχιστο πλάτος κάρτας (350 −15%, 4/12/2026), όσες χωρούν
+ORDER_COLUMN = 600          # «Σειρά αιθουσών»: κεντρική στήλη (mockup seira-aithouson v1, 9/12/2026)
+ORDER_ROW = 44              # ύψος γραμμής αίθουσας στη λειτουργία σειράς
+ORDER_ROW_GAP = 6           # κενό ανάμεσα στις γραμμές
+ORDER_ROW_RADIUS = 8
 REQUEST_CARD_SPACING = 10   # απόσταση ανάμεσα στις κάρτες αιτημάτων
 # Πιστοποιητικά / Συντήρηση (ui-style.md §7–§8)
 IDENTITY_CARD_MAX = 700     # κάρτες «Ταυτότητα Manager» και «Ρόλος Manager»
@@ -834,6 +838,52 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     background: {CODE_BOX_BG};
     border: {px(2)}px solid {PRIMARY};
 }}
+#orderRow {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(ORDER_ROW_RADIUS)}px;
+}}
+#orderRow[moved="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+}}
+#orderRow[lifted="true"] {{
+    border: {px(2)}px solid {PRIMARY};
+}}
+#orderGhost {{
+    background: transparent;
+    border: {px(1.5)}px dashed {PRIMARY};
+    border-radius: {px(ORDER_ROW_RADIUS)}px;
+}}
+#orderTitle {{
+    font-weight: 600;
+    font-size: {m.font_pt(FONT_CARD_TITLE)}pt;
+}}
+#orderName {{
+    font-weight: 600;
+}}
+#orderMode {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {(2 * px(2) + px(18) + 2) // 2}px;
+    padding: {px(2)}px {px(12)}px;
+    min-height: {px(18)}px;
+}}
+#orderMode[manual="true"] {{
+    color: {PRIMARY};
+    border-color: {PRIMARY};
+    background: {PRIMARY_LIGHT};
+}}
+#orderArrow {{
+    border: none;
+    border-radius: {px(NAV_RADIUS)}px;
+    background: transparent;
+}}
+#orderArrow:hover {{
+    background: {SIDEBAR_BG};
+}}
 #computerRow[focused="true"] {{
     background: {PRIMARY_LIGHT};
     border-radius: {px(NAV_RADIUS)}px;
@@ -1115,7 +1165,7 @@ QDateEdit#field::drop-down {{
 #breadcrumb {{
     font-size: {m.font_pt():.1f}pt;
 }}
-QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #maintenanceBody, #appearanceBody, #updatesBody,
+QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #orderBody, #orderColumn, #maintenanceBody, #appearanceBody, #updatesBody,
 #soundsBody, #aboutBody, #scenariosBody, #editorBody {{
     background: transparent;
     border: none;

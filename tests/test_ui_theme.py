@@ -40,7 +40,8 @@ class ThemeTokenTests(TestCase):
                      ROOT / "client" / "status.py", ROOT / "client" / "qt_scenario.py",
                      ROOT / "shared" / "ui" / "scenario_stage.py",
                      ROOT / "director" / "qt_scenarios.py",
-                     ROOT / "director" / "qt_scenario_dialogs.py"]:
+                     ROOT / "director" / "qt_scenario_dialogs.py",
+                     ROOT / "director" / "qt_room_order.py"]:
             with self.subTest(path=path.name):
                 self.assertEqual(re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text(encoding="utf-8")), [])
 

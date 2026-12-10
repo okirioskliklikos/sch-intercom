@@ -1453,7 +1453,7 @@ class DirectorWindow(QMainWindow):
             self.rooms_page.set_role(status)
 
     def _refresh_rooms(self) -> None:
-        rooms = room_states(self.broadcaster.status_snapshot())
+        rooms = room_states(self.broadcaster.status_snapshot(), self._registry_rooms())
         names = [room for room, _ in rooms]
         online = sum(1 for _, is_online in rooms if is_online)
         self.online_count.setText(f"({online}/{len(rooms)} online)")
@@ -1475,9 +1475,21 @@ class DirectorWindow(QMainWindow):
         self.clear_button.setEnabled(
             not locked and (self.mode == MODE_ALL or bool(self.checked)))
 
+    def _registry_rooms(self) -> set[str]:
+        """Αίθουσες με εγκεκριμένους υπολογιστές στο μητρώο (όπως η σελίδα «Αίθουσες»)."""
+        registry = getattr(getattr(self.security, "trust", None), "registry", None)
+        if registry is None:
+            return set()
+        try:
+            clients = registry.snapshot()["clients"]
+        except Exception:  # noqa: BLE001 (το μητρώο αλλάζει· η Κεντρική δεν σταματά)
+            return set()
+        return {entry["room"] for entry in clients if entry.get("status") == "approved"}
+
     def _rebuild_room_rows(self, names: list[str]) -> None:
         for row in self.room_rows.values():
             self.room_grid.removeWidget(row)
+            row.hide()      # αλλιώς φαίνεται πάνω στις νέες μέχρι το deleteLater
             row.deleteLater()
         self.room_rows = {}
         for room in names:
@@ -1926,6 +1938,10 @@ class GuiRuntime:
         # Το ``main`` δίνει το ίδιο αρχείο που γράφει και τα γεγονότα υπολογιστών.
         self.announcement_log = event_log
         registry_file = getattr(args, "registry_file", None)
+        if registry_file is not None:
+            # Σειρά αιθουσών (room-order.json δίπλα στο μητρώο): ισχύει σε όλες τις σελίδες.
+            from director import room_order
+            room_order.activate(room_order.RoomOrderStore(room_order.order_path(registry_file)))
         if self.announcement_log is None and registry_file is not None:
             from director.announcement_log import AnnouncementLog, log_path
             self.announcement_log = AnnouncementLog(log_path(Path(registry_file).parent)).load()

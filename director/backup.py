@@ -58,8 +58,10 @@ FILES = {
     "last_seen": "clients-last-seen.json",
     "director_id": "director.id",
     "gui_settings": "director-gui.json",
+    # Σειρά αιθουσών (10/12/2026): παλιό backup χωρίς ενότητα = αυτόματη σειρά.
+    "room_order": "room-order.json",
 }
-JSON_SECTIONS = {"last_seen", "gui_settings"}
+JSON_SECTIONS = {"last_seen", "gui_settings", "room_order"}
 #: Δ: ενότητα παλιών backup (εκκρεμή αιτήματα του εξαψήφιου κωδικού)· αγνοείται σιωπηλά.
 LEGACY_SECTIONS = {"enrollment_pending"}
 LAST_BACKUP = "last-backup.json"

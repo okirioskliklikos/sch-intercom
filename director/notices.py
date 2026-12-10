@@ -35,7 +35,10 @@ def full_html(waiting: list[tuple[str, str, str]], limit: int) -> str | None:
     """«Συμπληρώθηκε το όριο των 70 υπολογιστών. Δεν συνδέονται: Γ3 · Board1, …» ή None."""
     if not waiting:
         return None
-    labels = sorted(_label(room, name) for _client_id, room, name in waiting)
+    from director.room_order import position_key
+    position = position_key(room for _client_id, room, _name in waiting)
+    labels = [_label(room, name) for _client_id, room, name in
+              sorted(waiting, key=lambda item: (position(item[1]), str(item[2]).casefold()))]
     shown = ", ".join(f"<b>{escape(label)}</b>" for label in labels[:FULL_NAMES_SHOWN])
     rest = len(labels) - FULL_NAMES_SHOWN
     if rest > 0:

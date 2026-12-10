@@ -302,7 +302,9 @@ def rooms_text(entry: dict) -> str:
     if entry.get("all"):
         return ALL_ROOMS
     # Τρέχουσα σχολική χρονιά: «Γ1» αντί για «C2627-Γ1» (ui-style «Σύντομη αίθουσα»).
-    return ", ".join(short_room(room) for room in rooms) if rooms else "—"
+    # Σειρά της σελίδας «Αίθουσες» (director/room_order.py), όχι αλφαβητική.
+    from director.room_order import sort_rooms
+    return ", ".join(short_room(room) for room in sort_rooms(rooms)) if rooms else "—"
 
 
 def rooms_count(entry: dict) -> str:

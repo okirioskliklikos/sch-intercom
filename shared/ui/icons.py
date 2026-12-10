@@ -57,6 +57,9 @@ _PATHS = {
     "pc_change": '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
     "pc_revoked": '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
     "chevron_down": '<path d="M6 9l6 6 6-6"/>',
+    "chevron_up": '<path d="M6 15l6-6 6 6"/>',
+    # Σειρά αιθουσών (mockup seira-aithouson v1): βέλος κάτω και βέλος πάνω.
+    "sort": '<path d="M7 4v16M3 16l4 4 4-4"/><path d="M17 20V4M13 8l4-4 4 4"/>',
     "text_lines": '<path d="M4 6h16M4 12h16M4 18h10"/>',
     "more": '<path d="M12 5h.01M12 12h.01M12 19h.01"/>',
     # Πιστοποιητικά / Συντήρηση (ui-style.md §7–§8).
