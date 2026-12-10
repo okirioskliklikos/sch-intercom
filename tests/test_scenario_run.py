@@ -32,7 +32,17 @@ class FakeBroadcaster:
     def __init__(self, online):
         self.online = online
         self.join_hooks = []
+        self.join_queued_hooks = []
         self.frames = []
+
+    def connect(self, client_id, room, *, accepted=True):
+        """Όπως το AudioBroadcaster.add_client: join_hooks, και join_queued_hooks μόνο αν η
+        σύνδεση γίνει δεκτή."""
+        frames = [f for hook in self.join_hooks for f in hook(client_id, room)]
+        if accepted:
+            for hook in self.join_queued_hooks:
+                hook(room, frames)
+        return frames
 
     def clients_snapshot(self):
         return list(self.online)
@@ -142,7 +152,8 @@ class RunnerTests(Base):
                                                  rooms=[ROOM]))
         self.runner.start(scenario["id"])
         self.assertEqual(self.broadcaster.frames[0][0], ["c1"])
-        self.assertEqual(self.broadcaster.join_hooks[0]("c3", "C2627-Γ2"), [])
+        idle = self.broadcaster.join_hooks[0]("c3", "C2627-Γ2")
+        self.assertEqual(decode_scenario(idle[0][20:]), {"op": "idle"})
         self.assertEqual(len(self.broadcaster.join_hooks[0]("c4", ROOM)), 1)
 
     def test_manual_continue_and_join_position(self):
@@ -201,6 +212,131 @@ class RunnerTests(Base):
         entry = log.all()[-1]
         self.assertEqual((entry["kind"], entry["name"], entry["how"]),
                          ("scenario", "Άσκηση σεισμού", "stopped"))
+
+
+class RecipientsTests(Base):
+    """Ευρήματα review 10/12/2026: 0 αποδέκτες και αίθουσες όπου έφτασε η εντολή."""
+
+    def setUp(self):
+        super().setUp()
+        from director.announcement_log import AnnouncementLog
+        self.log = AnnouncementLog(self.dir / "log.jsonl")
+        self.runner.history = self.log
+        self.g1 = self.store.save_scenario(dict(self.quake, id=None, name="Γ1 και Γ3",
+                                                rooms=[ROOM, "C2627-Γ3"]))
+
+    def test_manual_and_quick_refuse_without_recipients(self):
+        from director.scenario_runner import NO_RECIPIENTS
+        self.broadcaster.online = []
+        for source in ("manual", "quick"):
+            with self.assertRaisesRegex(RunnerError, NO_RECIPIENTS):
+                self.runner.start(self.quake["id"], source=source)
+        self.assertFalse(self.runner.active)
+        self.assertEqual(self.broadcaster.frames, [])
+        self.assertEqual(self.log.all(), [])
+
+    def test_scheduled_starts_without_recipients_and_late_join_counts(self):
+        from director import announcement_log as al
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        self.assertTrue(self.runner.active)
+        self.clock.now += 5
+        self.broadcaster.connect("late", ROOM)              # συνδέθηκε στη μέση
+        self.runner.stop()
+        entry = self.log.all()[-1]
+        self.assertEqual(entry["reached"], [ROOM])
+        row = al.scenario_row(entry)
+        self.assertTrue(row["rooms"].endswith("Γ3"))
+        self.assertIn(" · δεν έφτασε: ", row["rooms"])
+        self.assertTrue(row["warn"])
+        self.assertNotIn(al.UNREACHED, row["preview"])
+        self.assertTrue(row["preview"].endswith("διακόπηκε · δεν έφτασε σε 1 αίθουσα"))
+
+    def test_scheduled_reaching_nobody_is_not_completed(self):
+        from director import announcement_log as al
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        self.clock.now += self.runner.timeline().duration + 1
+        self.runner.tick()
+        entry = self.log.all()[-1]
+        self.assertEqual((entry["how"], entry["reached"]), ("done", []))
+        text = al.scenario_text(entry)
+        self.assertIn(al.UNREACHED, text)
+        self.assertNotIn("ολοκληρώθηκε", text)
+        self.assertTrue(al.scenario_row(entry)["warn"])
+
+    def test_reached_counts_only_actual_delivery(self):
+        """Ο υπολογιστής αποσυνδέθηκε ανάμεσα στο στιγμιότυπο και στην αποστολή."""
+        class Racing(FakeBroadcaster):
+            def send_to_ids(self, client_ids, frame):
+                self.frames.append((list(client_ids), decode_scenario(frame[20:])))
+                return [(cid, room) for cid, room in self.online
+                        if cid in client_ids and cid != "c2"]
+        racing = Racing([("c1", ROOM), ("c2", "C2627-Γ3")])
+        self.runner.detach()
+        self.runner.attach(racing)
+        self.runner.start(self.g1["id"])
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [ROOM])
+
+    def test_rejected_connection_is_not_reached(self):
+        """Review PR 117: ο Manager απέρριψε τη σύνδεση (π.χ. όριο υπολογιστών) αφού
+        ετοίμασε την εντολή· η αίθουσα δεν μετράει «έφτασε»."""
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        frames = self.broadcaster.connect("late", ROOM, accepted=False)
+        self.assertEqual(decode_scenario(frames[0][20:])["op"], "run")
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+
+    def test_join_counts_for_the_run_in_its_own_frames(self):
+        """Review PR 118: δύο συνδέσεις με ίδιο client_id συμπίπτουν με αλλαγή εκτέλεσης· η
+        αποδοχή της πρώτης (μήνυμα της παλιάς εκτέλεσης) δεν πιστώνει τη νέα."""
+        self.broadcaster.online = []
+        self.runner.start(self.g1["id"], source="schedule")
+        first = [f for hook in self.broadcaster.join_hooks for f in hook("late", ROOM)]
+        self.runner.stop()
+        self.runner.start(self.g1["id"], source="schedule")
+        [f for hook in self.broadcaster.join_hooks for f in hook("late", ROOM)]  # 2η, απορρίπτεται
+        for hook in self.broadcaster.join_queued_hooks:       # δεκτή η 1η σύνδεση
+            hook(ROOM, first)
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+
+    def test_real_broadcaster_full_does_not_count(self):
+        import socket
+        from director.broadcast import AudioBroadcaster
+        broadcaster = AudioBroadcaster(max_clients=1, on_event=lambda _e: None)
+        self.addCleanup(broadcaster.close)
+        self.runner.detach()
+        self.runner.attach(broadcaster)
+
+        def connect(client_id, room):
+            with socket.create_server(("127.0.0.1", 0)) as server:
+                theirs = socket.create_connection(server.getsockname())
+                ours, _ = server.accept()
+            self.addCleanup(theirs.close)
+            return broadcaster.add_client(ours, client_id, room, ("127.0.0.1", 40000))
+
+        a = "11111111-1111-4111-8111-111111111111"
+        b = "22222222-2222-4222-8222-222222222222"
+        self.assertTrue(connect(a, "C2627-Γ2"))          # πιάνει τη μόνη θέση
+        self.runner.start(self.g1["id"], source="schedule")
+        self.assertFalse(connect(b, "C2627-Γ3"))         # απορρίπτεται: όριο
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], [])
+        self.runner.start(self.g1["id"], source="schedule")
+        broadcaster.disconnect_client(a)
+        self.assertTrue(connect(b, "C2627-Γ3"))          # δεκτή: μετράει
+        self.runner.stop()
+        self.assertEqual(self.log.all()[-1]["reached"], ["C2627-Γ3"])
+
+    def test_old_entries_without_reached_unchanged(self):
+        from director import announcement_log as al
+        entry = {"id": "x", "kind": "scenario", "start": 1.0, "end": 5.0, "name": "Π",
+                 "rooms": [ROOM], "all": False, "source": "manual", "how": "done"}
+        self.assertIn("ολοκληρώθηκε", al.scenario_text(entry))
+        self.assertFalse(al.scenario_row(entry)["warn"])
 
 
 class PlayerTests(Base):
@@ -294,6 +430,34 @@ class PlayerTests(Base):
         self.runner.announcement_ended()
         self.command()
         self.assertIn(("play", 1, 2.8), self.mixer.calls)
+
+    def test_old_version_without_segment_ends_locally(self):
+        """Εύρημα review 10/12/2026: η νέα έκδοση έχει «Χειροκίνητη συνέχεια», ο Client έχει
+        την παλιά (ένα τμήμα) και παίρνει συνέχεια στο 2ο τμήμα."""
+        self.runner.start(self.quake["id"])
+        self.command()
+        run = self.broadcaster.frames[-1][1]["run"]
+        self.assertTrue(self.player.active)
+        newer = {"op": "run", "run": run, "sid": self.quake["id"], "srev": "f" * 64,
+                 "seg": 1, "at": 0, "name": "Άσκηση σεισμού"}
+        self.player.command(newer)
+        self.assertFalse(self.player.active)
+        self.assertIn(("finished", False), self.listener.events)
+        self.assertNotIn(("play", "__end__", 0.0), self.mixer.calls)
+
+    def test_idle_on_join_ends_waiting_run(self):
+        """Περίμενε «Συνέχεια», η λήξη χάθηκε όσο ήταν αποσυνδεδεμένος· στη νέα σύνδεση ο
+        Manager δεν τρέχει σενάριο → ``idle`` → τέλος εδώ."""
+        self.runner.start(self.quake["id"])
+        self.command()
+        self.assertTrue(self.player.active)
+        self.runner.stop()               # η εντολή «stop» δεν φτάνει (αποσυνδεδεμένος)
+        frames = self.broadcaster.join_hooks[0]("c1", ROOM)
+        self.player.command(decode_scenario(frames[0][20:]))
+        self.assertFalse(self.player.active)
+        self.assertIn(("finished", False), self.listener.events)
+        self.player.command({"op": "idle"})          # χωρίς εκτέλεση: τίποτα
+        self.assertEqual(self.listener.events.count(("finished", False)), 1)
 
     def test_visible_at_clear_and_replace(self):
         timeline = sc.timeline(self.cache.scenario(self.quake["id"])["steps"],

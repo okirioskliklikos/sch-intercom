@@ -600,7 +600,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                  enrollment: EnrollmentServer | None = None, trust=None,
                  approvals=None, controller=None, watcher=None, state_path=None,
                  registry_file=None, tls_cert=None, sounds=None, gate=None,
-                 runner=None, confirm_seconds: int | None = None) -> None:
+                 runner=None, confirm_seconds: int | None = None,
+                 scenarios=None) -> None:
     """Προσωρινός έλεγχος παραληπτών από το τερματικό του Director.
 
     ``sounds``: Α1, director.sounds.SoundDistributor της θύρας 50560.
@@ -712,7 +713,8 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
                     print(f"[Manager] Ίδια ταυτότητα σε δύο υπολογιστές: {client_id} ({room}) "
                           f"από {shown}", flush=True)
             elif command == "scenario" and runner is not None:
-                print(scenario_command(runner, values), flush=True)
+                print(scenario_command(runner, values, distributor=scenarios,
+                                       online=broadcaster.clients_snapshot()), flush=True)
             elif command == "sounds" and not values and sounds is not None:
                 print(describe_sounds(sounds, broadcaster.clients_snapshot()), flush=True)
             elif command == "serve" and controller is not None:
@@ -1104,6 +1106,7 @@ def main() -> None:
                         "registry_file": args.registry_file, "tls_cert": args.tls_cert,
                         "sounds": updates.sounds, "gate": gate,
                         "runner": updates.runner,
+                        "scenarios": getattr(updates, "scenarios", None),
                         "confirm_seconds": args.test_confirm_seconds},
                 daemon=True, name="director-commands")
             commands.start()
@@ -1161,8 +1164,9 @@ def main() -> None:
             restart_manager()
 
 
-def scenario_command(runner, values: list[str]) -> str:
-    """Εντολή «scenario» της κονσόλας (και των live tests)."""
+def scenario_command(runner, values: list[str], *, distributor=None, online=()) -> str:
+    """Εντολή «scenario» της κονσόλας (και των live tests). ``files``: όπως η κίτρινη
+    ένδειξη «Λείπουν αρχεία» της σελίδας «Σενάρια» (director.scenario_media.missing_rooms)."""
     from director.scenario_runner import RunnerError
     from shared import scenario as sc
     command, rest = (values[0], " ".join(values[1:])) if values else ("status", "")
@@ -1182,6 +1186,15 @@ def scenario_command(runner, values: list[str]) -> str:
         except RunnerError as exc:
             return f"Δεν ξεκίνησε: {exc}"
         return f"[Σενάρια] Ξεκίνησε «{status.name}» · {status.caption}"
+    if command == "files" and distributor is not None:
+        lines = []
+        for scenario in runner.store.scenarios():
+            if not scenario["steps"]:
+                continue
+            missing = distributor.missing_rooms(scenario, list(online))
+            lines.append(f"[Σενάρια] Αρχεία «{scenario['name']}»: "
+                         + (f"λείπουν στις {', '.join(missing)}" if missing else "εντάξει"))
+        return "\n".join(lines) or "Δεν υπάρχουν σενάρια."
     if command == "next":
         return "[Σενάρια] Συνέχεια" if runner.continue_() else "Δεν περιμένει «Συνέχεια»."
     if command == "stop":
@@ -1194,7 +1207,7 @@ def scenario_command(runner, values: list[str]) -> str:
             " · σε παύση" if status.paused else (" · χαμηλωμένο" if status.ducked else ""))
         return (f"[Σενάρια] Τρέχει «{status.name}» · {status.caption} · "
                 f"{sc.time_text(status.elapsed)}{state}")
-    return "Χρήση: scenario list | status | run <όνομα> | next | stop"
+    return "Χρήση: scenario list | status | files | run <όνομα> | next | stop"
 
 
 def describe_sounds(distributor, online) -> str:

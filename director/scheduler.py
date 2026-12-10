@@ -147,12 +147,32 @@ class ScenarioScheduler:
             self._try(moment, scenario, key, now)
         for item in list(self.waiting):
             moment, scenario, key = item
-            if not getattr(self.runner, "live_announcement", False):
-                self.waiting.remove(item)
-                self._start(scenario, key)
-            elif (now - moment).total_seconds() > ANNOUNCEMENT_WAIT:
+            # Πρώτα το όριο των 60 s: αλλιώς ανακοίνωση που τελείωσε μεταξύ δύο ελέγχων (ή μετά
+            # από αναστολή του υπολογιστή) ξεκινά το σενάριο αργότερα από το όριο.
+            if (now - moment).total_seconds() > ANNOUNCEMENT_WAIT:
                 self.waiting.remove(item)
                 self._skip(scenario, key, REASON_ANNOUNCEMENT)
+            elif not getattr(self.runner, "live_announcement", False):
+                self.waiting.remove(item)
+                current = self._still_due(doc, moment, scenario, key)
+                if current is not None:
+                    self._start(current, key)
+
+    def _still_due(self, doc: dict, moment: datetime, scenario: dict, key: str) -> dict | None:
+        """Συμβάν από την ουρά αναμονής: ισχύει ακόμη με τα **τρέχοντα** δεδομένα; Όσο
+        περίμενε, το σενάριο μπορεί να μπήκε σε παύση, να άλλαξε ώρες/ημέρες/εξαιρέσεις, να
+        έγινε χειροκίνητο ή να διαγράφηκε. Τότε δεν εκτελείται (χωρίς καταγραφή στις
+        Καταγραφές: δεν είναι παράλειψη, ο χρήστης το ακύρωσε)."""
+        current = next((s for s in doc["scenarios"] if s["id"] == scenario["id"]), None)
+        by_id = {entry["id"]: entry for entry in doc["exceptions"]}
+        text = moment.strftime("%H:%M")
+        if current is not None and runs_on(current, moment.date(), by_id) and \
+                text in current["schedule"].get("times", []):
+            return current
+        self._mark(key, "cancelled")
+        self.log(f"[Προγραμματισμός] «{scenario['name']}» δεν εκτελείται: άλλαξε ή μπήκε σε "
+                 "παύση όσο περίμενε να τελειώσει η ανακοίνωση.")
+        return None
 
     def _try(self, moment: datetime, scenario: dict, key: str, now: datetime) -> None:
         if getattr(self.runner, "live_announcement", False):

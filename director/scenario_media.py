@@ -134,18 +134,26 @@ class ScenarioDistributor:
         return {step["file"] for step in scenario["steps"] if "file" in step}
 
     def missing_rooms(self, scenario: dict, online: list[tuple[str, str]]) -> list[str]:
-        """Αίθουσες-αποδέκτες όπου **κανένας** συνδεδεμένος υπολογιστής δεν έχει όλα τα αρχεία
-        του σεναρίου (απόφαση 8/12). Αίθουσες χωρίς συνδεδεμένους δεν μετράνε."""
+        """Αίθουσες-αποδέκτες όπου **κανένας** συνδεδεμένος υπολογιστής δεν έχει τον τρέχοντα
+        κατάλογο της αίθουσας και όλα τα αρχεία του σεναρίου (απόφαση 8/12). Αναφορά για
+        παλιότερο κατάλογο δεν μετράει: π.χ. αλλαγή διάρκειας χωρίς νέα αρχεία (review
+        10/12/2026, PR 117). Αίθουσες χωρίς συνδεδεμένους δεν μετράνε."""
         needed = self.needed_files(scenario)
         rooms: dict[str, list[str]] = {}
         for client_id, room in online:
             if scenario["rooms"] is None or room in scenario["rooms"]:
                 rooms.setdefault(room, []).append(client_id)
+        revs = {room: self.catalog(room)[1] for room in rooms}
         missing = []
         with self._lock:
             for room, ids in sorted(rooms.items()):
-                if not any(needed <= self._reports.get(cid, ("", frozenset()))[1]
-                           for cid in ids):
+                ready = False
+                for cid in ids:
+                    rev, have = self._reports.get(cid, ("", frozenset()))
+                    if rev == revs[room] and needed <= have:
+                        ready = True
+                        break
+                if not ready:
                     missing.append(room)
         return missing
 

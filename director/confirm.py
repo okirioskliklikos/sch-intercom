@@ -88,11 +88,13 @@ class ConfirmRequests:
             if current is None or current["id"] != ident or current["state"] != WAITING:
                 return
             rooms = set(current["rooms"])
+        from director.broadcast import deliver
         snapshot = self.broadcaster.clients_snapshot() if self.broadcaster is not None else []
-        clients = {client_id: room for client_id, room in snapshot if room in rooms}
+        targets = [client_id for client_id, room in snapshot if room in rooms]
         frame = encode_confirm("ask", ident, question=self.question, seconds=self.seconds)
-        if clients and hasattr(self.broadcaster, "send_to"):
-            self.broadcaster.send_to(list(clients), frame)
+        # Παραλήπτες = όσοι πήραν πράγματι την ερώτηση (όχι όσοι ήταν στο στιγμιότυπο: αν ο
+        # μοναδικός υπολογιστής μιας αίθουσας αποσυνδεθεί στο μεταξύ, «Δεν παραδόθηκε»).
+        clients = dict(deliver(self.broadcaster, targets, frame)) if targets else {}
         delivered = sorted(set(clients.values()))
         now = self.clock()
         with self._lock:

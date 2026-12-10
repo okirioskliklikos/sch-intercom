@@ -663,6 +663,16 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
                          {"C2627-Γ2"})
         self.assertEqual(len(self.rooms.room_cards["C2627-Γ2"].rows), 2)
 
+    def test_rename_room_tells_scenarios(self):
+        """Εύρημα review 10/12/2026: τα σενάρια ακολουθούν τη μετονομασία/συγχώνευση."""
+        self.approved("C2627-Γ1", "Board1", "a")
+        self.rooms.refresh()
+        renamed = []
+        self.rooms.room_renamed = lambda old, new: renamed.append((old, new))
+        self.answers = ["C2627-Γ9"]
+        self.rooms.room_headers["C2627-Γ1"].actions["rename_room"].trigger()
+        self.assertEqual(renamed, [("C2627-Γ1", "C2627-Γ9")])
+
     def test_logs_click_opens_rooms_when_request_gone(self):
         # Καταγραφές → η κάρτα στις «Αιτήσεις» αν υπάρχει, αλλιώς ο υπολογιστής στις Αίθουσες.
         client_id = self.submit()

@@ -14,7 +14,7 @@ import threading
 import time
 
 from shared import scenario as sc
-from shared.audio import encode_scenario
+from shared.audio import HEADER_BYTES, MESSAGE_SCENARIO, decode_scenario, encode_scenario
 
 TICK = 0.1
 #: Χαμήλωμα σεναρίου όσο μιλά η Διεύθυνση (≈ −12 dB· docs/scenarios.md §12).
@@ -26,6 +26,12 @@ ANNOUNCE_PAUSE = "pause"
 
 class RunnerError(Exception):
     """Το σενάριο δεν ξεκινά· το μήνυμα είναι για τον χρήστη."""
+
+
+#: Χειροκίνητο σενάριο (κουμπί, γρήγορο κουμπί) χωρίς κανέναν αποδέκτη δεν ξεκινά· το
+#: προγραμματισμένο ξεκινά, γιατί κάποιος υπολογιστής μπορεί να συνδεθεί στη μέση (απόφαση
+#: χρήστη 10/12/2026, εύρημα review).
+NO_RECIPIENTS = "Δεν υπάρχει συνδεδεμένος υπολογιστής στις αίθουσες του σεναρίου."
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,8 @@ class _Run:
         self.waiting = False
         self.duck = 100
         self.done_segments = 0.0        # διάρκεια των τμημάτων που τελείωσαν
+        #: Αίθουσες όπου έφτασε πράγματι εντολή ``run`` (έναρξη, συνέχεια, σύνδεση στη μέση).
+        self.reached: set[str] = set()
 
     def position(self, now: float) -> float:
         if self.paused_at is not None:
@@ -113,6 +121,9 @@ class ScenarioRunner:
             self._broadcaster = broadcaster
         if self._join not in broadcaster.join_hooks:
             broadcaster.join_hooks.append(self._join)
+        hooks = getattr(broadcaster, "join_queued_hooks", None)
+        if hooks is not None and self._join_queued not in hooks:
+            hooks.append(self._join_queued)
 
     def detach(self) -> None:
         """Σταμάτησε η εξυπηρέτηση: το σενάριο που τρέχει διακόπτεται."""
@@ -122,6 +133,9 @@ class ScenarioRunner:
             broadcaster, self._broadcaster = self._broadcaster, None
         if broadcaster is not None and self._join in broadcaster.join_hooks:
             broadcaster.join_hooks.remove(self._join)
+        hooks = getattr(broadcaster, "join_queued_hooks", None)
+        if hooks is not None and self._join_queued in hooks:
+            hooks.remove(self._join_queued)
 
     @property
     def attached(self) -> bool:
@@ -174,11 +188,18 @@ class ScenarioRunner:
         return [cid for cid, room in broadcaster.clients_snapshot()
                 if rooms is None or room in rooms]
 
-    def _send(self, run: _Run, frame: bytes, targets: list[str] | None = None) -> int:
+    def _send(self, run: _Run, frame: bytes, targets: list[str] | None = None, *,
+              reach: bool = False) -> int:
+        """``reach``: εντολή ``run``· οι αίθουσες όσων την πήραν σημειώνονται ως «έφτασε»."""
+        from director.broadcast import deliver
         broadcaster = self._broadcaster
         if broadcaster is None:
             return 0
-        return broadcaster.send_to(self._targets(run) if targets is None else targets, frame)
+        sent = deliver(broadcaster, self._targets(run) if targets is None else targets, frame)
+        if reach and sent:
+            with self._lock:
+                run.reached.update(room for _cid, room in sent)
+        return len(sent)
 
     def _run_frame(self, run: _Run, position: float) -> bytes:
         return encode_scenario(op="run", run=run.id, sid=run.scenario["id"],
@@ -190,7 +211,8 @@ class ScenarioRunner:
             run = self._run
             if run is None or (run.scenario["rooms"] is not None
                                and room not in run.scenario["rooms"]):
-                return []
+                # Ο Client τελειώνει τυχόν εκτέλεση που έμεινε ανοιχτή όσο ήταν αποσυνδεδεμένος.
+                return [encode_scenario(op="idle")]
             position = run.position(self.clock())
             frames = [self._run_frame(run, position)]
             if run.paused_at is not None:
@@ -199,6 +221,25 @@ class ScenarioRunner:
             if run.duck < 100:
                 frames.append(encode_scenario(op="duck", run=run.id, gain=run.duck))
         return frames
+
+    def _join_queued(self, room: str, frames: list[bytes]) -> None:
+        """Η σύνδεση έγινε δεκτή και τα ``frames`` μπήκαν στην ουρά της: μετράει «έφτασε» μόνο
+        η εντολή ``run`` **της εκτέλεσης που γράφει το ίδιο το μήνυμα** (όχι η τελευταία για
+        το client_id: δύο συνδέσεις με ίδιο id μπορεί να συμπέσουν με αλλαγή εκτέλεσης·
+        λύση του PR 118)."""
+        for frame in frames:
+            if len(frame) <= HEADER_BYTES or frame[3] != MESSAGE_SCENARIO:
+                continue
+            try:
+                command = decode_scenario(frame[HEADER_BYTES:])
+            except ValueError:
+                continue
+            if command["op"] != "run":
+                continue
+            with self._lock:
+                run = self._run
+                if run is not None and run.id == command["run"]:
+                    run.reached.add(room)
 
     # -- ενέργειες ------------------------------------------------------------------------
     def start(self, scenario_id: str, *, source: str = "manual") -> RunStatus:
@@ -216,9 +257,11 @@ class ScenarioRunner:
             if self._run is not None:
                 raise RunnerError(f"Τρέχει ήδη το σενάριο «{self._run.scenario['name']}».")
             run = _Run(scenario, entry, files, source, self.clock)
+            if source != "schedule" and not self._targets(run):
+                raise RunnerError(NO_RECIPIENTS)
             self._run = run
             frame = self._run_frame(run, 0.0)
-        count = self._send(run, frame)
+        count = self._send(run, frame, reach=True)
         self.log(f"[Σενάρια] Εκτέλεση «{scenario['name']}» σε {count} υπολογιστές "
                  f"({sc.rooms_text(scenario['rooms'])}).")
         self._history_begin(run)
@@ -236,7 +279,7 @@ class ScenarioRunner:
             run.waiting = False
             run.base = self.clock()
             frame = self._run_frame(run, 0.0)
-        self._send(run, frame)
+        self._send(run, frame, reach=True)
         self.log(f"[Σενάρια] Συνέχεια «{run.scenario['name']}» (τμήμα {run.segment + 1}).")
         self._notify()
         return True
@@ -265,7 +308,8 @@ class ScenarioRunner:
             self._announcing = None
         self.last_end = (run.id, "done")
         self._send(run, encode_scenario(op="stop", run=run.id, why="done"))
-        self.log(f"[Σενάρια] Ολοκληρώθηκε «{run.scenario['name']}».")
+        self.log(f"[Σενάρια] Ολοκληρώθηκε «{run.scenario['name']}»"
+                 + ("." if run.reached else ": δεν έφτασε σε κανέναν υπολογιστή."))
         self._history_end(run, "done")
         self._notify()
 
@@ -296,6 +340,7 @@ class ScenarioRunner:
             if run is None or mode is None:
                 return
             frame = None
+            resume = False
             if mode == ANNOUNCE_DUCK and run.duck < 100:
                 run.duck = 100
                 frame = encode_scenario(op="duck", run=run.id, gain=100)
@@ -304,8 +349,9 @@ class ScenarioRunner:
                 run.paused_at = None
                 run.base = self.clock() - position
                 frame = self._run_frame(run, position)
+                resume = True
         if frame is not None:
-            self._send(run, frame)
+            self._send(run, frame, reach=resume)
         self._notify()
 
     # -- χρονοδιάγραμμα -------------------------------------------------------------------
@@ -360,6 +406,8 @@ class ScenarioRunner:
         if self.history is None:
             return
         try:
-            self.history.scenario_end(run.id, how)
+            with self._lock:
+                reached = sorted(run.reached)
+            self.history.scenario_end(run.id, how, reached=reached)
         except Exception as exc:  # noqa: BLE001
             self.log(f"[Καταγραφές] {exc}")

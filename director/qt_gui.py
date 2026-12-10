@@ -804,6 +804,11 @@ class DirectorWindow(QMainWindow):
         self.refresh_scenario()
         page.refresh(force=True)
 
+    def _scenarios_room_renamed(self, old: str, new: str) -> None:
+        count = self.scenarios["store"].rename_room(old, new)
+        if count and self.scenarios_page is not None:
+            self.scenarios_page.refresh(force=True)
+
     def stop_scenario(self) -> None:
         if self.scenarios_page is not None:
             self.scenarios_page.ask_stop()
@@ -895,6 +900,8 @@ class DirectorWindow(QMainWindow):
                 self.security_page.tab_changed = self.refresh_role
             from director.qt_security import RoomsPage
             self.rooms_page = RoomsPage(self.security, **self._security_options)
+            if self.scenarios is not None:
+                self.rooms_page.room_renamed = self._scenarios_room_renamed
             self.rooms_page.code_changed = self.security_page.code_changed
             self.pages.addWidget(self.rooms_page)
             self.page_keys.append("rooms")
