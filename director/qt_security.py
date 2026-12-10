@@ -894,6 +894,9 @@ class RoomsPage(_ScrollPage):
         self.dialog_hook = dialog_hook
         #: Ανανέωση της κάρτας «Κωδικός εγκατάστασης» μετά από ανάκληση με νέο κωδικό.
         self.code_changed: Callable[[], None] | None = None
+        #: (παλιό, νέο) μετά από μετονομασία/συγχώνευση αίθουσας: τα σενάρια ακολουθούν
+        #: (director.scenarios.ScenarioStore.rename_room).
+        self.room_renamed: Callable[[str, str], object] | None = None
         self.computer_rows: dict[str, ComputerRow] = {}
         self.room_headers: dict[str, RoomHeader] = {}
         self.room_cards: dict[str, RoomCard] = {}
@@ -1079,6 +1082,8 @@ class RoomsPage(_ScrollPage):
             store = self.order_view.store
             if store is not None:
                 store.rename(room, new)
+            if self.room_renamed is not None:
+                self.room_renamed(room, new)
         self._apply(apply)
 
     def revoke(self, client_id: str) -> None:

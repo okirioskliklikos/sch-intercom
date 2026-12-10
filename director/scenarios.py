@@ -251,6 +251,28 @@ class ScenarioStore:
             self._save(doc)
         return checked
 
+    def rename_room(self, old: str, new: str) -> int:
+        """Μετονομασία (ή συγχώνευση) αίθουσας από τη σελίδα «Αίθουσες»: τα σενάρια που
+        στοχεύουν στο ``old`` στοχεύουν πλέον στο ``new`` (χωρίς διπλοεγγραφή στη συγχώνευση).
+        Αλλιώς το σενάριο χάνει σιωπηλά τους αποδέκτες του (εύρημα review 10/12/2026).
+        Επιστρέφει πόσα σενάρια άλλαξαν."""
+        if not old or not new or old == new:
+            return 0
+        with self._lock:
+            doc = self.doc()
+            changed = 0
+            for scenario in doc["scenarios"]:
+                rooms = scenario.get("rooms")
+                if rooms is None or old not in rooms:
+                    continue
+                # Ίδια μορφή με το sc.check_scenario (ταξινομημένες, χωρίς διπλές).
+                scenario["rooms"] = sorted({new if room == old else room for room in rooms})
+                changed += 1
+            if changed:
+                self._pending = set()
+                self._save(doc)
+        return changed
+
     def delete(self, scenario_id: str) -> bool:
         with self._lock:
             doc = self.doc()

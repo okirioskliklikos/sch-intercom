@@ -233,6 +233,26 @@ class StoreTests(unittest.TestCase):
         steps = earthquake_steps(audio, audio, image)
         return self.store.save_scenario(dict({"name": name, "steps": steps}, **extra))
 
+    def test_rename_room_follows_scenarios(self):
+        """Εύρημα review 10/12/2026: μετονομασία/συγχώνευση αίθουσας στη σελίδα «Αίθουσες»."""
+        from director.scenarios import ScenarioStore
+        only = self.make("Μόνο Γ1", rooms=["C2526-Γ1"])
+        both = self.make("Γ1 και Γ2", rooms=["C2526-Γ1", "C2526-Γ2"])
+        every = self.make("Όλες")
+        self.assertEqual(self.store.rename_room("C2526-Γ1", "C2627-Γ1"), 2)
+        self.assertEqual(self.store.get(only["id"])["rooms"], ["C2627-Γ1"])
+        self.assertEqual(self.store.get(both["id"])["rooms"], ["C2526-Γ2", "C2627-Γ1"])
+        self.assertIsNone(self.store.get(every["id"])["rooms"])
+        # συγχώνευση: χωρίς διπλή αίθουσα
+        self.assertEqual(self.store.rename_room("C2526-Γ2", "C2627-Γ1"), 1)
+        self.assertEqual(self.store.get(both["id"])["rooms"], ["C2627-Γ1"])
+        self.assertEqual(self.store.rename_room("C2526-Γ7", "C2627-Γ7"), 0)
+        reloaded = ScenarioStore(self.store.folder, self.store.sounds)
+        self.assertEqual(reloaded.get(only["id"])["rooms"], ["C2627-Γ1"])
+        catalog, _rev = self.store.catalog("C2627-Γ1")
+        self.assertEqual({s["name"] for s in catalog["scenarios"]},
+                         {"Μόνο Γ1", "Γ1 και Γ2", "Όλες"})
+
     def test_save_reload_and_unused_files_removed(self):
         scenario = self.make()
         self.assertEqual(len(list(self.store.files_dir.iterdir())), 2)
