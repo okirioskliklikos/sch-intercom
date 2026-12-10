@@ -19,9 +19,10 @@ def tray_svg(color: str) -> str:
             '</svg>')
 
 
-def tray_pixmap(size: int, color: str, dot_color: str | None) -> QPixmap:
+def tray_pixmap(size: int, color: str, dot_color: str | None, *,
+                outlined: bool = False) -> QPixmap:
     """Μονόχρωμα κύματα στο 85% κάτω αριστερά (μαύρα, λευκά σε σκούρα γραμμή) και
-    κουκκίδα πάνω δεξιά με διάφανο κενό γύρω της (ui-style.md §10)."""
+    κουκκίδα πάνω δεξιά με διάφανο κενό γύρω της (ui-style.md §10). Σε παύση η κουκκίδα είναι κούφια."""
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
@@ -39,7 +40,17 @@ def tray_pixmap(size: int, color: str, dot_color: str | None) -> QPixmap:
         painter.setBrush(QColor(0, 0, 0))
         painter.drawEllipse(center, outer, outer)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        painter.setBrush(QColor(dot_color))
+        if outlined:
+            width = TRAY_RING_WIDTH * side / 18.4  # ίδια κλίμακα με το viewBox των κυμάτων
+            pen = painter.pen()
+            pen.setStyle(Qt.PenStyle.SolidLine)
+            pen.setColor(QColor(dot_color))
+            pen.setWidthF(width)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            radius -= width / 2
+        else:
+            painter.setBrush(QColor(dot_color))
         painter.drawEllipse(center, radius, radius)
     painter.end()
     return pm
@@ -64,8 +75,8 @@ def menu_dot_icon(dot_color: str) -> QIcon:
     return result
 
 
-def tray_icon(color: str, dot_color: str | None) -> QIcon:
+def tray_icon(color: str, dot_color: str | None, *, outlined: bool = False) -> QIcon:
     result = QIcon()
     for size in TRAY_SIZES:
-        result.addPixmap(tray_pixmap(size, color, dot_color))
+        result.addPixmap(tray_pixmap(size, color, dot_color, outlined=outlined))
     return result

@@ -294,8 +294,13 @@ class PageTests(unittest.TestCase):
             self.assertTrue(window.isVisible())
             self.assertEqual(window.current_page, "scenarios")
             self.assertEqual(window.tray.automatic.text(), PAUSE_AUTOMATIC)
+            def dot_alpha():
+                return window.tray.icon().pixmap(24, 24).toImage().pixelColor(17, 6).alpha()
+
+            self.assertEqual(dot_alpha(), 255)
             window.tray.automatic.trigger()
             self.assertTrue(automatic.paused)
+            self.assertEqual(dot_alpha(), 0)
             self.assertEqual(window.tray.automatic.text(), RESUME_AUTOMATIC)
             page = window.scenarios_page
             row = next(r for r in page.library.rows if r.row["mode"] == "scheduled")
@@ -306,6 +311,7 @@ class PageTests(unittest.TestCase):
             resume.click()
             window.tray.refresh()
             self.assertFalse(automatic.paused)
+            self.assertEqual(dot_alpha(), 255)
             self.assertEqual(window.tray.automatic.text(), PAUSE_AUTOMATIC)
             window.set_close_to_tray(False)
             window.close()

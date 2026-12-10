@@ -49,7 +49,7 @@ class ManagerTray(QSystemTrayIcon):
         label = f"Manager · {role}" if role else "Manager"
         self.title.setText(label)
         self.title.setIcon(tray.menu_dot_icon(color))
-        self.setIcon(tray.tray_icon(theme.QUICK_ORANGE, color))
+        self.setIcon(tray.tray_icon(theme.QUICK_ORANGE, color, outlined=paused))
         suffix = " · Αυτόματα σενάρια σε παύση" if paused else ""
         self.setToolTip(f"School Intercom Manager\n{label} — {state}{suffix}")
         self.automatic.setVisible(automatic is not None)
