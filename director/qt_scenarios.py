@@ -1305,10 +1305,11 @@ class LibraryRow(_Clickable):
         layout.setContentsMargins(_px(10), _px(7), _px(4), _px(7))
         layout.setSpacing(_px(10))
         paused = row["paused"]
+        muted_row = paused or (page.automatic_paused and row["mode"] == "scheduled")
         if row["running"]:
             status = _icon("play", theme.CONNECTED, 14)
         elif row["mode"] == "scheduled":
-            status = _icon("logs", theme.CONTROL_BORDER if paused else theme.TEXT, 16)
+            status = _icon("logs", theme.CONTROL_BORDER if muted_row else theme.TEXT, 16)
         else:
             status = _icon("stop_fill", theme.TEXT, 10)
         status.setFixedWidth(_px(STATUS_W))
@@ -1319,12 +1320,12 @@ class LibraryRow(_Clickable):
         chip = ""
         if row["color"]:
             chip = (f' <span style="color:{COLOR_TOKENS[row["color"]]}; font-size:80%;">■</span>')
-        tone = f"color:{theme.TEXT_MUTED};" if paused else ""
+        tone = f"color:{theme.TEXT_MUTED};" if muted_row else ""
         name.setText(f'<span style="{tone}">{html.escape(row["name"])}</span>{chip}')
         name.setMinimumWidth(1)
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(name, NAME_STRETCH)
-        muted = "scMuted" if paused else None
+        muted = "scMuted" if muted_row else None
         for text, width, align in ((str(row["steps"]), STEPS_W, "r"),
                                    (row["duration"], DURATION_W, "r")):
             label = _label(text, muted)
@@ -1418,7 +1419,7 @@ class LibraryView(QWidget):
 
     def render(self, rows: list[dict], status, force: bool = False) -> None:
         signature = (repr(rows), self.opened, status.phase if status else None,
-                     tuple(self.page.missing_cache.items()))
+                     tuple(self.page.missing_cache.items()), self.page.automatic_paused)
         if signature == self.signature and not force:
             return
         self.signature = signature
@@ -1448,7 +1449,16 @@ class LibraryView(QWidget):
                 head.addSpacing(_px(6))
             _flexible(label, width)
             head.addWidget(label, ROOMS_STRETCH if index == 3 else SCHEDULE_STRETCH)
-        head.addSpacing(_px(ACTION_W + MORE_W + 10))
+        if self.page.automatic is None:
+            head.addSpacing(_px(ACTION_W + MORE_W + 10))
+        else:
+            from director.qt_security import _menu_button
+            from director.scheduler import PAUSE_AUTOMATIC, RESUME_AUTOMATIC
+            paused = self.page.automatic_paused
+            head.addSpacing(_px(ACTION_W))
+            head.addWidget(_menu_button("Ενέργειες αυτόματων σεναρίων", [
+                _action(RESUME_AUTOMATIC if paused else PAUSE_AUTOMATIC,
+                        "play" if paused else "pause", self.page.toggle_automatic)]))
         layout.addWidget(header)
         rule = QFrame()
         rule.setFixedHeight(1)
@@ -1483,6 +1493,34 @@ class LibraryView(QWidget):
                 layout.addWidget(note)
             if opened:
                 layout.addWidget(self._steps(row, status))
+
+        if self.page.automatic_paused:
+            layout.addWidget(self._paused_banner())
+
+    def _paused_banner(self) -> QWidget:
+        banner = QFrame()
+        banner.setObjectName("scAutomaticPaused")
+        banner.setStyleSheet(f"QFrame#scAutomaticPaused {{background: {theme.PENDING_LIGHT}; "
+                             f"border: 1px solid {theme.SCENARIO_RESUME}; border-radius: 6px;}}")
+        outer = QVBoxLayout(banner)
+        outer.setContentsMargins(_px(4), _px(10), _px(4), _px(10))
+        row = QGridLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setHorizontalSpacing(_px(10))
+        side = _px(ACTION_W + 26 + 10)
+        row.setColumnMinimumWidth(0, side)
+        row.setColumnMinimumWidth(2, side)
+        label = _label("Τα αυτόματα σενάρια είναι σε παύση")
+        label.setWordWrap(True)
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(label, 0, 1)
+        row.setColumnStretch(1, 1)
+        resume = _pill(RESUME, "play", tone="resume")
+        resume.setFixedWidth(_px(ACTION_W))
+        resume.clicked.connect(self.page.toggle_automatic)
+        row.addWidget(resume, 0, 2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        outer.addLayout(row)
+        return banner
 
     def _steps(self, row: dict, status) -> QWidget:
         scenario = self.page.store.get(row["id"])
@@ -1523,11 +1561,12 @@ class ScenariosPage(QStackedWidget):
                  choose_open: Callable | None = None, choose_save: Callable | None = None,
                  player=None, on_preview: Callable | None = None,
                  on_live: Callable | None = None, on_exceptions: Callable | None = None,
-                 today: Callable[[], date] = date.today):
+                 today: Callable[[], date] = date.today, automatic=None):
         super().__init__()
         self.setObjectName("page")
         self.store = store
         self.runner = runner
+        self.automatic = automatic
         self.rooms = rooms
         self.missing = missing
         self._set_title = set_title
@@ -1555,6 +1594,15 @@ class ScenariosPage(QStackedWidget):
     def set_title(self, name: str | None) -> None:
         if self._set_title is not None:
             self._set_title(name)
+
+    @property
+    def automatic_paused(self) -> bool:
+        return self.automatic is not None and self.automatic.paused
+
+    def toggle_automatic(self) -> None:
+        if self.automatic is not None:
+            self.automatic.toggle()
+            self.refresh(force=True)
 
     def status(self):
         return self.runner.status() if self.runner is not None else None

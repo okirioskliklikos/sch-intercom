@@ -1015,7 +1015,8 @@ class SettingsPage(QWidget):
                  restart_app: Callable[[], None] | None = None,
                  ui_scale: int | None = None, updates=None,
                  updates_options: dict | None = None, sounds=None,
-                 sounds_options: dict | None = None, parent=None):
+                 sounds_options: dict | None = None,
+                 set_close_to_tray: Callable[[bool], None] | None = None, parent=None):
         super().__init__(parent)
         self.model = model
         self.start_restore = start_restore
@@ -1067,6 +1068,23 @@ class SettingsPage(QWidget):
         self.scale_card = self._build_scale_card()
         self.scale_card.setFixedWidth(px(theme.SCALE_CARD))   # 7 επιλογές (5C2)
         column.addWidget(self.scale_card, 0, Qt.AlignmentFlag.AlignLeft)
+        if set_close_to_tray is not None:
+            tray_card, tray_layout = _card("Περιοχή ειδοποιήσεων (systray)")
+            self.close_to_tray = QCheckBox("Κλείσιμο παραθύρου στην περιοχή ειδοποιήσεων (systray)")
+            self.close_to_tray.setChecked(load_layout_settings(layout_settings).get(
+                "close_to_tray", False))
+
+            def choose_tray(enabled: bool) -> None:
+                save_layout_settings(layout_settings, {"close_to_tray": enabled})
+                set_close_to_tray(enabled)
+
+            self.close_to_tray.toggled.connect(choose_tray)
+            tray_layout.addWidget(self.close_to_tray)
+            note = _label("Με το × ο Manager συνεχίζει να λειτουργεί στο παρασκήνιο.\n"
+                          "Για πλήρη τερματισμό, επιλέξτε «Έξοδος» από το εικονίδιο.", "muted")
+            note.setWordWrap(True)
+            tray_layout.addWidget(note)
+            column.addWidget(tray_card)
         column.addStretch(1)
         self.appearance_scroll = _scroll(appearance)
         self.stack.addWidget(self.appearance_scroll)

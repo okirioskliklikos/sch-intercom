@@ -448,6 +448,7 @@ class UpdateServer:
         #: Σενάρια: προγραμματισμός (director.scheduler)· ζει όσο εξυπηρετεί ο Κύριος.
         self.make_scheduler: Callable[[], object] | None = None
         self.scheduler = None
+        self.automatic_schedule = None
 
     def index(self, entry: dict) -> PackageIndex:
         """Manifest του πακέτου της ρύθμισης (μία ανάγνωση ανά εισηγμένο πακέτο)."""

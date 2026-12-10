@@ -65,6 +65,36 @@ class SchedulerTests(unittest.TestCase):
         return ScenarioScheduler(self.store, self.runner, now=self.clock,
                                  log=self.logs.append, thread=False)
 
+    def test_global_pause_cancels_waiting_and_does_not_catch_up_after_resume(self):
+        scheduler = self.scheduler()
+        self.runner.live_announcement = True
+        self.clock.go(seconds=11)
+        scheduler.poll()
+        self.assertEqual(len(scheduler.waiting), 1)
+        scheduler.automatic.toggle(self.clock)
+        self.clock.go(seconds=1)
+        scheduler.automatic.toggle(self.clock)
+        self.runner.live_announcement = False
+        scheduler.poll()
+        self.assertEqual(scheduler.waiting, [])
+        self.assertEqual(self.runner.started, [])
+        self.clock.go(minutes=59, seconds=58)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [(self.bell["id"], "schedule")])
+
+    def test_global_pause_leaves_manual_and_individual_pause_available(self):
+        scheduler = self.scheduler()
+        self.store.set_paused(self.bell["id"], "forever")
+        scheduler.automatic.toggle(self.clock)
+        self.runner.start(self.bell["id"])
+        self.clock.go(seconds=11)
+        scheduler.poll()
+        scheduler.automatic.toggle(self.clock)
+        self.clock.go(minutes=59, seconds=59)
+        scheduler.poll()
+        self.assertEqual(self.runner.started, [(self.bell["id"], "manual")])
+        self.assertEqual(self.store.get(self.bell["id"])["schedule"]["paused"], "forever")
+
     def test_fires_once_on_time(self):
         scheduler = self.scheduler()
         scheduler.poll()
