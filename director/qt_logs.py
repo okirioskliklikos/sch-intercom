@@ -172,10 +172,12 @@ class LogRow(QFrame):
         if confirm:
             icon.setPixmap(icons.pixmap("check_circle", theme.PRIMARY, _px(16)))
         else:
+            # Σενάριο που δεν έφτασε παντού: κίτρινο-καφέ εικονίδιο (εύρημα review 10/12/2026).
+            color = (theme.LIVE if row["live"] else
+                     theme.PENDING_TEXT if row.get("warn") else theme.TEXT_MUTED)
             icon.setPixmap(icons.pixmap(pc_icon(row) if self.pc else
                                         ("scenarios" if scenario else "announcements"),
-                                        theme.LIVE if row["live"] else theme.TEXT_MUTED,
-                                        _px(16)))
+                                        color, _px(16)))
         icon.setFixedWidth(_px(ICON_W - 6))
         # Κλικ οπουδήποτε στη γραμμή (mousePressEvent) ανοίγει/κλείνει, όταν κάτι δεν φαίνεται
         # ολόκληρο: το κείμενο ή οι αίθουσες (σχόλιο χρήστη 2/12/2026).

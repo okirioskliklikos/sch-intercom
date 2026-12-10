@@ -209,13 +209,17 @@ class AnnouncementLog:
         self._append(entry)
         return dict(entry)
 
-    def scenario_end(self, run: str, how: str) -> dict | None:
+    def scenario_end(self, run: str, how: str, *, reached=None) -> dict | None:
+        """``reached``: αίθουσες όπου έφτασε πράγματι η εντολή (None = άγνωστο, παλιές
+        εγγραφές)."""
         with self._lock:
             entry = self.scenarios.pop(run, None)
             if entry is None:
                 return None
             entry["end"] = max(entry["start"], self.clock())
             entry["how"] = how
+            if reached is not None:
+                entry["reached"] = sorted(str(r) for r in reached)
             self.revision += 1
         self._rewrite()
         return dict(entry)
@@ -442,6 +446,22 @@ def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) 
 
 SCENARIO_SOURCES = {"schedule": "προγραμματισμένο", "quick": "γρήγορο κουμπί"}
 SCENARIO_ENDS = {"done": "ολοκληρώθηκε", "stopped": "διακόπηκε", "skipped": "δεν εκτελέστηκε"}
+#: Εκτέλεση που δεν έφτασε σε κανέναν υπολογιστή (εύρημα review 10/12/2026): αντί για
+#: «ολοκληρώθηκε» (κίτρινο εικονίδιο στις Καταγραφές).
+UNREACHED = "δεν έφτασε σε κανέναν υπολογιστή"
+NOT_REACHED = "δεν έφτασε"
+
+
+def scenario_unreached(entry: dict) -> bool:
+    return entry.get("how") in ("done", "stopped") and entry.get("reached") == []
+
+
+def scenario_missed(entry: dict) -> list[str]:
+    """Αίθουσες-αποδέκτες (όχι «Όλες») όπου δεν έφτασε η εντολή."""
+    reached = entry.get("reached")
+    if reached is None or entry.get("all") or not reached:
+        return []
+    return [room for room in entry.get("rooms") or [] if room not in reached]
 
 
 def scenario_text(entry: dict) -> str:
@@ -450,8 +470,16 @@ def scenario_text(entry: dict) -> str:
     if entry.get("source") in SCENARIO_SOURCES:
         parts.append(SCENARIO_SOURCES[entry["source"]])
     how = entry.get("how")
-    if how in SCENARIO_ENDS:
+    if scenario_unreached(entry):
+        if how == "stopped":
+            parts.append(SCENARIO_ENDS[how])
+        parts.append(UNREACHED)
+    elif how in SCENARIO_ENDS:
         parts.append(SCENARIO_ENDS[how])
+        missed = len(scenario_missed(entry))
+        if missed:
+            parts.append(f"{NOT_REACHED} σε " + ("1 αίθουσα" if missed == 1
+                                                  else f"{missed} αίθουσες"))
     if how == "skipped" and entry.get("reason"):
         parts.append(str(entry["reason"]))
     return " · ".join(parts)
@@ -461,10 +489,14 @@ def scenario_row(entry: dict) -> dict:
     live = not isinstance(entry.get("end"), (int, float))
     text = scenario_text(entry)
     skipped = entry.get("how") == "skipped"
+    rooms = rooms_text(entry)
+    missed = scenario_missed(entry)
+    if missed:
+        rooms += f" · {NOT_REACHED}: " + ", ".join(_short_rooms(missed))
     return {"id": entry["id"], "kind": KIND_SCENARIO,
             "time": time.strftime("%H:%M", time.localtime(entry["start"])),
-            "rooms": rooms_text(entry), "count": rooms_count(entry), "text": "",
-            "preview": text, "live": live,
+            "rooms": rooms, "count": rooms_count(entry), "text": "",
+            "preview": text, "live": live, "warn": scenario_unreached(entry) or bool(missed),
             "duration": "" if live or skipped else duration_text(entry["end"] - entry["start"])}
 
 

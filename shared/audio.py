@@ -59,7 +59,7 @@ MESSAGE_SCENARIO = 12
 #: Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1): JSON {op: ask|done, id, …} (shared.confirm).
 #: Χωρίς αλλαγή πρωτοκόλλου σύνδεσης· παλιότερος Client το αγνοεί.
 MESSAGE_CONFIRM = 13
-SCENARIO_OPS = ("run", "pause", "duck", "stop")
+SCENARIO_OPS = ("run", "pause", "duck", "stop", "idle")
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
 _HEADER = struct.Struct("!2sBBIIQ")
@@ -308,6 +308,13 @@ def decode_scenarios(payload: bytes) -> str:
 def _check_scenario_message(data: dict) -> dict:
     from shared.default_sounds import is_hash
     op = data.get("op")
+    if op == "idle":
+        # Στη σύνδεση, όταν δεν τρέχει σενάριο για την αίθουσα: ο Client τελειώνει ό,τι έμεινε
+        # ανοιχτό (π.χ. περίμενε «Συνέχεια» και χάθηκε η λήξη όσο ήταν αποσυνδεδεμένος).
+        # Παλιότεροι Clients το αγνοούν (άκυρη εντολή).
+        if set(data) != {"op"}:
+            raise ValueError("Invalid scenario message")
+        return data
     if op not in SCENARIO_OPS or not isinstance(data.get("run"), str) \
             or not 1 <= len(data["run"]) <= 32:
         raise ValueError("Invalid scenario message")

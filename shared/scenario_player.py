@@ -177,6 +177,8 @@ class ScenarioPlayer:
                 self._duck(data)
             elif op == "stop":
                 self._stop_command(data)
+            elif op == "idle":
+                self._end_here("Ο Manager δεν εκτελεί σενάριο για αυτή την αίθουσα", "idle")
         except Exception as exc:  # noqa: BLE001 — ποτέ κρασάρισμα της λήψης ήχου
             self.log(f"[Σενάρια] Σφάλμα εντολής {op}: {exc}")
         self._wake.set()
@@ -190,6 +192,15 @@ class ScenarioPlayer:
             return
         if item.get("srev") != data["srev"]:
             self.log(f"[Σενάρια] Παλιότερη έκδοση του «{item['name']}» εδώ· παίζει αυτή.")
+            segments = len(sc.timeline(item["steps"], [s.get("dur") for s in item["steps"]])
+                           .segments)
+            if data["seg"] >= segments:
+                # Η νέα έκδοση έχει περισσότερα τμήματα («Χειροκίνητη συνέχεια»): η παλιά εδώ
+                # δεν έχει τίποτα άλλο να παίξει. Τέλος τοπικά, αλλιώς ο Client μένει
+                # «απασχολημένος» (χωρίς ενημερώσεις/λήψεις) ώσπου να έρθει η λήξη.
+                self._end_here(f"Η έκδοση του «{item['name']}» εδώ δεν έχει το τμήμα "
+                               f"{data['seg'] + 1}", "old", run_id=data["run"])
+                return
         position = data["at"] / 1000.0
         with self._lock:
             run = self._run
@@ -287,6 +298,20 @@ class ScenarioPlayer:
         elif not already:
             self._event("stop", why="done")
             self.listener.finished(False)
+        self.mixer.set_gain(1.0, 0.0)
+        self._release_soon()
+
+    def _end_here(self, reason: str, why: str, run_id: str | None = None) -> None:
+        """Τέλος της τρέχουσας εκτέλεσης χωρίς εντολή λήξης (χωρίς ήχο λήξης)."""
+        with self._lock:
+            run = self._run
+            if run is None or run.ended or (run_id is not None and run.id != run_id):
+                return
+            run.ended = True
+        self.mixer.stop_all(STOP_FADE)
+        self.log(f"[Σενάρια] Τέλος «{run.name}» εδώ: {reason}.")
+        self._event("stop", why=why)
+        self.listener.finished(False)
         self.mixer.set_gain(1.0, 0.0)
         self._release_soon()
 

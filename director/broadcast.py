@@ -423,13 +423,19 @@ class AudioBroadcaster:
 
     def send_to(self, client_ids, frame: bytes) -> int:
         """Σενάρια: ένα μήνυμα ελέγχου σε συγκεκριμένους συνδεδεμένους Clients."""
+        return len(self.send_to_ids(client_ids, frame))
+
+    def send_to_ids(self, client_ids, frame: bytes) -> list[tuple[str, str]]:
+        """Όπως το ``send_to``, αλλά επιστρέφει (client_id, αίθουσα) όσων **μπήκε πράγματι**
+        στην ουρά τους (όχι όσων ήταν στο στιγμιότυπο λίγο πριν: μπορεί να αποσυνδέθηκαν)."""
         with self._lock:
             if self._closed:
-                return 0
-            sessions = [self._sessions[cid] for cid in client_ids if cid in self._sessions]
-            for session in sessions:
+                return []
+            sessions = [(cid, self._sessions[cid]) for cid in client_ids
+                        if cid in self._sessions]
+            for _cid, session in sessions:
                 session.enqueue(frame)
-        return len(sessions)
+        return [(cid, session.room) for cid, session in sessions]
 
     def resend_sounds(self, client_ids) -> int:
         """Α1: ξανά η λίστα ήχων σε όσους δεν ανέφεραν ότι έχουν τους τρέχοντες ήχους."""
@@ -640,3 +646,19 @@ class _ClientSession:
             pass
         finally:
             self.on_disconnect(self)
+
+
+def deliver(broadcaster, client_ids, frame: bytes) -> list[tuple[str, str]]:
+    """(client_id, αίθουσα) όσων πήραν το ``frame``. Για αντικείμενα χωρίς ``send_to_ids``
+    (π.χ. ψεύτικα στα tests/demos): ``send_to`` και αίθουσες από το ``clients_snapshot``."""
+    client_ids = list(client_ids)
+    if broadcaster is None:
+        return []
+    method = getattr(broadcaster, "send_to_ids", None)
+    if method is not None:
+        return list(method(client_ids, frame))
+    if not hasattr(broadcaster, "send_to"):
+        return []
+    broadcaster.send_to(client_ids, frame)
+    rooms = dict(broadcaster.clients_snapshot())
+    return [(cid, rooms[cid]) for cid in client_ids if cid in rooms]
