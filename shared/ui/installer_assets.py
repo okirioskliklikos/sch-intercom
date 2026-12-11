@@ -1,12 +1,17 @@
 """Εικόνες Inno Setup από το κοινό εικονίδιο και theme (εγκεκριμένο mockup PR120)."""
 from pathlib import Path
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QGuiApplication
 from PySide6.QtSvg import QSvgRenderer
 from shared.ui import theme
 
 
 def write_assets(folder: Path) -> None:
+    app = QGuiApplication.instance()
+    if app is None:
+        from shared.ui.offscreen import use_offscreen
+        use_offscreen()
+        app = QGuiApplication([])
     folder = Path(folder)
     image = QImage(164, 314, QImage.Format.Format_RGB32)
     painter = QPainter(image)
