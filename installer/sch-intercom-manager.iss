@@ -204,7 +204,7 @@ begin
    Bits := Bits - 8; ByteValue := (Acc shr Bits) and 255;
    Acc := Acc and ((1 shl Bits) - 1);
    if LowByte < 0 then LowByte := ByteValue
-   else begin Result := Result + Chr(LowByte or (ByteValue shl 8)); LowByte := -1; end;
+   else begin Result := Result + Char(LowByte or (ByteValue shl 8)); LowByte := -1; end;
   end;
  end;
  if LowByte >= 0 then RaiseException('Μη έγκυρη κωδικοποίηση εντολής δικτύου.');
