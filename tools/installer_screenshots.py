@@ -60,6 +60,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             if expected_titles:
                 assert expected_titles[step-1] in texts, (expected_titles[step-1],texts)
             assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or 'Απεγκατάσταση' == text for text in texts), texts
+            if step==1:
+                assert any(text=='Επόμενο >' for text in texts), texts
             if step==2:
                 assert any('< Προηγούμενο' in text for text in texts), texts
             rect=wintypes.RECT();user.GetWindowRect(handle,ctypes.byref(rect))

@@ -70,7 +70,7 @@ def main(argv=None):
         if (home/'unins000.exe').exists():
             try:uninstall()
             except Exception as exc:print(f'FAIL cleanup: {exc}')
-    print(f'ΣΥΝΟΛΟ {sum(results)}/{len(results)} '+('PASS' if all(results) else 'FAIL'),flush=True)
+        print(f'ΣΥΝΟΛΟ {sum(results)}/{len(results)} '+('PASS' if all(results) else 'FAIL'),flush=True)
     return 0 if all(results) else 1
 
 if __name__=='__main__':raise SystemExit(main())

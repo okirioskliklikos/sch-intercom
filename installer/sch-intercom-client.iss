@@ -608,7 +608,7 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
  UpdateInstallerNavigation;
-  if CurPageID = ActionPage.ID then WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
+  if CurPageID = ActionPage.ID then WizardForm.NextButton.Caption := 'Επόμενο >';
   if CurPageID = RemovePage.ID then WizardForm.NextButton.Caption := 'Απεγκατάσταση';
   if CurPageID = wpSelectTasks then
   begin
