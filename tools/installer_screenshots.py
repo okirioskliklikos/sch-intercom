@@ -50,6 +50,13 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             return found
         for step in (1,2):
             children=controls();texts=[text for _,text in children]
+            if role=='client' and step==1:
+                for hwnd,text in children:
+                    if text in ('Εγκατάσταση','Ενημέρωση / επανεγκατάσταση'):
+                        assert user.SendMessageW(hwnd,0x00F0,0,0)==1, ('default action',text)
+            if role=='client' and remove and step==2:
+                checkbox=next(hwnd for hwnd,text in children if text=='Διαγραφή και των δεδομένων του Client')
+                assert user.SendMessageW(checkbox,0x00F0,0,0)==0, 'Το purge δεν πρέπει να είναι προεπιλεγμένο'
             if expected_titles:
                 assert expected_titles[step-1] in texts, (expected_titles[step-1],texts)
             assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or 'Απεγκατάσταση' == text for text in texts), texts

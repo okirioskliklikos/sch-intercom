@@ -1,4 +1,4 @@
-; Κοινή εγκεκριμένη κεφαλίδα Client/Manager (12/12/2026).
+﻿{ Κοινή εγκεκριμένη κεφαλίδα Client/Manager (12/12/2026). }
 procedure StyleInstallerHeader(Panel: TPanel; Image: TBitmapImage);
 var Line: TPanel;
 begin
