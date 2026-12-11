@@ -15,6 +15,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
     user.SendMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
     user.SendMessageW.restype=ctypes.c_ssize_t
+    user.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
+    user.PostMessageW.restype=wintypes.BOOL
     process=subprocess.Popen([str(setup),'/NORESTART',*args])
     def windows():
         found=[]
@@ -79,8 +81,9 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 if remove:
                     radio=next(hwnd for hwnd,text in children if text=='Απεγκατάσταση')
                     user.SendMessageW(radio,0x00F5,0,0)
+                    assert user.SendMessageW(radio,0x00F0,0,0)==1, 'Δεν επιλέχθηκε η αφαίρεση'
                 button=next(hwnd for hwnd,text in children if 'Επόμενο' in text)
-                user.SendMessageW(button,0x00F5,0,0)
+                user.PostMessageW(button,0x00F5,0,0)
                 time.sleep(1)
         (folder/'ui-checks.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
         print(f'PASS: {role} UI {folder.name}: τίτλοι, πλοήγηση και χρώματα κεφαλίδας',flush=True)
