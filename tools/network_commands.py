@@ -39,7 +39,7 @@ def pascal_literal(text: str) -> str:
                 chunk = []
             parts.append(f'#$%04X' % unit)
     if chunk: parts.append("'" + ''.join(chunk).replace("'", "''") + "'")
-    return ' +\n    '.join(parts) or "''"
+    return ' +\n    '.join('(' + part + ')' for part in parts) or "''"
 
 
 def generate(root: Path = ROOT) -> Path:
