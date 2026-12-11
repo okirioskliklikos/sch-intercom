@@ -97,6 +97,7 @@ function SetWindowLong(Wnd: HWND; Index: Integer; Value: Longint): Longint;
  external 'SetWindowLongW@user32.dll stdcall';
 
 #include "wizard-style.isi"
+#include "version-check.isi"
 #include "generated\network-source.isi"
 
 function HasSwitch(const Name: String): Boolean;
@@ -172,23 +173,6 @@ begin
   RemoveMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-ok.bmp'));
  end;
 end;
-function VersionPart(var S: String): Integer;
-var P: Integer; T: String;
-begin
- P := Pos('.', S); if P = 0 then begin T := S; S := ''; end
- else begin T := Copy(S,1,P-1); Delete(S,1,P); end;
- Result := StrToIntDef(T,0);
-end;
-function CompareVersion(A,B: String): Integer;
-var I,X,Y: Integer;
-begin
- Result := 0;
- for I := 1 to 3 do begin
-  X := VersionPart(A); Y := VersionPart(B);
-  if X < Y then begin Result := -1; exit; end;
-  if X > Y then begin Result := 1; exit; end;
- end;
-end;
 { Το περιεχόμενο προέρχεται αποκλειστικά από το include του build.
   Μόνο η διαδρομή εφαρμογής προστίθεται ως quoted δεδομένο για τον έλεγχο Block. }
 function EncodeNetworkCommand(Value: String): String;
@@ -233,6 +217,7 @@ begin
  if Path <> '' then begin
   Args := ManagerNetworkArgsForPath(True,ExpandConstant('{param:ENCODINGROOT|C:\synthetic}'));
   if not SaveStringToFile(Path,AnsiString(Args),False) then RaiseException('Δεν γράφτηκε το αποτέλεσμα ελέγχου κωδικοποίησης.');
+  if not SaveStringToFile(Path + '.versions',AnsiString(IntToStr(CompareVersion('1.10.0','1.9.9')) + ',' + IntToStr(CompareVersion('2.0.0','1.99.99')) + ',' + IntToStr(CompareVersion('1.0.9','1.0.10')) + ',' + IntToStr(CompareVersion('1.0.0','1.0.0'))),False) then RaiseException('Version test output failed');
   Result := False;
  end;
 end;
@@ -402,15 +387,16 @@ begin
  end;
 end;
 function NextButtonClick(CurPageID: Integer): Boolean;
-var Code: Integer; Args: String;
+var Code: Integer; Args, Why: String;
 begin
  Result := True;
  if CurPageID = ActionPage.ID then begin
   LayoutButtons(75);
   Removing := False; if Existing then Removing := RemoveRadio.Checked;
-  if Existing and (CompareVersion(InstalledVersion,'{#AppVersion}') > 0) then begin
-   MsgBox('Έχει εγκατασταθεί νεότερη έκδοση. Δεν επιτρέπεται υποβάθμιση.',mbError,MB_OK);
-   Result := False;
+  if Existing and not Removing and not WizardSilent then begin
+   RegQueryStringValue(HKCU,AppKey,'DisplayVersion',InstalledVersion);
+   Why := SetupVersionError(InstalledVersion,'{#AppVersion}');
+   if Why <> '' then begin MsgBox(Why,mbError,MB_OK); Result := False; end;
   end;
  end;
  if CurPageID = RemovePage.ID then begin
@@ -425,8 +411,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Code: Integer; Stamp: String;
 begin
  Result := '';
- if Existing then begin
-  if CompareVersion(InstalledVersion,'{#AppVersion}') > 0 then begin Result := 'Δεν επιτρέπεται υποβάθμιση.'; exit; end;
+ if Existing and not Removing then begin
+  RegQueryStringValue(HKCU,AppKey,'DisplayVersion',InstalledVersion);
+  Result := SetupVersionError(InstalledVersion,'{#AppVersion}');
+  if Result <> '' then exit;
   if not Cli('stop',Code) or (Code <> 0) then begin
    Result := 'Ο Manager χρησιμοποιείται σε ανακοίνωση ή σενάριο. Περιμένετε να τελειώσει και δοκιμάστε ξανά.'; exit;
   end;

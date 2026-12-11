@@ -196,3 +196,8 @@ Private/Domain/Block, απόρριψης UAC, αφαίρεσης με/χωρίς
 ### Unicode εντολών — τελική υλοποίηση
 
 Το build παράγει τα gitignored network-commands.isi (8 Base64 defines) και network-source.isi (σταθερό Pascal κείμενο με Unicode constants). Το δεύτερο αποφεύγει τη μη συμβατή Chr() του Inno 6. Το ManagerInstall χρησιμοποιεί μόνο αυτό το ενσωματωμένο κείμενο και προσθέτει την ασφαλώς παρατιθέμενη ProgramRoot πριν από το UTF-16LE/Base64 encoding· Remove/Private χρησιμοποιούν απευθείας τα σταθερά defines. Κανένα εξωτερικό script δεν διαβάζεται στο UAC. Native test ελέγχει ακριβή αντιστοίχιση με την πηγή και διαδρομή με ελληνικά/απόστροφο. Τελικό CI 48896074979: Client 7/7 και Manager 17/17 PASS, μαζί με UI/μεταγλώττιση. Λεπτομέρειες στο development.md.
+
+
+### Αποτροπή υποβάθμισης
+
+Η σύγκριση εκδόσεων είναι κοινή με τον Client (installer/version-check.isi), αριθμητική ανά τμήμα X.Y.Z. Η φραγή υποβάθμισης προηγείται του stop και του snapshot. Δεν εμποδίζει την επιλογή απεγκατάστασης. Τα scripts πραγματικής δοκιμής μεταγλωττίζουν setup με αντίστοιχη VERSION/shared.version και ελέγχουν απόρριψη, αμετάβλητα δεδομένα και συνέχιση λειτουργίας ανοικτού Manager.

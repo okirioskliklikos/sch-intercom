@@ -124,6 +124,7 @@ var
   Filling: Boolean;
 
 #include "wizard-style.isi"
+#include "version-check.isi"
 
 function HasSwitch(const Name: String): Boolean;
 var
@@ -518,6 +519,44 @@ begin
   end;
 end;
 
+{ Το current.json γράφεται από τον Client. Διαβάζουμε μόνο το αυστηρό X.Y.Z του current. }
+function ReadClientCurrentVersion(Home: String; var Version: String): Boolean;
+var Raw: AnsiString; S: String; P: Integer;
+begin
+ Result := True; Version := '';
+ if (Home = '') or not FileExists(Home + '\current.json') then exit;
+ Result := False;
+ if not LoadStringFromFile(Home + '\current.json',Raw) then exit;
+ if Length(Raw) > 65536 then exit;
+ S := String(Raw); P := Pos('"current"',S); if P = 0 then exit;
+ S := Trim(Copy(S,P+9,Length(S)));
+ if (Length(S) = 0) then exit;
+ if S[1] <> ':' then exit;
+ Delete(S,1,1); S := Trim(S);
+ if Length(S) = 0 then exit;
+ if S[1] <> '"' then exit;
+ Delete(S,1,1); P := Pos('"',S); if P = 0 then exit;
+ Version := Copy(S,1,P-1); Result := ValidSetupVersion(Version);
+end;
+function ClientSetupVersionError: String;
+var Version, Active, Home: String;
+begin
+ Version := ''; Home := InstalledHome;
+ RegQueryStringValue(HKCU,ClientAppKey,'DisplayVersion',Version);
+ RegQueryStringValue(HKCU,ClientAppKey,'Inno Setup: App Path',Home);
+ Result := SetupVersionError(Version,'{#AppVersion}'); if Result <> '' then exit;
+ if not ReadClientCurrentVersion(Home,Active) then begin
+  Result := 'Δεν διαβάζεται η τρέχουσα έκδοση του Client. Η εγκατάσταση δεν θα συνεχιστεί.'; exit;
+ end;
+ Result := SetupVersionError(Active,'{#AppVersion}'); if Result <> '' then exit;
+ if CompareText(Home,ExpandConstant('{app}')) <> 0 then begin
+  if not ReadClientCurrentVersion(ExpandConstant('{app}'),Active) then begin
+   Result := 'Δεν διαβάζεται η τρέχουσα έκδοση του Client. Η εγκατάσταση δεν θα συνεχιστεί.'; exit;
+  end;
+  Result := SetupVersionError(Active,'{#AppVersion}');
+ end;
+end;
+
 function ClientNote(Page: TWizardPage; Y: Integer; Text: String): TNewStaticText;
 begin
  Result := TNewStaticText.Create(Page); Result.Parent := Page.Surface;
@@ -634,6 +673,10 @@ begin
   if CurPageID = ActionPage.ID then begin
     Removing := False;
     if Existing then Removing := RemoveRadio.Checked;
+    if not Removing and not WizardSilent then begin
+      Text := ClientSetupVersionError;
+      if Text <> '' then begin MsgBox(Text,mbError,MB_OK); Result := False; exit; end;
+    end;
   end;
   if CurPageID = RemovePage.ID then begin
     Args := '/SILENT /SUPPRESSMSGBOXES /NORESTART /DATADIR="' + DataDir + '"';
@@ -710,7 +753,8 @@ var
   Code: Integer;
   Title, Text: String;
 begin
-  Result := '';
+  Result := ClientSetupVersionError;
+  if Result <> '' then exit;
   if NeedsDetails and ((Room = '') or (ComputerName = '')) then
   begin
     Result := 'Συμπληρώστε αίθουσα και όνομα υπολογιστή (/ROOM= και /PC=).';

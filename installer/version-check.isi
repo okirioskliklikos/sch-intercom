@@ -1,0 +1,45 @@
+﻿{ Κοινή αριθμητική σύγκριση εκδόσεων X.Y.Z και φραγή υποβάθμισης. }
+function VersionPart(var S: String): Integer;
+var P: Integer; T: String;
+begin
+ P := Pos('.', S); if P = 0 then begin T := S; S := ''; end
+ else begin T := Copy(S,1,P-1); Delete(S,1,P); end;
+ Result := StrToIntDef(T,-1);
+end;
+function ValidSetupVersion(S: String): Boolean;
+var I, Dots, Digits: Integer;
+begin
+ Result := False; Dots := 0; Digits := 0;
+ for I := 1 to Length(S) do begin
+  if S[I] = '.' then begin
+   if Digits = 0 then exit;
+   Dots := Dots + 1; Digits := 0;
+  end else begin
+   if (S[I] < '0') or (S[I] > '9') then exit;
+   Digits := Digits + 1;
+  end;
+ end;
+ if (Dots <> 2) or (Digits = 0) then exit;
+ for I := 1 to 3 do if VersionPart(S) < 0 then exit;
+ Result := True;
+end;
+function CompareVersion(A,B: String): Integer;
+var I,X,Y: Integer;
+begin
+ Result := 0;
+ for I := 1 to 3 do begin
+  X := VersionPart(A); Y := VersionPart(B);
+  if X < Y then begin Result := -1; exit; end;
+  if X > Y then begin Result := 1; exit; end;
+ end;
+end;
+function SetupVersionError(Installed, Requested: String): String;
+begin
+ Result := '';
+ if Installed = '' then exit;
+ if not ValidSetupVersion(Installed) then begin
+  Result := 'Δεν διαβάζεται η εγκατεστημένη έκδοση. Η εγκατάσταση δεν θα συνεχιστεί.'; exit;
+ end;
+ if CompareVersion(Installed,Requested) > 0 then
+  Result := 'Έχει εγκατασταθεί νεότερη έκδοση (' + Installed + '). Δεν επιτρέπεται υποβάθμιση σε ' + Requested + '.';
+end;

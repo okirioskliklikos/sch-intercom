@@ -35,6 +35,10 @@ def capture_client(setup, folder, work):
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager'])
         capture(setup,folder/'remove',role='client',args=[f'/DATADIR={saved}'],remove=True,
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
+        capture(setup,folder/'newer-remove',role='client',args=[f'/DATADIR={saved}'],remove=True,
+                expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
     finally: winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key_name)
 
 
@@ -48,6 +52,7 @@ def check_pascal_network_encoding(compiler, tree, work):
     app_path="C:\\synthetic\\πρόγραμμα 'test'"
     subprocess.run([str(out/'sch-intercom-manager-1.0.0.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES',
                     f'/NETWORKENCODINGTEST={result_file}',f'/ENCODINGROOT={app_path}'],timeout=30)
+    assert Path(str(result_file)+'.versions').read_text(encoding='ascii')=='1,1,-1,0'
     args=result_file.read_text(encoding='ascii')
     assert args.startswith(PREFIX),args[:120]
     decoded=base64.b64decode(args[len(PREFIX):],validate=True).decode('utf-16le')
@@ -104,6 +109,10 @@ def main():
                             winreg.SetValueEx(key, 'Inno Setup: App Path', 0, winreg.REG_SZ, str(fake))
                             winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '1.0.0')
                         capture(setup, shots/'existing')
+                        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
+                            winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
+                        capture(setup,shots/'newer-remove',remove=True,
+                                expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
                     finally:
                         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name)
         if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))

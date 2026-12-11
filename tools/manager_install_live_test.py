@@ -1,6 +1,7 @@
 """Πραγματικό Windows setup σε απομονωμένους φακέλους και δοκιμαστικό AppId/κανόνες."""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -40,10 +41,16 @@ def main(argv=None):
     def compile_setups():
         from tools.network_commands import generate
         generate(ROOT)
-        for version in ('1.0.0','1.0.1'):
-            subprocess.run([str(iscc),f'/DAppVersion={version}',f'/DSourceDir={a.tree.resolve()}',
-                f'/DManagerAppId={TEST_ID}','/DTestBuild',f'/O{base}',str(ROOT/'installer/sch-intercom-manager.iss')],check=True,capture_output=True)
-            setups[version]=base/f'sch-intercom-manager-{version}.exe'
+        module=a.tree/'app/shared/version.py';version_file=a.tree/'VERSION'
+        original_module,original_version=module.read_bytes(),version_file.read_bytes()
+        try:
+            for version in ('1.0.0','1.0.1'):
+                build_release.stamp_version(module,version);version_file.write_text(version+'\n',encoding='ascii')
+                subprocess.run([str(iscc),f'/DAppVersion={version}',f'/DSourceDir={a.tree.resolve()}',
+                    f'/DManagerAppId={TEST_ID}','/DTestBuild',f'/O{base}',str(ROOT/'installer/sch-intercom-manager.iss')],check=True)
+                setups[version]=base/f'sch-intercom-manager-{version}.exe'
+        finally:
+            module.write_bytes(original_module);version_file.write_bytes(original_version)
     def install(version):
         log=base/f'setup-{version}-{time.time_ns()}.log'
         result=subprocess.run([str(setups[version]),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
@@ -52,6 +59,17 @@ def main(argv=None):
             print(log.read_text(encoding='utf-8-sig',errors='replace')[-8000:] if log.exists() else 'Δεν γράφτηκε log setup',flush=True)
             raise RuntimeError(f'Το setup επέστρεψε {result.returncode}')
         return (home/'unins000.exe').exists()
+    def reject_downgrade():
+        paths=[home/'VERSION',home/'app/shared/version.py',data/'director-gui.json',data/'install-code.json',data/'clients-registry.json']
+        paths.extend((data/'tls').glob('*'))
+        def state():return {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
+        before_state=state();snapshots=sorted(p.name for p in (home/'pre-update').iterdir())
+        result=subprocess.run([str(setups['1.0.0']),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
+            f'/DIR={home}',f'/DATADIR={data}',f'/RUNNAME={RUN_NAME}','/NODESKTOP','/NOPRIVATENET'],timeout=120)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,rf'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{{TEST_ID}}}_is1') as key:
+            version=winreg.QueryValueEx(key,'DisplayVersion')[0]
+        return (result.returncode==7 and state()==before_state and version=='1.0.1'
+                and sorted(p.name for p in (home/'pre-update').iterdir())==snapshots)
     def identity():
         cert=data/'tls/director-tls.crt'
         return cert.read_bytes(),(data/'install-code.json').read_bytes()
@@ -88,6 +106,8 @@ def main(argv=None):
         step('Νεότερη έκδοση',lambda:install('1.0.1'))
         step('Διατήρηση ταυτότητας και τοπικό αντίγραφο ενημέρωσης',lambda:identity()==before and any((home/'pre-update').iterdir()))
         step('Αυτόματη εκκίνηση με --tray',start_tray)
+        step('Απόρριψη παλαιότερου Manager χωρίς αλλαγές',reject_downgrade)
+        step('Η φραγή δεν σταματά τον ανοικτό Manager',lambda:manager.poll() is None and cli('status').returncode==0)
         step('Κανονικός τερματισμός χωρίς kill',lambda:cli('stop').returncode==0)
         if manager is not None:step('Η διεργασία Manager έκλεισε',lambda:manager.wait(timeout=30)==0)
         def uninstall():
