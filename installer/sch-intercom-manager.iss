@@ -69,10 +69,13 @@ var
  Description, PrivateHint, OptionsStatus, RemoveStatus, FinishStatus, CodeTitle, CodeHint: TNewStaticText;
  CodePanel, CodeInner: TPanel;
  CodeEdit: TNewEdit;
+ RemoveDetail, FinishDetail, UninstallDetail: TNewStaticText;
+ RemoveMark: TBitmapImage;
  FinishLines: array[0..2] of TNewStaticText;
  FinishMarks: array[0..2] of TBitmapImage;
  Existing, Removing, NetworkOK, PrivateOK, CodeOK: Boolean;
  InstalledVersion, InstallCodeText: String;
+ NetworkExitCode: Integer;
  UninstallChoice: Boolean;
  UninstallDialog: TSetupForm;
  UninstallDelete: TNewCheckBox;
@@ -145,16 +148,20 @@ procedure RemovalChanged(Sender: TObject);
 begin
  if PurgeBox.Checked then begin
   RemoveStatus.Font.Color := $1C2BC4;
-  RemoveStatus.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.' + #13#10 +
-   'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
+  RemoveStatus.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.';
+  RemoveDetail.Caption := 'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
   WizardForm.NextButton.Caption := 'Απεγκατάσταση και διαγραφή';
   LayoutButtons(185);
+  ExtractTemporaryFile('manager-status-bad.bmp');
+  RemoveMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-bad.bmp'));
  end else begin
   RemoveStatus.Font.Color := $107C10;
-  RemoveStatus.Caption := 'Τα δεδομένα του Manager διατηρούνται.' + #13#10 +
-    'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
+  RemoveStatus.Caption := 'Τα δεδομένα του Manager διατηρούνται.';
+  RemoveDetail.Caption := 'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
   WizardForm.NextButton.Caption := 'Απεγκατάσταση';
   LayoutButtons(108);
+  ExtractTemporaryFile('manager-status-ok.bmp');
+  RemoveMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-ok.bmp'));
  end;
 end;
 function VersionPart(var S: String): Integer;
@@ -235,7 +242,11 @@ begin
  PurgeBox.Caption := 'Διαγραφή και όλων των δεδομένων του Manager'; PurgeBox.Checked := False; PurgeBox.Font.Style := [fsBold];
  PurgeBox.OnClick := @RemovalChanged;
  N := Note(RemovePage.Surface,92,'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.',False);
- RemoveStatus := Note(RemovePage.Surface,160,'',False); RemoveStatus.Height := ScaleY(95);
+ RemoveStatus := Note(RemovePage.Surface,160,'',False); RemoveStatus.Height := ScaleY(20);
+ RemoveStatus.Left := ScaleX(24); RemoveStatus.Width := RemovePage.SurfaceWidth - ScaleX(24);
+ RemoveDetail := Note(RemovePage.Surface,184,'',False); RemoveDetail.Height := ScaleY(76);
+ RemoveDetail.Left := ScaleX(24); RemoveDetail.Width := RemoveStatus.Width; RemoveDetail.Font.Color := $555555;
+ RemoveMark := StatusImage(RemovePage.Surface,0,162,'ok');
  WizardForm.FinishedHeadingLabel.Caption := 'Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε';
  WizardForm.FinishedLabel.Visible := False;
  FinishStatus := Note(WizardForm.FinishedPage,74,'',False); FinishStatus.Left := ScaleX(188);
@@ -248,6 +259,9 @@ begin
   FinishLines[I].Height := ScaleY(48); FinishLines[I].Font.Color := $107C10;
   FinishMarks[I] := StatusImage(WizardForm.FinishedPage,188,76 + I*28,'ok');
  end;
+ FinishDetail := Note(WizardForm.FinishedPage,124,'',False);
+ FinishDetail.Left := ScaleX(212); FinishDetail.Width := FinishStatus.Width - ScaleX(24);
+ FinishDetail.Height := ScaleY(48); FinishDetail.Font.Color := $555555; FinishDetail.Visible := False;
  CodeTitle := Note(WizardForm.FinishedPage,176,'Κωδικός εγκατάστασης για τους Clients',True);
  CodeTitle.Left := FinishStatus.Left; CodeTitle.Width := FinishStatus.Width; CodeTitle.Alignment := taCenter;
  CodePanel := TPanel.Create(WizardForm); CodePanel.Parent := WizardForm.FinishedPage;
@@ -301,7 +315,13 @@ begin
    if PrivateBox.Checked and PrivateOK then FinishLines[1].Caption := FinishLines[1].Caption + ' Το δίκτυο είναι ιδιωτικό.';
   end else begin
    FinishLines[1].Font.Color := $1C2BC4;
-   FinishLines[1].Caption := 'Δεν ρυθμίστηκε το Windows Firewall.' + #13#10 + 'Εκτελέστε ξανά τον εγκαταστάτη με δικαιώματα διαχειριστή.';
+   FinishLines[1].Caption := 'Δεν ρυθμίστηκε το Windows Firewall.';
+   FinishLines[1].Height := ScaleY(20); FinishDetail.Visible := True;
+   if NetworkExitCode = 1223 then
+    FinishDetail.Caption := 'Δεν δόθηκε κωδικός διαχειριστή. Οι αίθουσες δεν θα συνδέονται μέχρι να τρέξετε ξανά τον εγκαταστάτη.'
+   else if NetworkExitCode = 3 then
+    FinishDetail.Caption := 'Υπάρχει ενεργός κανόνας αποκλεισμού. Ελέγξτε τους κανόνες του Windows Firewall.'
+   else FinishDetail.Caption := 'Η ρύθμιση δεν ολοκληρώθηκε. Εκτελέστε ξανά τον εγκαταστάτη και επιτρέψτε τη ρύθμιση δικτύου.';
    ExtractTemporaryFile('manager-status-bad.bmp');
    FinishMarks[1].Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-bad.bmp'));
   end;
@@ -365,7 +385,9 @@ begin
 #ifdef TestBuild
  Args := Args + ' -TestRules';
 #endif
+ Code := -1;
  NetworkOK := ShellExec('runas','powershell.exe',Args,'',SW_HIDE,ewWaitUntilTerminated,Code);
+ NetworkExitCode := Code;
  if NetworkOK then NetworkOK := (Code = 0) or (Code = 2);
  PrivateOK := not PrivateBox.Checked or (NetworkOK and (Code = 0));
  Path := ExpandConstant('{tmp}\manager-code.txt'); DeleteFile(Path);
@@ -390,14 +412,14 @@ procedure UninstallChoiceChanged(Sender: TObject);
 begin
  if UninstallDelete.Checked then begin
   UninstallNotice.Font.Color := $1C2BC4;
-  UninstallNotice.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.' + #13#10 +
-    'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
+  UninstallNotice.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.';
+  UninstallDetail.Caption := 'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
   UninstallAccept.Caption := 'Απεγκατάσταση και διαγραφή';
   UninstallAccept.Width := ScaleX(185);
  end else begin
   UninstallNotice.Font.Color := $107C10;
-  UninstallNotice.Caption := 'Τα δεδομένα του Manager διατηρούνται.' + #13#10 +
-    'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
+  UninstallNotice.Caption := 'Τα δεδομένα του Manager διατηρούνται.';
+  UninstallDetail.Caption := 'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
   UninstallAccept.Caption := 'Απεγκατάσταση'; UninstallAccept.Width := ScaleX(108);
  end;
  UninstallAccept.Left := UninstallDialog.ClientWidth - ScaleX(115) - UninstallAccept.Width;
@@ -438,7 +460,10 @@ begin
    Detail.Caption := 'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.'; Detail.Font.Color := $555555;
    UninstallNotice := TNewStaticText.Create(UninstallDialog); UninstallNotice.Parent := UninstallDialog;
    UninstallNotice.SetBounds(ScaleX(40),ScaleY(270),ScaleX(514),ScaleY(96));
-   UninstallNotice.AutoSize := False; UninstallNotice.WordWrap := True;
+   UninstallNotice.AutoSize := False; UninstallNotice.WordWrap := True; UninstallNotice.Height := ScaleY(20);
+   UninstallDetail := TNewStaticText.Create(UninstallDialog); UninstallDetail.Parent := UninstallDialog;
+   UninstallDetail.SetBounds(ScaleX(40),ScaleY(294),ScaleX(514),ScaleY(74));
+   UninstallDetail.AutoSize := False; UninstallDetail.WordWrap := True; UninstallDetail.Font.Color := $555555;
    Footer := TPanel.Create(UninstallDialog); Footer.Parent := UninstallDialog;
    Footer.SetBounds(0,ScaleY(386),UninstallDialog.ClientWidth,ScaleY(48)); Footer.BevelOuter := bvNone; Footer.Color := $F0F0F0;
    CancelButton := TNewButton.Create(UninstallDialog); CancelButton.Parent := Footer;
