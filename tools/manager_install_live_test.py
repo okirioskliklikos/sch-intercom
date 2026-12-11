@@ -57,9 +57,12 @@ def main(argv=None):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
             return winreg.QueryValueEx(key,RUN_NAME)[0]
     def firewall_present(expected=True):
-        script = "@((Get-NetFirewallRule -Name 'School Intercom Test Director *' -ErrorAction SilentlyContinue)).Count"
+        script = """$rules = @(Get-NetFirewallRule -Name 'School Intercom Test Director *' -ErrorAction SilentlyContinue)
+@{count=$rules.Count; safe=@($rules | Where-Object { ([string]$_.Profile -match 'Public|Any') -or $_.Action -ne 'Allow' }).Count} | ConvertTo-Json -Compress"""
         r=subprocess.run(['powershell.exe','-NoProfile','-Command',script],capture_output=True,text=True,timeout=30)
-        return r.returncode==0 and int(r.stdout.strip())==(4 if expected else 0)
+        if r.returncode: return False
+        value=json.loads(r.stdout)
+        return value['count']==(4 if expected else 0) and value['safe']==0
     def start_tray():
         nonlocal manager
         manager=subprocess.Popen([str(home/'python/pythonw.exe'),'-m','director.launcher','--data-dir',str(data),'--tray',

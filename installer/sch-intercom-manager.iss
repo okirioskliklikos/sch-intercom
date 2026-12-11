@@ -315,7 +315,7 @@ begin
   if not Cli('stop',Code) or (Code <> 0) then begin
    Result := 'Ο Manager χρησιμοποιείται σε ανακοίνωση ή σενάριο. Περιμένετε να τελειώσει και δοκιμάστε ξανά.'; exit;
   end;
-  Stamp := GetDateTimeString('yyyymmdd-hhnnss','', '');
+  Stamp := GetDateTimeString('yyyymmdd-hhnnss-zzz','-', ':');
   if not Cli('snapshot --out "' + ExpandConstant('{app}\pre-update\') + Stamp + '"',Code) or (Code <> 0) then
    Result := 'Δεν δημιουργήθηκε το τοπικό αντίγραφο πριν από την ενημέρωση.';
  end;
