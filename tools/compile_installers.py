@@ -38,6 +38,27 @@ def capture_client(setup, folder, work):
     finally: winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key_name)
 
 
+def check_pascal_network_encoding(compiler, tree, work):
+    import base64
+    from tools.network_commands import ACTIONS, PREFIX
+    out=work/'encoding';out.mkdir()
+    subprocess.run([str(compiler),'/DAppVersion=1.0.0','/DTestBuild',f'/DSourceDir={tree}',f'/O{out}',
+                    str(ROOT/'installer/sch-intercom-manager.iss')],check=True)
+    result_file=out/'encoded.txt'
+    app_path="C:\\synthetic\\πρόγραμμα 'test'"
+    subprocess.run([str(out/'sch-intercom-manager-1.0.0.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES',
+                    f'/NETWORKENCODINGTEST={result_file}',f'/ENCODINGROOT={app_path}'],timeout=30)
+    args=result_file.read_text(encoding='ascii')
+    assert args.startswith(PREFIX),args[:120]
+    decoded=base64.b64decode(args[len(PREFIX):],validate=True).decode('utf-16le')
+    source=(ROOT/'shared/windows-network.ps1').read_text(encoding='utf-8-sig')
+    expected='& {\n'+source+'\n} '+ACTIONS['NetManagerInstallSkipPrivate']+' -TestRules -ProgramRoot '+"'"+app_path.replace("'","''")+"'"
+    if decoded!=expected:
+        first=next((i for i,(a,b) in enumerate(zip(decoded,expected)) if a!=b),min(len(decoded),len(expected)))
+        raise AssertionError(('Pascal UTF16 mismatch',first,repr(decoded[max(0,first-50):first+100]),repr(expected[max(0,first-50):first+100]),len(decoded),len(expected)))
+    print('PASS: ακριβής Pascal UTF-16LE/Base64 εντολή με ελληνικά και απόστροφο',flush=True)
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
@@ -86,6 +107,7 @@ def main():
                     finally:
                         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name)
         if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))
+        check_pascal_network_encoding(compiler,tree,Path(work))
     print('ΣΥΝΟΛΟ 2/2 PASS (μόνο μεταγλώττιση)')
 
 if __name__=='__main__':main()
