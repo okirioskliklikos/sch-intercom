@@ -2,16 +2,16 @@
 procedure StyleInstallerHeader(Panel: TPanel; Image: TBitmapImage);
 var Line: TPanel;
 begin
- Panel.Color := $EEEEEE;
+ Panel.ParentBackground := False; Panel.Color := $EEEEEE;
  if Image <> nil then begin
   Image.BackColor := $EEEEEE;
   Image.ReplaceColor := clWhite; Image.ReplaceWithColor := $EEEEEE;
  end;
  Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
- Line.Color := $888888; Line.SetBounds(0,0,Panel.ClientWidth,1);
+ Line.ParentBackground := False; Line.Color := $888888; Line.SetBounds(0,0,Panel.ClientWidth,1);
  Line.Anchors := [akLeft,akTop,akRight];
  Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
- Line.Color := $888888; Line.SetBounds(0,Panel.ClientHeight-1,Panel.ClientWidth,1);
+ Line.ParentBackground := False; Line.Color := $888888; Line.SetBounds(0,Panel.ClientHeight-1,Panel.ClientWidth,1);
  Line.Anchors := [akLeft,akRight,akBottom];
 end;
 procedure InitializeInstallerStyle;

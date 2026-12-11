@@ -485,7 +485,7 @@ begin
  UninstallAccept.Left := UninstallDialog.ClientWidth - ScaleX(115) - UninstallAccept.Width;
 end;
 function InitializeUninstall: Boolean;
-var Code: Integer; Heading, Detail: TNewStaticText; CancelButton: TNewButton; Footer, Separator: TPanel; Symbol: TBitmapImage;
+var Code: Integer; Heading, Detail: TNewStaticText; CancelButton: TNewButton; Footer, Header: TPanel; Symbol: TBitmapImage;
 begin
  Result := False;
  UninstallChoice := HasSwitch('PURGE');
@@ -495,18 +495,19 @@ begin
    UninstallDialog.Caption := 'Απεγκατάσταση - School Intercom Manager';
    UninstallDialog.ClientWidth := ScaleX(593); UninstallDialog.ClientHeight := ScaleY(434);
    UninstallDialog.Color := clWhite;
-   Heading := TNewStaticText.Create(UninstallDialog); Heading.Parent := UninstallDialog;
+   Header := TPanel.Create(UninstallDialog); Header.Parent := UninstallDialog; Header.BevelOuter := bvNone;
+   Header.SetBounds(0,0,UninstallDialog.ClientWidth,ScaleY(90));
+   Heading := TNewStaticText.Create(UninstallDialog); Heading.Parent := Header;
    Heading.SetBounds(ScaleX(16),ScaleY(14),ScaleX(550),ScaleY(24));
    Heading.Caption := 'Βήμα 2: Απεγκατάσταση'; Heading.Font.Style := [fsBold];
    Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
+   Detail.Parent := Header;
    Detail.SetBounds(ScaleX(16),ScaleY(38),ScaleX(510),ScaleY(22));
    Detail.Caption := 'Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.';
-   Separator := TPanel.Create(UninstallDialog); Separator.Parent := UninstallDialog;
-   Separator.SetBounds(0,ScaleY(89),UninstallDialog.ClientWidth,ScaleY(1));
-   Separator.BevelOuter := bvNone; Separator.Color := $D4D4D4;
-   Symbol := TBitmapImage.Create(UninstallDialog); Symbol.Parent := UninstallDialog;
+   Symbol := TBitmapImage.Create(UninstallDialog); Symbol.Parent := Header;
    Symbol.SetBounds(ScaleX(534),ScaleY(10),ScaleX(48),ScaleY(48)); Symbol.Stretch := True;
    Symbol.Bitmap.LoadFromFile(ExpandConstant('{app}\manager-trash.bmp'));
+   StyleInstallerHeader(Header,Symbol);
    Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
    Detail.SetBounds(ScaleX(40),ScaleY(112),ScaleX(514),ScaleY(46)); Detail.AutoSize := False; Detail.WordWrap := True;
    Detail.Caption := 'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.';

@@ -500,7 +500,7 @@ begin
   else if Code = CHECK_NOT_FOUND then
   begin
     Title := 'Δεν απαντά Manager στο ' + FoundHost + '.';
-    Text := 'Πατήστε «Πίσω» για άλλη διεύθυνση.';
+    Text := 'Πατήστε «Προηγούμενο» για άλλη διεύθυνση.';
   end
   else
   begin

@@ -70,8 +70,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                   if sum(shot.getpixel((x,y))==(238,238,238) for x in range(width))>width*.8]
             lines=[y for y in range(min(height//3,160))
                    if sum(shot.getpixel((x,y))==(136,136,136) for x in range(width))>width*.8]
-            assert rows and len(lines)>=2, ('header pixels', rows,lines)
             shot.save(folder/f'{role}-step-{step}.png')
+            assert rows and len(lines)>=2, ('header pixels', rows,lines)
             records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines})
             if step==1:
                 if remove:
