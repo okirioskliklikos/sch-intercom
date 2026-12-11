@@ -70,15 +70,20 @@ def is_running(data: Path) -> bool:
 
 def request(data: Path, action: str) -> str:
     if not is_running(data): return 'stopped'
+    try:
+        endpoint = json.loads((Path(data) / 'manager-runtime.json').read_text(encoding='utf-8'))
+        pid, session = int(endpoint['pid']), str(endpoint['session'])
+    except (OSError, ValueError, KeyError, TypeError): return 'unavailable'
     token = str(uuid.uuid4())
     atomic_write_json(Path(data) / 'manager-control.json',
-                      {'token': token, 'action': action, 'created': time.time()})
+                      {'token': token, 'action': action, 'created': time.time(), 'pid': pid, 'session': session})
     return token
 
 
 def wait_stop(data: Path, timeout: float = 15) -> bool:
     token = request(data, 'stop')
     if token == 'stopped': return True
+    if token == 'unavailable': return False
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not is_running(data): return True

@@ -20,6 +20,7 @@
 AppId={{{#ManagerAppId}}
 AppName=School Intercom Manager
 AppVersion={#AppVersion}
+AppVerName=School Intercom Manager {#AppVersion}
 AppPublisher=School Intercom
 DefaultDirName={localappdata}\sch-intercom-manager
 PrivilegesRequired=lowest
@@ -34,8 +35,13 @@ DisableReadyPage=yes
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
+#ifdef TestBuild
+Compression=none
+SolidCompression=no
+#else
 Compression=lzma2
 SolidCompression=yes
+#endif
 OutputBaseFilename=sch-intercom-manager-{#AppVersion}
 SetupIconFile={#SourceDir}\app.ico
 UninstallDisplayIcon={app}\app.ico
@@ -188,7 +194,7 @@ begin
  AutoBox := TNewCheckBox.Create(WizardForm); AutoBox.Parent := OptionsPage.Surface;
  AutoBox.SetBounds(0,ScaleY(48),OptionsPage.SurfaceWidth,ScaleY(23));
  AutoBox.Caption := 'Αυτόματη εκκίνηση με τα Windows'; AutoBox.Checked := not HasSwitch('NOAUTOSTART'); AutoBox.Font.Style := [fsBold];
- N := Note(OptionsPage.Surface,73,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.',False);
+ N := Note(OptionsPage.Surface,73,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.',False); N.Font.Color := $555555;
  PrivateBox := TNewCheckBox.Create(WizardForm); PrivateBox.Parent := OptionsPage.Surface;
  PrivateBox.SetBounds(0,ScaleY(117),OptionsPage.SurfaceWidth,ScaleY(23));
  PrivateBox.Caption := 'Ορισμός του δικτύου του σχολείου ως ιδιωτικού';
@@ -204,6 +210,7 @@ begin
  if HasSwitch('NOAUTOSTART') then AutoBox.Checked := False;
  if HasSwitch('NOPRIVATENET') then PrivateBox.Checked := False;
  OptionsStatus := Note(OptionsPage.Surface,205,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
+ OptionsStatus.Font.Color := $444444;
  RemovePage := CreateCustomPage(OptionsPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.');
  N := Note(RemovePage.Surface,0,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
  PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;
@@ -234,6 +241,7 @@ begin
  CodeEdit.Font.Name := 'Consolas'; CodeEdit.Font.Size := 16; CodeEdit.Font.Style := [fsBold];
  CodeEdit.Font.Color := $804A16; CodeEdit.OnClick := @SelectCode;
  CodeHint := Note(WizardForm.FinishedPage,230,'Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.',False);
+ CodeHint.Font.Color := $75655B;
  CodeHint.Left := CodeTitle.Left; CodeHint.Width := CodeTitle.Width; CodeHint.Alignment := taCenter;
 end;
 function ShouldSkipPage(PageID: Integer): Boolean;

@@ -1,5 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
+import os
 import tempfile
 import time
 import unittest
@@ -21,7 +22,7 @@ class ControlTests(unittest.TestCase):
             args=SimpleNamespace(registry_file=self.data/'clients-registry.json'))
         self.control=InstalledControl(self.runtime);self.addCleanup(self.control.timer.stop)
     def send(self,action):
-        atomic_write_json(self.data/'manager-control.json',dict(action=action,token='test',created=time.time()))
+        atomic_write_json(self.data/'manager-control.json',dict(action=action,token='test',created=time.time(),pid=os.getpid(),session=self.control.session))
         self.control.poll()
     def test_idle_stops(self):self.send('stop');self.quit.assert_called_once()
     def test_live_refuses_stop(self):
@@ -34,4 +35,9 @@ class ControlTests(unittest.TestCase):
         self.send('show');self.assertTrue(self.window.isVisible())
     def test_stale_request_does_not_close_new_runtime(self):
         atomic_write_json(self.data/'manager-control.json',dict(action='stop',token='test',created=1))
+        self.control.poll();self.quit.assert_not_called()
+
+    def test_request_for_another_session_is_ignored(self):
+        atomic_write_json(self.data/'manager-control.json',dict(action='stop',token='test',
+            created=time.time(),pid=os.getpid(),session='previous'))
         self.control.poll();self.quit.assert_not_called()

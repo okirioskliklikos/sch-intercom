@@ -35,6 +35,11 @@ def make_private() -> bool:
             ('lpDirectory', wintypes.LPCWSTR), ('nShow', ctypes.c_int), ('hInstApp', wintypes.HINSTANCE),
             ('lpIDList', ctypes.c_void_p), ('lpClass', wintypes.LPCWSTR), ('hkeyClass', wintypes.HKEY),
             ('dwHotKey', wintypes.DWORD), ('hIcon', wintypes.HANDLE), ('hProcess', wintypes.HANDLE)]
+    ctypes.windll.shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFO)]
+    ctypes.windll.shell32.ShellExecuteExW.restype = wintypes.BOOL
+    ctypes.windll.kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    ctypes.windll.kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    ctypes.windll.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     info = SHELLEXECUTEINFO()
     info.cbSize = ctypes.sizeof(info); info.fMask = 0x40; info.lpVerb = 'runas'
     info.lpFile = 'powershell.exe'; info.lpParameters = subprocess.list2cmdline(command('Private')[1:])

@@ -15,7 +15,7 @@ class InstalledControl:
         self.window = runtime.window
         self.data = Path(runtime.args.registry_file).parent
         self.last = None
-        self.started = time.time()
+        self.session = getattr(runtime.args, 'control_session', None)
         self.timer = QTimer(self.window)
         self.timer.timeout.connect(self.poll)
         self.timer.start(250)
@@ -25,8 +25,8 @@ class InstalledControl:
             value = json.loads((self.data / 'manager-control.json').read_text(encoding='utf-8'))
             token = value['token']
             if token == self.last or not isinstance(token, str): return
-            if not self.started <= float(value['created']) <= time.time() + 2: return
-            if time.time() - float(value['created']) > 5: return
+            if value.get('pid') != os.getpid() or value.get('session') != self.session: return
+            if float(value['created']) > time.time() + 2 or time.time() - float(value['created']) > 30: return
             action = value['action']
         except (OSError, ValueError, KeyError, TypeError): return
         self.last = token

@@ -997,6 +997,11 @@ def main() -> None:
             # Οι σύντομες offline εντολές (approve/revoke/list) δεν το κρατούν, γιατί
             # τρέχουν και δίπλα σε ενεργό Manager· ελέγχουν μόνο το journal.
             lock.enter_context(manager_lock(data_dir))
+            from client.install_paths import atomic_write_json
+            args.control_session = str(uuid.uuid4())
+            control_endpoint = data_dir / 'manager-runtime.json'
+            atomic_write_json(control_endpoint, {'pid': os.getpid(), 'session': args.control_session})
+            runtime.callback(lambda: control_endpoint.unlink(missing_ok=True))
             try:
                 ensure_no_interrupted_restore(data_dir)
             except BackupError:

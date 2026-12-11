@@ -21,8 +21,8 @@ LanguageID=$0408
 LanguageCodePage=1253
 ; If the language you are translating to requires special font faces or
 ; sizes, uncomment any of the following entries and change them accordingly.
-;DialogFontName=
-;DialogFontSize=9
+DialogFontName=Segoe UI
+DialogFontSize=9
 ;DialogFontBaseScaleWidth=7
 ;DialogFontBaseScaleHeight=15
 ;WelcomeFontName=Segoe UI
@@ -94,7 +94,7 @@ ButtonBack=< &Πίσω
 ButtonNext=&Επόμενο >
 ButtonInstall=&Εγκατάσταση
 ButtonOK=ΟΚ
-ButtonCancel=&Ακυρο
+ButtonCancel=Ακύρωση
 ButtonYes=Ν&αι
 ButtonYesToAll=Ναι σε &Ολα
 ButtonNo=Ό&χι
