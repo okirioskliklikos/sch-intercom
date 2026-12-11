@@ -10,16 +10,17 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 import signal
 import threading
 from collections.abc import Callable
 
-from PySide6.QtCore import QByteArray, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from shared.ui import tray
+from shared.ui.tray import taskbar_is_dark, tray_svg
+
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetrics, QIcon,
                            QPainter, QPixmap)
-from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QSystemTrayIcon,
@@ -50,9 +51,6 @@ HISTORY_RANGE = "Τελευταίες 30 ημέρες"
 MENU_HISTORY = "Ιστορικό…"
 MENU_INFO = "Ρυθμίσεις…"
 TONE_COLORS = {"ok": theme.ONLINE, "wait": theme.PENDING, "bad": theme.LIVE}
-TRAY_SIZES = (16, 20, 24, 32, 40, 48, 64)
-#: Πάχος των εξωτερικών κύκλων του tray (μονάδες του SVG των 24· απόφαση χρήστη 28/11/2026).
-TRAY_RING_WIDTH = 1.3
 
 _metrics = theme.metrics_for(None)
 
@@ -102,90 +100,21 @@ def _repolish(widget: QWidget, **properties) -> None:
 
 
 # --- Εικονίδιο tray ---------------------------------------------------------------------
-def tray_svg(color: str) -> str:
-    """Τα κύματα του εικονιδίου εφαρμογής (§3) μονόχρωμα, χωρίς φόντο, ίδια ένταση."""
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.8 2.8 18.4 18.4">'
-            f'<circle cx="12" cy="12" r="2.4" fill="{color}"/>'
-            f'<circle cx="12" cy="12" r="5.2" fill="none" stroke="{color}" stroke-width="{TRAY_RING_WIDTH}"/>'
-            f'<circle cx="12" cy="12" r="8.2" fill="none" stroke="{color}" stroke-width="{TRAY_RING_WIDTH}"/>'
-            '</svg>')
-
-
-def taskbar_is_dark() -> bool:
-    """Σκούρα γραμμή εργασιών → λευκά κύματα. Windows: ρύθμιση θέματος της γραμμής
-    εργασιών (SystemUsesLightTheme)· Linux: πάντα λευκά (απόφαση χρήστη 1/12/2026: το
-    panel του Plasma/GNOME είναι σκούρο και με φωτεινό θέμα εφαρμογών, και το χρώμα του
-    δεν φαίνεται από το Qt)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
-    if os.name == "nt":
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows"
-                                r"\CurrentVersion\Themes\Personalize") as key:
-                return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
-        except OSError:
-            return True     # Windows 10 πριν από το φωτεινό θέμα: σκούρα γραμμή
-    if sys.platform.startswith("linux"):
-        return True
-    app = QApplication.instance()
-    if app is None:
-        return False
-    scheme = app.styleHints().colorScheme()
-    if scheme != Qt.ColorScheme.Unknown:
-        return scheme == Qt.ColorScheme.Dark
-    return app.palette().window().color().lightness() < 128
+def _tray_colors(tone: str | None, dark: bool) -> tuple[str, str | None]:
+    glyph = theme.TRAY_GLYPH_DARK if dark else theme.TRAY_GLYPH_LIGHT
+    return glyph, TONE_COLORS[tone] if tone is not None else None
 
 
 def tray_pixmap(size: int, tone: str | None, dark: bool = False) -> QPixmap:
-    """Μονόχρωμα κύματα στο 85% κάτω αριστερά (μαύρα, λευκά σε σκούρα γραμμή) και
-    κουκκίδα πάνω δεξιά με διάφανο κενό γύρω της (ui-style.md §10)."""
-    pm = QPixmap(size, size)
-    pm.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    color = theme.TRAY_GLYPH_DARK if dark else theme.TRAY_GLYPH_LIGHT
-    side = size * theme.TRAY_APP_SCALE
-    QSvgRenderer(QByteArray(tray_svg(color).encode())).render(
-        painter, QRectF(0, size - side, side, side))
-    if tone is not None:
-        radius = size * theme.TRAY_DOT
-        ring = max(1.0, size * theme.TRAY_DOT_RING)
-        outer = radius + ring
-        center = QPointF(size - outer, outer)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-        painter.setBrush(QColor(0, 0, 0))
-        painter.drawEllipse(center, outer, outer)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        painter.setBrush(QColor(TONE_COLORS[tone]))
-        painter.drawEllipse(center, radius, radius)
-    painter.end()
-    return pm
+    return tray.tray_pixmap(size, *_tray_colors(tone, dark))
 
 
 def menu_dot_icon(tone: str) -> QIcon:
-    """Κουκκίδα κατάστασης δίπλα στο «αίθουσα · PC» του μενού tray (απόφαση χρήστη 4/12/2026).
-    Ίδιο χρώμα και στη γκρι (ανενεργή) γραμμή: η εικόνα μπαίνει και για τη Disabled μορφή."""
-    result = QIcon()
-    for size in (16, 20, 24, 32, 48):
-        pm = QPixmap(size, size)
-        pm.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pm)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(TONE_COLORS[tone]))
-        radius = size * theme.MENU_DOT
-        painter.drawEllipse(QPointF(size / 2, size / 2), radius, radius)
-        painter.end()
-        for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled):
-            result.addPixmap(pm, mode)
-    return result
+    return tray.menu_dot_icon(TONE_COLORS[tone])
 
 
 def tray_icon(tone: str | None, dark: bool = False) -> QIcon:
-    result = QIcon()
-    for size in TRAY_SIZES:
-        result.addPixmap(tray_pixmap(size, tone, dark))
-    return result
+    return tray.tray_icon(*_tray_colors(tone, dark))
 
 
 # --- Γέφυρα thread εργασίας → Qt ----------------------------------------------------------

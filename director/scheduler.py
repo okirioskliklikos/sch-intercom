@@ -75,6 +75,29 @@ def events_between(scenarios: list[dict], exceptions: list[dict], start: datetim
     return out
 
 
+PAUSE_AUTOMATIC = "Παύση αυτόματων σεναρίων"
+RESUME_AUTOMATIC = "Συνέχιση αυτόματων σεναρίων"
+
+
+class AutomaticSchedule:
+    """Τοπική γενική παύση για τη διάρκεια λειτουργίας του Manager."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.paused = False
+        self.resumed_at: datetime | None = None
+
+    def toggle(self, now: Callable[[], datetime] = datetime.now) -> None:
+        with self.lock:
+            self.paused = not self.paused
+            if not self.paused:
+                self.resumed_at = now()
+
+    def allows(self, moment: datetime) -> bool:
+        # Καλείται κάτω από το ίδιο κλείδωμα με την αυτόματη εκκίνηση.
+        return not self.paused and (self.resumed_at is None or moment > self.resumed_at)
+
+
 class ScenarioScheduler:
     """``runner``: director.scenario_runner.ScenarioRunner (start/active/live_announcement/history).
     ``now``: ρολόι τοίχου (datetime.now), ``monotonic`` για το νήμα."""
@@ -82,9 +105,10 @@ class ScenarioScheduler:
     def __init__(self, store, runner, *, folder: Path | None = None,
                  now: Callable[[], datetime] = datetime.now,
                  log: Callable[[str], None] = lambda s: print(s, flush=True),
-                 thread: bool = True):
+                 thread: bool = True, automatic: AutomaticSchedule | None = None):
         self.store = store
         self.runner = runner
+        self.automatic = automatic if automatic is not None else AutomaticSchedule()
         self.now = now
         self.log = log
         self.path = Path(folder or store.folder) / FIRED_FILE
@@ -141,6 +165,9 @@ class ScenarioScheduler:
         for moment, scenario, key in due:
             if self.fired(key) is not None:
                 continue
+            if not self.automatic.allows(moment):
+                self._mark(key, "cancelled")
+                continue
             if (now - moment).total_seconds() > TOLERANCE:
                 self._skip(scenario, key, REASON_LATE)
                 continue
@@ -149,14 +176,17 @@ class ScenarioScheduler:
             moment, scenario, key = item
             # Πρώτα το όριο των 60 s: αλλιώς ανακοίνωση που τελείωσε μεταξύ δύο ελέγχων (ή μετά
             # από αναστολή του υπολογιστή) ξεκινά το σενάριο αργότερα από το όριο.
-            if (now - moment).total_seconds() > ANNOUNCEMENT_WAIT:
+            if not self.automatic.allows(moment):
+                self.waiting.remove(item)
+                self._mark(key, "cancelled")
+            elif (now - moment).total_seconds() > ANNOUNCEMENT_WAIT:
                 self.waiting.remove(item)
                 self._skip(scenario, key, REASON_ANNOUNCEMENT)
             elif not getattr(self.runner, "live_announcement", False):
                 self.waiting.remove(item)
                 current = self._still_due(doc, moment, scenario, key)
                 if current is not None:
-                    self._start(current, key)
+                    self._start(current, key, moment)
 
     def _still_due(self, doc: dict, moment: datetime, scenario: dict, key: str) -> dict | None:
         """Συμβάν από την ουρά αναμονής: ισχύει ακόμη με τα **τρέχοντα** δεδομένα; Όσο
@@ -181,9 +211,16 @@ class ScenarioScheduler:
                          "ανακοίνωση.")
                 self.waiting.append((moment, scenario, key))
             return
-        self._start(scenario, key)
+        self._start(scenario, key, moment)
 
-    def _start(self, scenario: dict, key: str) -> None:
+    def _start(self, scenario: dict, key: str, moment: datetime) -> None:
+        with self.automatic.lock:
+            if not self.automatic.allows(moment):
+                self._mark(key, "cancelled")
+                return
+            self._start_allowed(scenario, key)
+
+    def _start_allowed(self, scenario: dict, key: str) -> None:
         from director.scenario_runner import RunnerError
         if self.runner.active:
             self._skip(scenario, key, REASON_BUSY)
@@ -210,6 +247,8 @@ class ScenarioScheduler:
 
     # -- επόμενα (για τη διεπαφή) ---------------------------------------------------------
     def next_event(self, scenario_id: str, *, days: int = 8) -> datetime | None:
+        if self.automatic.paused:
+            return None
         now = self.now()
         doc = self.store.doc()
         scenarios = [s for s in doc["scenarios"] if s["id"] == scenario_id]

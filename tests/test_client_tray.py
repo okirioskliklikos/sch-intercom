@@ -302,8 +302,8 @@ class TrayTests(TestCase):
         """Linux: λευκά κύματα πάντα (σκούρο panel και με φωτεινό θέμα, απόφαση 1/12/2026)."""
         from unittest import mock
         from client import qt_client
-        with mock.patch.object(qt_client.sys, "platform", "linux"), \
-                mock.patch.object(qt_client.os, "name", "posix"):
+        with mock.patch.object(qt_client.tray.sys, "platform", "linux"), \
+                mock.patch.object(qt_client.tray.os, "name", "posix"):
             self.assertTrue(qt_client.taskbar_is_dark())
 
     def test_menu_has_no_exit_and_window_hides_on_close(self):

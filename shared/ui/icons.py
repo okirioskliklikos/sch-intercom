@@ -97,6 +97,7 @@ _PATHS = {
              '<path d="M10 20a2 2 0 0 0 4 0"/>'),
     "folder": ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5'
                'a2 2 0 0 1-2-2z"/>'),
+    "exit": '<path d="M11 4H5v16h6M10 12h10m-4-4 4 4-4 4"/>',
     "close": '<path d="M6 6l12 12M18 6 6 18"/>',
     "minus": '<path d="M7 12h10"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',

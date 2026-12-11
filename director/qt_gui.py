@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCheckBox,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QRadioButton, QScrollArea, QSizePolicy,
-                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QStackedWidget, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 from director.broadcast import AudioBroadcaster, MAX_CLIENTS
 from director.chimes import PHASE_END, PHASE_IDLE, PHASE_START
@@ -517,6 +517,8 @@ def load_layout_settings(path: Path | None) -> dict:
         result["ui_scale"] = scale
     if type(data.get("sounds_local")) is bool:      # Α2: ήχοι ανακοίνωσης και εδώ
         result["sounds_local"] = data["sounds_local"]
+    if type(data.get("close_to_tray")) is bool:
+        result["close_to_tray"] = data["close_to_tray"]
     return result
 
 
@@ -651,6 +653,7 @@ class DirectorWindow(QMainWindow):
         self.role_actions = None
         # Επιπλέον πλάτος αιθουσών από τη λαβή, σε px του mockup (ανεξάρτητο κλίμακας).
         self._layout_settings = layout_settings
+        self.tray = None
         self._rooms_extra = load_layout_settings(layout_settings).get("rooms_extra_width", 0.0)
         self._rooms_extra_max = 0
         self._drag_start_extra: int | None = None
@@ -701,6 +704,7 @@ class DirectorWindow(QMainWindow):
         outer.addWidget(self._build_sidebar())
         outer.addWidget(self._build_content(), 1)
 
+        self.set_close_to_tray(load_layout_settings(layout_settings).get("close_to_tray", False))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(REFRESH_MS)
@@ -917,6 +921,7 @@ class DirectorWindow(QMainWindow):
             options["updates_options"] = self._updates_options
             options["sounds"] = self.sounds
             options["sounds_options"] = self._sounds_options
+            options["set_close_to_tray"] = self.set_close_to_tray
             self.settings_page = SettingsPage(self.maintenance, start_restore=self.start_restore,
                                               restore_blocked=self.restore_blocked, **options)
             self.pages.addWidget(self.settings_page)
@@ -1467,6 +1472,8 @@ class DirectorWindow(QMainWindow):
 
     # --- ανανέωση ----------------------------------------------------------
     def refresh(self) -> None:
+        if self.tray is not None and self.tray.isVisible():
+            self.tray.refresh()
         error = self.mic.poll()
         if error:
             self.notice = None
@@ -1956,7 +1963,21 @@ class DirectorWindow(QMainWindow):
             stop_serving=options.get("stop_serving", lambda: None),
             restart=options.get("restart", lambda: None), warn=warn)
 
+    def set_close_to_tray(self, enabled: bool) -> None:
+        if enabled and QSystemTrayIcon.isSystemTrayAvailable():
+            if self.tray is None:
+                from director.qt_tray import ManagerTray
+                self.tray = ManagerTray(self)
+            self.tray.show()
+        elif self.tray is not None:
+            self.tray.hide()
+
     def closeEvent(self, event) -> None:
+        if (self.tray is not None and self.tray.isVisible()
+                and QSystemTrayIcon.isSystemTrayAvailable()):
+            self.hide()
+            event.ignore()
+            return
         self.timer.stop()
         self.mic.shutdown()
         super().closeEvent(event)
@@ -2178,6 +2199,7 @@ class GuiRuntime:
         if distributor is not None:
             broadcaster = self.broadcaster
             scenarios = {"store": distributor.store, "runner": self.runner,
+                         "automatic": getattr(self.updates, "automatic_schedule", None),
                          "missing": lambda scenario: distributor.missing_rooms(
                              scenario, broadcaster.clients_snapshot()),
                          **self.scenarios_options}

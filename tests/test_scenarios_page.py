@@ -269,6 +269,54 @@ class PageTests(unittest.TestCase):
         anthem = self.store.find("Εθνικός ύμνος")["id"]
         self.assertEqual(page.dump()["missing"], {anthem: ["C2627-Γ2"]})
 
+    def test_manager_tray_and_library_share_automatic_pause(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton, QSystemTrayIcon
+        from director.gui import DirectorMicrophone
+        from director.qt_gui import DirectorWindow, release_window
+        from director.scheduler import AutomaticSchedule, PAUSE_AUTOMATIC, RESUME_AUTOMATIC
+        from tools.scenarios_demo import DemoBroadcaster, fake_stream
+
+        broadcaster = DemoBroadcaster()
+        automatic = AutomaticSchedule()
+        window = DirectorWindow(broadcaster, DirectorMicrophone(fake_stream, broadcaster),
+                                scenarios={"store": self.store, "runner": self.runner,
+                                           "automatic": automatic, "today": lambda: TODAY})
+        self.addCleanup(release_window, window)
+        with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True):
+            window.set_close_to_tray(True)
+            window.show()
+            window.show_page("scenarios")
+            window.close()
+            self.assertFalse(window.isVisible())
+            self.assertTrue(window.timer.isActive())
+            window.tray.open_window()
+            self.assertTrue(window.isVisible())
+            self.assertEqual(window.current_page, "scenarios")
+            self.assertEqual(window.tray.automatic.text(), PAUSE_AUTOMATIC)
+            def dot_alpha():
+                return window.tray.icon().pixmap(24, 24).toImage().pixelColor(17, 6).alpha()
+
+            self.assertEqual(dot_alpha(), 255)
+            window.tray.automatic.trigger()
+            self.assertTrue(automatic.paused)
+            self.assertEqual(dot_alpha(), 0)
+            self.assertEqual(window.tray.automatic.text(), RESUME_AUTOMATIC)
+            page = window.scenarios_page
+            row = next(r for r in page.library.rows if r.row["mode"] == "scheduled")
+            banner = page.library.table.itemAt(page.library.table.count() - 1).widget()
+            resume = banner.findChild(QPushButton)
+            self.assertEqual(resume.width(), row.action.width())
+            self.assertEqual(row.action.text(), "Εκτέλεση")
+            resume.click()
+            window.tray.refresh()
+            self.assertFalse(automatic.paused)
+            self.assertEqual(dot_alpha(), 255)
+            self.assertEqual(window.tray.automatic.text(), PAUSE_AUTOMATIC)
+            window.set_close_to_tray(False)
+            window.close()
+            self.assertFalse(window.timer.isActive())
+
     def test_window_nav_and_breadcrumb(self):
         from director.gui import DirectorMicrophone
         from director.qt_gui import DirectorWindow, release_window
