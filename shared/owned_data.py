@@ -3,7 +3,7 @@ from pathlib import Path
 
 CLIENT_FILES = frozenset(('client.json', 'client-settings.json', 'manager-ca.pem',
     'manager-pin.json', 'registry-seen.json', 'client-hints.json', 'history.jsonl',
-    'change-request.json', 'change-inbox.json', 'volume-recovery.json', 'client-stop.json'))
+    'change-request.json', 'change-inbox.json', 'volume-recovery.json', 'announcement-volume.json', 'client-stop.json'))
 CLIENT_DIRS = frozenset(('credentials',))
 MANAGER_FILES = frozenset(('clients-registry.json', 'clients-last-seen.json', 'director.id',
     'director-gui.json', 'room-order.json', 'install-code.json', 'manager-state.json',

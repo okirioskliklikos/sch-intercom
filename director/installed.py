@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -106,12 +107,24 @@ def local_snapshot(data: Path, target: Path) -> None:
     if target.exists(): raise FileExistsError(target)
     target.mkdir(parents=True, mode=0o700)
     sources = set(owned_paths(data, 'manager')) | {Path(data) / 'sounds', Path(data) / 'scenarios'}
-    for source in sorted(sources):
-        if source.is_symlink() or not source.exists(): continue
-        dest = target / source.relative_to(data)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_dir(): shutil.copytree(source, dest, symlinks=True)
-        else: shutil.copy2(source, dest)
+    try:
+        for source in sorted(sources):
+            if source.is_symlink() or not source.exists(): continue
+            dest = target / source.relative_to(data)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir(): shutil.copytree(source, dest, symlinks=True)
+            else: shutil.copy2(source, dest)
+    except OSError:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    # Μόνο οι κατάλογοι που δημιουργεί ο οδηγός· ποτέ άσχετα αρχεία/σύνδεσμοι.
+    if target.parent.name == 'pre-update' and re.fullmatch(r'\d{8}-\d{6}-\d{3}', target.name):
+        snapshots = sorted((p for p in target.parent.iterdir()
+            if re.fullmatch(r'\d{8}-\d{6}-\d{3}', p.name) and p.is_dir()
+            and not p.is_symlink() and not (hasattr(p, 'is_junction') and p.is_junction())),
+            key=lambda p: p.name, reverse=True)
+        for old in snapshots[2:]:
+            shutil.rmtree(old)
 
 
 def main(argv=None) -> int:

@@ -102,6 +102,48 @@ class ManagerInstallTests(unittest.TestCase):
             with self.assertRaises(ValueError):ctl.purge(Layout(self.base.parent/'program',self.base))
         self.assertTrue(file.exists())
 
+    def test_client_purge_removes_announcement_volume(self):
+        self.write('announcement-volume.json')
+        keep = self.write('tls/director.key', 'manager')
+        purge_owned(self.base, 'client')
+        self.assertFalse((self.base/'announcement-volume.json').exists())
+        self.assertTrue(keep.exists())
+
+    def test_snapshot_retains_only_latest_two_and_ignores_foreign_directories(self):
+        root = Path(self.temp.name)/'pre-update'
+        self.write('director-gui.json', 'settings')
+        foreign = root/'manual-backup'
+        foreign.mkdir(parents=True)
+        (foreign/'keep').write_text('backup')
+        for number in range(4):
+            installed.local_snapshot(self.base, root/f'20261211-20000{number}-000')
+        self.assertEqual(sorted(p.name for p in root.iterdir()),
+                         ['20261211-200002-000', '20261211-200003-000', 'manual-backup'])
+        self.assertEqual((root/'20261211-200003-000'/'director-gui.json').read_text(), 'settings')
+        self.assertTrue((foreign/'keep').exists())
+
+    def test_failed_snapshot_does_not_prune_previous_copies(self):
+        root = Path(self.temp.name)/'pre-update'
+        self.write('director-gui.json')
+        for number in range(2):
+            installed.local_snapshot(self.base, root/f'20261211-20000{number}-000')
+        with mock.patch.object(installed.shutil, 'copy2', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                installed.local_snapshot(self.base, root/'20261211-200002-000')
+        self.assertTrue((root/'20261211-200000-000'/'director-gui.json').exists())
+        self.assertTrue((root/'20261211-200001-000'/'director-gui.json').exists())
+        self.assertFalse((root/'20261211-200002-000').exists())
+
+    def test_private_network_skips_elevation_when_already_private(self):
+        with mock.patch.object(windows_network.os, 'name', 'nt'), \
+             mock.patch.object(windows_network, 'query', return_value={'public': False}):
+            self.assertTrue(windows_network.make_private())
+
+    def test_failed_network_query_does_not_attempt_elevation(self):
+        with mock.patch.object(windows_network.os, 'name', 'nt'), \
+             mock.patch.object(windows_network, 'query', side_effect=OSError('query failed')):
+            with self.assertRaises(OSError): windows_network.make_private()
+
     def test_network_action_allowlist(self):
         self.assertEqual(windows_network.command('Query')[-1],'Query')
         with self.assertRaises(ValueError):windows_network.command('Remove-All')

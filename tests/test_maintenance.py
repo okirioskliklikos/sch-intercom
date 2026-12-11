@@ -260,6 +260,13 @@ class LogicTests(unittest.TestCase):
             self.assertEqual(main.restart_command(),
                              [sys.executable, "-m", "director.main", "--gui", "--tls-cert", "c"])
 
+    def test_restart_after_tray_start_is_visible_and_keeps_other_arguments(self):
+        from director import main
+        with mock.patch.object(sys, "orig_argv",
+                               ["pythonw", "-m", "director.launcher", "--tray", "--registry-file", "data"]):
+            self.assertEqual(main.restart_command(),
+                             [sys.executable, "-m", "director.launcher", "--registry-file", "data"])
+
 
 class FakeBroadcaster:
     def status_snapshot(self):

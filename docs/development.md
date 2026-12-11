@@ -405,3 +405,18 @@ Windows CI **48851840855**, κώδικας **69582a3**: η τελευταία ε
 μεταγλωττίστηκαν επιτυχώς (Client/Manager 2/2), οι πρώτες δύο σελίδες ανοίγουν πραγματικά
 και παράγονται screenshots για καθαρό/υπάρχον Manager. Τα **22** νέα tests πέρασαν στα Windows.
 Το επιπλέον live installation job του ίδιου commit συνεχίζει μετά τον έλεγχο εμφάνισης.
+
+
+### Διορθώσεις review Claude — 11/12/2026
+
+Μετά από έγκριση χρήστη διορθώθηκαν τα σημεία 1, 3, 4, 5 και 7 του review #7631700213:
+- `director/installed.py`: διατήρηση δύο τελευταίων αυτόματων αντιγράφων `pre-update`, μόνο μετά από επιτυχή αντιγραφή. Αποτυχημένη αντιγραφή καθαρίζει το μερικό αντίγραφο και κρατά τα προηγούμενα. Άσχετοι κατάλογοι/σύνδεσμοι δεν συμμετέχουν στη διατήρηση.
+- `installer/sch-intercom-manager.iss`: αφαίρεση του εσωτερικού `pre-update` και `logs` κατά την απεγκατάσταση, και με και χωρίς purge. Τα κανονικά δεδομένα διατηρούνται όταν δεν επιλέχθηκε διαγραφή. Ενισχύθηκε το πραγματικό Windows live test για αυτό.
+- `shared/owned_data.py`: το Client purge αφαιρεί και `announcement-volume.json`.
+- `director/main.py`: επανεκκίνηση από το GUI αφαιρεί το `--tray`, κρατώντας τα υπόλοιπα ορίσματα.
+- `shared/windows_network.py`, `shared/windows-network.ps1`, `installer/sch-intercom-client.iss`: Query χωρίς ανύψωση, μόνο Public προφίλ ζητά UAC για αλλαγή δικτύου. Αποτυχία Query αναφέρεται ως αποτυχία, χωρίς τυφλή ανύψωση. Το Firewall του Manager εξακολουθεί να χρειάζεται UAC.
+- `tools/manager_install_live_test.sh`: προτιμά `.venv/bin/python` όταν υπάρχει.
+
+Δοκιμάστηκε: 80 στοχευμένοι έλεγχοι PASS και 8 subtests PASS (Manager installed/Qt, maintenance/restart, Client ctl, build Client). Linux live script: 1/1 PASS, 27 tests. `git diff --check` PASS.
+Εκκρεμεί νέα Windows μεταγλώττιση και live test με τις διορθώσεις. Το προηγούμενο τελικό run 48851840855 ολοκληρώθηκε επιτυχώς και στα δύο jobs.
+Το σημείο 2 (διαχωρισμός παλιών sounds/scenarios) περιμένει ανάθεση από τον χρήστη, σύμφωνα με το review· δεν άλλαξαν `client/sounds.py` ή `client/scenario_media.py`. Το προαιρετικό hardening 6 (`-EncodedCommand` αντί `-File`) παραμένει ανοιχτό. Δεν δηλώνεται πλήρης διόρθωση των ευρημάτων ή ετοιμότητα για merge.

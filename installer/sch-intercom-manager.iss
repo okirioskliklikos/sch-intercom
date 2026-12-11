@@ -407,6 +407,10 @@ begin
 end;
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; Description: "Άνοιγμα του School Intercom Manager"; Flags: nowait postinstall skipifsilent runasoriginaluser
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\pre-update"
+Type: filesandordirs; Name: "{app}\logs"
+
 [Code]
 procedure UninstallChoiceChanged(Sender: TObject);
 begin

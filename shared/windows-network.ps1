@@ -1,6 +1,7 @@
 ﻿# Κοινές περιορισμένες ενέργειες εγκατάστασης Manager/Client. Χωρίς μυστικά/αυθαίρετες εντολές.
 param(
  [ValidateSet('Query','Private','ManagerInstall','ManagerRemove')][string]$Action = 'Query',
+ [switch]$PublicExitCode,
  [switch]$SkipPrivate,
  [switch]$TestRules
 )
@@ -11,7 +12,9 @@ $specs = @(@('TCP',50555), @('UDP',50556), @('TCP',50559), @('TCP',50560))
 try {
  if ($Action -eq 'Query') {
   $profiles = @(Get-NetConnectionProfile | Select-Object Name,InterfaceIndex,NetworkCategory)
-  @{ public = (@($profiles | Where-Object { $_.NetworkCategory -eq 'Public' }).Count -gt 0); profiles = $profiles } | ConvertTo-Json -Compress -Depth 4
+  $public = (@($profiles | Where-Object { $_.NetworkCategory -eq 'Public' }).Count -gt 0)
+  if ($PublicExitCode) { if ($public) { exit 2 } else { exit 0 } }
+  @{ public = $public; profiles = $profiles } | ConvertTo-Json -Compress -Depth 4
   exit 0
  }
  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

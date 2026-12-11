@@ -26,6 +26,7 @@ def query() -> dict:
 
 def make_private() -> bool:
     if os.name != 'nt': return False
+    if not query().get('public'): return True
     # To runas περιορίζεται στο σταθερό script και την ενέργεια Private, χωρίς user command.
     from ctypes import wintypes
     import ctypes

@@ -1272,8 +1272,8 @@ def _ask_gui_rollback() -> bool:
 
 
 def restart_command() -> list[str]:
-    """Η ίδια εντολή με την οποία ξεκίνησε ο Manager (π.χ. python -m director.main --gui …)."""
-    return [sys.executable, *sys.orig_argv[1:]]
+    """Επανεκκίνηση με ορατό παράθυρο, ακόμη και μετά από αυτόματη εκκίνηση στο tray."""
+    return [sys.executable, *(arg for arg in sys.orig_argv[1:] if arg != "--tray")]
 
 
 def restart_manager() -> None:

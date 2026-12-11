@@ -92,7 +92,7 @@ def main(argv=None):
             deadline=time.monotonic()+90
             while (home/'unins000.exe').exists() and time.monotonic()<deadline:
                 time.sleep(.25)
-            return not (home/'unins000.exe').exists() and identity()==before
+            return not (home/'unins000.exe').exists() and identity()==before and not (home/'pre-update').exists() and not (home/'logs').exists()
         step('Απεγκατάσταση με διατήρηση δεδομένων',uninstall)
         step('Οι δοκιμαστικοί κανόνες Firewall αφαιρέθηκαν',lambda:firewall_present(False))
         def client_purge():
@@ -103,11 +103,15 @@ def main(argv=None):
         def manager_purge():
             install('1.0.1')
             (data/'client.json').write_text('{}');(data/'backup.sicb').write_text('test')
+            (home/'pre-update'/'test').mkdir(parents=True, exist_ok=True)
+            (home/'pre-update'/'test'/'identity').write_text('snapshot')
+            (home/'logs').mkdir(exist_ok=True)
+            (home/'logs'/'test.log').write_text('log')
             subprocess.run([str(home/'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PURGE'],check=True,timeout=300)
             deadline=time.monotonic()+90
             while (home/'unins000.exe').exists() and time.monotonic()<deadline:
                 time.sleep(.25)
-            return not (data/'tls').exists() and (data/'client.json').exists() and (data/'backup.sicb').exists()
+            return not (data/'tls').exists() and (data/'client.json').exists() and (data/'backup.sicb').exists() and not (home/'pre-update').exists() and not (home/'logs').exists()
         step('Διαγραφή δεδομένων Manager διατηρεί Client και backup',manager_purge)
     finally:
         if (home/'python/python.exe').exists():

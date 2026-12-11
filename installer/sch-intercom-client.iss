@@ -669,10 +669,17 @@ begin
 
   if not HasSwitch('NOPRIVATENET') and (WizardSilent or WizardIsTaskSelected('privatenet')) then
   begin
-    if not ShellExec('runas', 'powershell.exe',
+    if not Exec('powershell.exe',
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+        ExpandConstant('{app}\versions\{#AppVersion}\app\shared\windows-network.ps1') + '" -Action Query -PublicExitCode',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := 1;
+    if Code = 2 then begin
+      if not ShellExec('runas', 'powershell.exe',
         '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
         ExpandConstant('{app}\versions\{#AppVersion}\app\shared\windows-network.ps1') + '" -Action Private',
-        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+        '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := 1;
+    end;
+    if Code <> 0 then
     begin
       Log('Το δίκτυο δεν ορίστηκε ως ιδιωτικό.');
       WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 +
