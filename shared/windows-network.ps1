@@ -1,6 +1,7 @@
 ﻿# Κοινές περιορισμένες ενέργειες εγκατάστασης Manager/Client. Χωρίς μυστικά/αυθαίρετες εντολές.
 param(
  [ValidateSet('Query','Private','ManagerInstall','ManagerRemove')][string]$Action = 'Query',
+ [string]$ProgramRoot = '',
  [switch]$PublicExitCode,
  [switch]$SkipPrivate,
  [switch]$TestRules
@@ -43,7 +44,7 @@ try {
   }
  }
  if ($Action -eq 'ManagerInstall') {
-  $programRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+  if (-not $ProgramRoot) { $ProgramRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
   $pythonPaths = @((Join-Path $programRoot 'python\python.exe'), (Join-Path $programRoot 'python\pythonw.exe'))
   $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction Inbound -Action Block | Where-Object {
    ([string]$_.Profile -match 'Private|Domain|Any') -and

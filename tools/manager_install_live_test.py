@@ -27,7 +27,7 @@ def main(argv=None):
     iscc=build_release.find_iscc()
     if iscc is None:print('FAIL: δεν βρέθηκε ISCC\nΣΥΝΟΛΟ 0/1 PASS');return 1
     base=Path(tempfile.mkdtemp(prefix='sch-manager-install-'))
-    home,data=base/'program',base/'data'
+    home,data=base/"πρόγραμμα 'test'",base/'data'
     results=[];setups={};manager=None
     def step(name,action):
         try:passed=action() is not False
@@ -38,6 +38,8 @@ def main(argv=None):
         return subprocess.run([str(home/'python/python.exe'),'-m','director.installed','--data-dir',str(data),*args],
             cwd=home/'app',capture_output=True,timeout=30)
     def compile_setups():
+        from tools.network_commands import generate
+        generate(ROOT)
         for version in ('1.0.0','1.0.1'):
             subprocess.run([str(iscc),f'/DAppVersion={version}',f'/DSourceDir={a.tree.resolve()}',
                 f'/DManagerAppId={TEST_ID}','/DTestBuild',f'/O{base}',str(ROOT/'installer/sch-intercom-manager.iss')],check=True,capture_output=True)

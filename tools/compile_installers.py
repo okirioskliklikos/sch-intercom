@@ -16,6 +16,8 @@ def main():
     compiler=find_iscc(sys.argv[1] if len(sys.argv)>1 else None)
     if compiler is None:raise SystemExit('Δεν βρέθηκε ISCC')
     if not (ROOT/'installer/Greek.isl').exists():raise SystemExit('Λείπει το Greek.isl')
+    from tools.network_commands import generate
+    generate(ROOT)
     with tempfile.TemporaryDirectory() as work:
         tree=Path(work)/'payload';tree.mkdir()
         for name in ('python/python.exe','python/pythonw.exe','app/dummy.py','VERSION'):

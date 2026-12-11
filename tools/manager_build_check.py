@@ -62,6 +62,8 @@ def main(argv=None):
         if not a.no_setup:
             iscc=br.find_iscc(a.iscc)
             if iscc is None: raise FileNotFoundError('Δεν βρέθηκε ISCC')
+            from tools.network_commands import generate
+            generate(ROOT)
             subprocess.run([str(iscc),f'/DAppVersion={a.version}',f'/DSourceDir={tree.resolve()}',
                 f'/O{a.out.resolve()}',str(ROOT/'installer/sch-intercom-manager.iss')],check=True)
         print('PASS 3/3: πακέτο Manager\nΣΥΝΟΛΟ 3/3 PASS',flush=True)

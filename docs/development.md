@@ -420,3 +420,16 @@ Windows CI **48851840855**, κώδικας **69582a3**: η τελευταία ε
 Δοκιμάστηκε: 80 στοχευμένοι έλεγχοι PASS και 8 subtests PASS (Manager installed/Qt, maintenance/restart, Client ctl, build Client). Linux live script: 1/1 PASS, 27 tests. `git diff --check` PASS.
 Εκκρεμεί νέα Windows μεταγλώττιση και live test με τις διορθώσεις. Το προηγούμενο τελικό run 48851840855 ολοκληρώθηκε επιτυχώς και στα δύο jobs.
 Το σημείο 2 (διαχωρισμός παλιών sounds/scenarios) περιμένει ανάθεση από τον χρήστη, σύμφωνα με το review· δεν άλλαξαν `client/sounds.py` ή `client/scenario_media.py`. Το προαιρετικό hardening 6 (`-EncodedCommand` αντί `-File`) παραμένει ανοιχτό. Δεν δηλώνεται πλήρης διόρθωση των ευρημάτων ή ετοιμότητα για merge.
+
+
+### Ενσωματωμένες εντολές UAC — 11/12/2026
+
+Με έγκριση χρήστη και οδηγία Claude #7633764194, οι ανυψωμένες εντολές δικτύου των εγκαταστατών εκτελούνται με `-EncodedCommand` (UTF-16LE/Base64), χωρίς ανάγνωση εξωτερικού `.ps1` στο UAC. Το `tools/network_commands.py` παράγει κατά το build το gitignored `installer/generated/network-commands.isi` από το τρέχον `shared/windows-network.ps1`, για ManagerInstall/SkipPrivate/Remove και Client Private, με ξεχωριστές παραλλαγές TestRules. Όλες οι διαδρομές μεταγλώττισης παράγουν το ίδιο include· το Inno αποτυγχάνει αν λείπει. Το build αποτυγχάνει πριν την εγγραφή για εντολή που ξεπερνά το όριο Windows, με περιθώριο 2048 χαρακτήρων.
+
+Το audit Block χρησιμοποιούσε `$PSScriptRoot`, που δεν υπάρχει στο inline script. Προστέθηκε `ProgramRoot`: το Inno προσθέτει την πραγματική διαδρομή `{app}` ως quoted δεδομένο, ξανακωδικοποιεί την ενσωματωμένη εντολή και ελέγχει το τελικό μήκος. Οι απόστροφοι διπλασιάζονται σε PowerShell single-quoted literal. Ο έλεγχος δεν εξαρτάται από τον admin που εγκρίνει το UAC. Η πραγματική Windows δοκιμή χρησιμοποιεί πλέον διαδρομή με ελληνικά και απόστροφο.
+
+Και η ενέργεια «Ορισμός ως ιδιωτικού» μέσα στον Manager χρησιμοποιεί σταθερό inline περιεχόμενο από το `shared/windows_network.py`. Το μη ανυψωμένο Query παραμένει με αρχείο. Η εξαίρεση Defender παραμένει με την υπάρχουσα εντολή. Εμφάνιση/ροή οδηγού αμετάβλητες.
+
+Τοπικός έλεγχος: 85 PASS, 1 Windows-only SKIP, 16 subtests PASS (network generation, Manager installed/Qt, maintenance, Client ctl/build). Ελέγχθηκαν ακριβής αποκωδικοποίηση και των 8 defines στο τρέχον script με τα σωστά ορίσματα, απόρριψη υπερμεγέθους/ανύπαρκτης πηγής και απουσία `-File` στα ανυψωμένα calls. Το Windows CI προσθέτει parsing όλων των παραλλαγών PowerShell, μεταγλώττιση και πραγματική εγκατάσταση/αφαίρεση δοκιμαστικών κανόνων. Αποτελέσματα Windows για αυτή την αλλαγή εκκρεμούν.
+
+Απόφαση χρήστη: ο διαχωρισμός sounds/scenarios θα γίνει σε επόμενο PR. Παραμένει ο τεκμηριωμένος περιορισμός συνύπαρξης, χωρίς αλλαγή των αρχείων Client για τη μεταφορά. Το #120 παραμένει draft μέχρι τελική δοκιμή/οπτικό έλεγχο και review.

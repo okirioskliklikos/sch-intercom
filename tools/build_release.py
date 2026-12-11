@@ -152,6 +152,8 @@ def find_iscc(explicit: str | None = None) -> Path | None:
 def iscc_command(iscc: Path, tree: Path, version: str, out_dir: Path) -> list[str]:
     if not (ROOT / 'installer' / 'Greek.isl').is_file():
         raise FileNotFoundError('Λείπει το installer/Greek.isl')
+    from tools.network_commands import generate
+    generate(ROOT)
     return [str(iscc), f"/DAppVersion={version}", f"/DSourceDir={tree.resolve()}",
             f"/O{Path(out_dir).resolve()}", f"/Fsch-intercom-client-{version}-setup", str(ISS)]
 

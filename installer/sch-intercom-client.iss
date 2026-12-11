@@ -23,6 +23,11 @@
   #error "Δώστε /DSourceDir=<dist\release\έκδοση> (tools\build_release.py)"
 #endif
 
+#if !FileExists("generated\network-commands.isi")
+ #error "Missing generated/network-commands.isi: run build-release"
+#endif
+#include "generated\network-commands.isi"
+
 [Setup]
 AppId={{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}
 AppName=School Intercom Client
@@ -675,8 +680,7 @@ begin
         '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := 1;
     if Code = 2 then begin
       if not ShellExec('runas', 'powershell.exe',
-        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-        ExpandConstant('{app}\versions\{#AppVersion}\app\shared\windows-network.ps1') + '" -Action Private',
+        '-NoProfile -NonInteractive -EncodedCommand ' + '{#NetPrivate}',
         '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := 1;
     end;
     if Code <> 0 then

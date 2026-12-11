@@ -166,6 +166,8 @@ def main(argv: list[str] | None = None, *, build=None, ask_secret=None, manager_
         print(USAGE)
         return 0
     try:
+        from tools.network_commands import generate
+        generate(ROOT)
         args = parse(argv)
         state_file = args.state_file or STATE_FILE
         dist = args.dist or DIST

@@ -1,10 +1,26 @@
 """Κατάσταση δικτύου/ανύψωση Windows, χωρίς εξάρτηση Qt."""
+import base64
 import json
 import os
 from pathlib import Path
 import subprocess
 
 SCRIPT = Path(__file__).with_name('windows-network.ps1')
+# Σταθερό περιεχόμενο εφαρμογής: ποτέ ανάγνωση εξωτερικού script στην ανύψωση.
+PRIVATE_SCRIPT = """$ErrorActionPreference = 'Stop'
+try {
+ foreach ($network in @(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' })) {
+  Set-NetConnectionProfile -InterfaceIndex $network.InterfaceIndex -NetworkCategory Private
+ }
+ exit 0
+} catch { exit 1 }
+"""
+
+
+def private_command() -> list[str]:
+    value = base64.b64encode(PRIVATE_SCRIPT.encode('utf-16le')).decode('ascii')
+    return ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', value]
+
 
 
 def command(action: str, *, script=SCRIPT) -> list[str]:
@@ -27,7 +43,7 @@ def query() -> dict:
 def make_private() -> bool:
     if os.name != 'nt': return False
     if not query().get('public'): return True
-    # To runas περιορίζεται στο σταθερό script και την ενέργεια Private, χωρίς user command.
+    # Το runas εκτελεί μόνο τη σταθερή ενσωματωμένη ενέργεια Private.
     from ctypes import wintypes
     import ctypes
     class SHELLEXECUTEINFO(ctypes.Structure):
@@ -43,7 +59,7 @@ def make_private() -> bool:
     ctypes.windll.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     info = SHELLEXECUTEINFO()
     info.cbSize = ctypes.sizeof(info); info.fMask = 0x40; info.lpVerb = 'runas'
-    info.lpFile = 'powershell.exe'; info.lpParameters = subprocess.list2cmdline(command('Private')[1:])
+    info.lpFile = 'powershell.exe'; info.lpParameters = subprocess.list2cmdline(private_command()[1:])
     info.nShow = 0
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)): return False
     try:
