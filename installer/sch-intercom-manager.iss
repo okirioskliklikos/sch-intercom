@@ -408,7 +408,7 @@ begin
  Result := False;
  UninstallChoice := HasSwitch('PURGE');
  if not HasSwitch('FROMSETUP') and (HasSwitch('INTERACTIVE') or not UninstallSilent) then begin
-  UninstallDialog := CreateCustomForm;
+  UninstallDialog := CreateCustomForm(ScaleX(593), ScaleY(434), False, False);
   try
    UninstallDialog.Caption := 'Απεγκατάσταση - School Intercom Manager';
    UninstallDialog.ClientWidth := ScaleX(593); UninstallDialog.ClientHeight := ScaleY(434);
