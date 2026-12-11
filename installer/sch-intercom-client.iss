@@ -549,8 +549,8 @@ begin
   Result := 'Δεν διαβάζεται η τρέχουσα έκδοση του Client. Η εγκατάσταση δεν θα συνεχιστεί.'; exit;
  end;
  Result := SetupVersionError(Active,'{#AppVersion}'); if Result <> '' then exit;
- if CompareText(Home,ExpandConstant('{app}')) <> 0 then begin
-  if not ReadClientCurrentVersion(ExpandConstant('{app}'),Active) then begin
+ if CompareText(Home,WizardDirValue) <> 0 then begin
+  if not ReadClientCurrentVersion(WizardDirValue,Active) then begin
    Result := 'Δεν διαβάζεται η τρέχουσα έκδοση του Client. Η εγκατάσταση δεν θα συνεχιστεί.'; exit;
   end;
   Result := SetupVersionError(Active,'{#AppVersion}');

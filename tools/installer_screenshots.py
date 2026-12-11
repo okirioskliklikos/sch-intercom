@@ -40,7 +40,7 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
         if handle is None:raise RuntimeError('Δεν εμφανίστηκε ο οδηγός Inno')
         time.sleep(1)
         records=[]
-        def controls():
+        def controls(parent=None):
             found=[]
             @CALLBACK
             def child(hwnd,_):
@@ -48,7 +48,7 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                     buf=ctypes.create_unicode_buffer(1024);user.GetWindowTextW(hwnd,buf,1024)
                     found.append((hwnd,buf.value.replace('&','')))
                 return True
-            user.EnumChildWindows(handle,child,0)
+            user.EnumChildWindows(handle if parent is None else parent,child,0)
             return found
         for step in (1,2):
             children=controls();texts=[text for _,text in children]
@@ -60,7 +60,7 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 checkbox=next(hwnd for hwnd,text in children if text=='Διαγραφή και των δεδομένων του Client')
                 assert user.SendMessageW(checkbox,0x00F0,0,0)==0, 'Το purge δεν πρέπει να είναι προεπιλεγμένο'
             if expected_titles:
-                assert expected_titles[step-1] in texts, (expected_titles[step-1],texts)
+                assert expected_titles[step-1] in texts, (expected_titles[step-1],texts,[[text for _,text in controls(window)] for window in windows()])
             assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or 'Απεγκατάσταση' == text for text in texts), texts
             if step==1:
                 assert any(text=='Επόμενο >' for text in texts), texts
