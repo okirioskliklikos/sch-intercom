@@ -8,6 +8,11 @@
 #if !FileExists(SourcePath + "Greek.isl")
  #error "Λείπει το installer/Greek.isl"
 #endif
+#ifdef TestBuild
+ #define ManagerLinkName "School Intercom Manager Test"
+#else
+ #define ManagerLinkName "School Intercom Manager"
+#endif
 [Setup]
 #ifndef ManagerAppId
  #define ManagerAppId "A7318339-CB37-40AF-B710-D87D40B3500A"
@@ -36,15 +41,15 @@ SetupIconFile={#SourceDir}\app.ico
 UninstallDisplayIcon={app}\app.ico
 #if FileExists(AddBackslash(SourceDir) + "manager-wizard.bmp")
 WizardImageFile={#SourceDir}\manager-wizard.bmp
-WizardSmallImageFile={#SourceDir}\manager-small.bmp
+WizardSmallImageFile={#SourceDir}\manager-box.bmp
 #endif
 [Languages]
 Name: "el"; MessagesFile: "Greek.isl"
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{userprograms}\School Intercom Manager"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; AppUserModelID: "SchoolIntercom.Manager"
-Name: "{userdesktop}\School Intercom Manager"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; Check: DesktopSelected; AppUserModelID: "SchoolIntercom.Manager"
+Name: "{userprograms}\{#ManagerLinkName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; AppUserModelID: "SchoolIntercom.Manager"
+Name: "{userdesktop}\{#ManagerLinkName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; Check: DesktopSelected; AppUserModelID: "SchoolIntercom.Manager"
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{code:RunName}"; ValueData: """{app}\python\pythonw.exe"" {code:TrayArgs}"; Flags: uninsdeletevalue; Check: AutoSelected
 [Code]
@@ -78,7 +83,11 @@ begin
   if CompareText(ParamStr(I), '/' + Name) = 0 then Result := True;
 end;
 function DataDir: String;
-begin Result := ExpandConstant('{param:DATADIR|{userprofile}\.school-intercom}'); end;
+begin
+ Result := ExpandConstant('{param:DATADIR|}');
+ if Result = '' then RegQueryStringValue(HKCU,AppKey,'ManagerDataDir',Result);
+ if Result = '' then Result := ExpandConstant('{userprofile}\.school-intercom');
+end;
 function RunName(Param: String): String;
 begin Result := ExpandConstant('{param:RUNNAME|SchoolIntercomManager}'); end;
 function LaunchArgs(Param: String): String;
@@ -195,6 +204,7 @@ begin
  WizardForm.FinishedHeadingLabel.Caption := 'Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε';
  WizardForm.FinishedLabel.Visible := False;
  FinishStatus := Note(WizardForm.FinishedPage,74,'',False); FinishStatus.Left := ScaleX(188);
+ FinishStatus.Height := ScaleY(64);
  FinishStatus.Width := WizardForm.FinishedPage.Width - FinishStatus.Left - ScaleX(20);
  CodeTitle := Note(WizardForm.FinishedPage,148,'Κωδικός εγκατάστασης για τους Clients',True);
  CodeTitle.Left := FinishStatus.Left; CodeTitle.Width := FinishStatus.Width; CodeTitle.Alignment := taCenter;
@@ -221,12 +231,35 @@ begin
 end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
- if CurPageID = OptionsPage.ID then WizardForm.NextButton.Caption := 'Εγκατάσταση';
+ if CurPageID = OptionsPage.ID then begin
+  WizardForm.NextButton.Caption := 'Εγκατάσταση';
+  ExtractTemporaryFile('manager-list.bmp');
+  WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-list.bmp'));
+ end;
+ if CurPageID = ActionPage.ID then begin
+  ExtractTemporaryFile('manager-box.bmp');
+  WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-box.bmp'));
+ end;
+ if CurPageID = wpInstalling then begin
+  ExtractTemporaryFile('manager-progress.bmp');
+  WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-progress.bmp'));
+ end;
+ if CurPageID = RemovePage.ID then begin
+  ExtractTemporaryFile('manager-trash.bmp');
+  WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-trash.bmp'));
+ end;
  if CurPageID = RemovePage.ID then RemovalChanged(nil);
  if CurPageID = wpFinished then begin
-  if NetworkOK then FinishStatus.Caption := 'Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + 'Το Windows Firewall ρυθμίστηκε.'
+  if NetworkOK then begin
+   FinishStatus.Font.Color := $107C10;
+   FinishStatus.Caption := '✓  Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + '✓  Το Windows Firewall ρυθμίστηκε.';
+   if AutoBox.Checked then FinishStatus.Caption := FinishStatus.Caption + #13#10 + '✓  Αυτόματη εκκίνηση στο systray.';
+  end
   else begin FinishStatus.Font.Color := $1C2BC4; FinishStatus.Caption := 'Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + 'Δεν ρυθμίστηκε το Windows Firewall. Εκτελέστε ξανά τον εγκαταστάτη.'; end;
   if not PrivateOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Το δίκτυο δεν ορίστηκε ως ιδιωτικό.';
+  WizardForm.RunList.Left := FinishStatus.Left;
+  WizardForm.RunList.Width := FinishStatus.Width;
+  WizardForm.RunList.Top := WizardForm.FinishedPage.Height - ScaleY(35);
   CodeEdit.Text := InstallCodeText;
   CodePanel.Visible := CodeOK; CodeTitle.Visible := CodeOK; CodeHint.Visible := CodeOK;
   if not CodeOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Δεν διαβάστηκε ο κωδικός εγκατάστασης. Δείτε το αρχείο καταγραφής.';
@@ -285,7 +318,8 @@ begin
  Args := 'configure'; if AutoBox.Checked then Args := Args + ' --autostart';
  if not Cli(Args,Code) or (Code <> 0) then RaiseException('Η αποθήκευση ρυθμίσεων Manager απέτυχε.');
  if not AutoBox.Checked then RegDeleteValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run',RunName(''));
- if not DesktopBox.Checked then DeleteFile(ExpandConstant('{userdesktop}\School Intercom Manager.lnk'));
+ if not DesktopBox.Checked then DeleteFile(ExpandConstant('{userdesktop}\{#ManagerLinkName}.lnk'));
+ RegWriteStringValue(HKCU,AppKey,'ManagerDataDir',DataDir);
  RegWriteDWordValue(HKCU,AppKey,'Desktop',Ord(DesktopBox.Checked));
  RegWriteDWordValue(HKCU,AppKey,'AutoStart',Ord(AutoBox.Checked));
  RegWriteDWordValue(HKCU,AppKey,'PrivateNet',Ord(PrivateBox.Checked));
