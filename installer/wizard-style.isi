@@ -28,3 +28,11 @@ procedure InitializeUninstallProgressForm;
 begin
  StyleInstallerHeader(UninstallProgressForm.MainPanel,nil);
 end;
+
+procedure UpdateInstallerNavigation;
+begin
+ { Το modern Inno αφαιρεί τα σύμβολα από τα μεταφρασμένα μηνύματα κατά την πλοήγηση. }
+ WizardForm.BackButton.Caption := '< Προηγούμενο';
+ if Pos('Επόμενο',WizardForm.NextButton.Caption) > 0 then
+  WizardForm.NextButton.Caption := 'Επόμενο >';
+end;

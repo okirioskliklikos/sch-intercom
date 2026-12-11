@@ -28,7 +28,10 @@
 #include "generated\network-commands.isi"
 
 [Setup]
-AppId={{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}
+#ifndef ClientAppId
+ #define ClientAppId "6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10"
+#endif
+AppId={{{#ClientAppId}}
 AppName=School Intercom Client
 AppVersion={#AppVersion}
 AppVerName=School Intercom Client {#AppVersion}
@@ -40,8 +43,13 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputBaseFilename=sch-intercom-client-{#AppVersion}-setup
+#ifdef TestBuild
+Compression=none
+SolidCompression=no
+#else
 Compression=lzma2
 SolidCompression=yes
+#endif
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -81,6 +89,7 @@ Type: filesandordirs; Name: "{app}"
 
 [Code]
 const
+  ClientAppKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#ClientAppId}}_is1';
   EM_SETCUEBANNER = $1501;
   EM_SETMARGINS = $00D3;
   EC_LEFTMARGIN = 1;
@@ -522,9 +531,9 @@ begin
   InitializeInstallerStyle;
   NewIdentity := not FileExists(DataDir + '\client.json');
   InstalledHome := '';
-  RegQueryStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}_is1','Inno Setup: App Path',InstalledHome);
+  RegQueryStringValue(HKCU,ClientAppKey,'Inno Setup: App Path',InstalledHome);
   InstalledVersion := '';
-  RegQueryStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}_is1','DisplayVersion',InstalledVersion);
+  RegQueryStringValue(HKCU,ClientAppKey,'DisplayVersion',InstalledVersion);
   Existing := (InstalledHome <> '') and FileExists(InstalledHome + '\unins000.exe');
   ActionPage := CreateCustomPage(wpWelcome,'Βήμα 1: Επιλογή ενέργειας','Τι θέλετε να κάνετε με τον School Intercom Client;');
   if Existing then begin
@@ -598,6 +607,7 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+ UpdateInstallerNavigation;
   if CurPageID = ActionPage.ID then WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
   if CurPageID = RemovePage.ID then WizardForm.NextButton.Caption := 'Απεγκατάσταση';
   if CurPageID = wpSelectTasks then

@@ -53,6 +53,8 @@ jobs:
         run: python tools/client_build_check.py --version 1.0.0
       - name: Build and verify actual embedded Manager payload
         run: python tools/manager_build_check.py --version 1.0.0
+      - name: Run real isolated Client reinstall and removal tests
+        run: python tools/client_installer_live_test.py --tree dist/release/1.0.0
       - name: Run real isolated Manager installer tests
         run: python tools/manager_install_live_test.py --tree dist/manager-release/1.0.0
       - uses: actions/upload-artifact@v4

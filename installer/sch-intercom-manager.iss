@@ -296,6 +296,7 @@ begin
 end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
+ UpdateInstallerNavigation;
  if CurPageID = OptionsPage.ID then begin
   WizardForm.NextButton.Caption := 'Εγκατάσταση';
   LayoutButtons(108);
