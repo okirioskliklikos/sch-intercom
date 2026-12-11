@@ -81,6 +81,14 @@ class ManagerInstallTests(unittest.TestCase):
         self.assertEqual((target/'install-code.json').read_bytes(),(self.base/'install-code.json').read_bytes())
         with self.assertRaises(FileExistsError):installed.local_snapshot(self.base,target)
 
+    def test_snapshot_covers_media_when_client_is_installed(self):
+        self.write('client.json');self.write('sounds/sounds.json','shared')
+        self.write('scenarios/scenarios.json','manager');self.write('media/bell.mp3','audio')
+        target=Path(self.temp.name)/'snapshot'
+        installed.local_snapshot(self.base,target)
+        for name in ('sounds/sounds.json','scenarios/scenarios.json','media/bell.mp3'):
+            self.assertEqual((target/name).read_bytes(),(self.base/name).read_bytes())
+
     def test_stop_does_not_kill_or_leave_stale_request(self):
         with mock.patch.object(installed,'is_running',return_value=True):
             self.assertFalse(installed.wait_stop(self.base,timeout=.01))

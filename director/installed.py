@@ -105,7 +105,8 @@ def local_snapshot(data: Path, target: Path) -> None:
     target = Path(target)
     if target.exists(): raise FileExistsError(target)
     target.mkdir(parents=True, mode=0o700)
-    for source in owned_paths(data, 'manager'):
+    sources = set(owned_paths(data, 'manager')) | {Path(data) / 'sounds', Path(data) / 'scenarios'}
+    for source in sorted(sources):
         if source.is_symlink() or not source.exists(): continue
         dest = target / source.relative_to(data)
         dest.parent.mkdir(parents=True, exist_ok=True)

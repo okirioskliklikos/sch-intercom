@@ -8,8 +8,9 @@ CLIENT_DIRS = frozenset(('credentials',))
 MANAGER_FILES = frozenset(('clients-registry.json', 'clients-last-seen.json', 'director.id',
     'director-gui.json', 'room-order.json', 'install-code.json', 'manager-state.json',
     'registry-export.json', 'registry-merges.log', 'change-requests.json', 'auto-approvals.json',
-    'manager-control.json', 'manager-control-result.json', 'manager-runtime.json'))
-MANAGER_DIRS = frozenset(('tls', 'updates'))
+    'manager-control.json', 'manager-control-result.json', 'manager-runtime.json',
+    'last-backup.json', 'last-restore.json', 'restore-journal.json', 'enrollment-pending.json'))
+MANAGER_DIRS = frozenset(('tls', 'updates', 'media'))
 
 
 def owned_paths(base: Path, role: str) -> list[Path]:
