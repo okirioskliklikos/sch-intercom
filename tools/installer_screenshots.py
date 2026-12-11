@@ -1,5 +1,6 @@
 """Στιγμιότυπα πραγματικού Windows οδηγού πριν από την εγκατάσταση: καμία αλλαγή συστήματος."""
 import ctypes
+import json
 from ctypes import wintypes
 from pathlib import Path
 import subprocess
@@ -8,13 +9,13 @@ from PIL import ImageGrab
 import psutil
 
 
-def capture(setup: Path, folder: Path) -> None:
+def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     user=ctypes.windll.user32
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
     user.SendMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
     user.SendMessageW.restype=ctypes.c_ssize_t
-    process=subprocess.Popen([str(setup),'/NORESTART'])
+    process=subprocess.Popen([str(setup),'/NORESTART',*args])
     def windows():
         found=[]
         pids={process.pid}
@@ -36,20 +37,44 @@ def capture(setup: Path, folder: Path) -> None:
             time.sleep(.25)
         if handle is None:raise RuntimeError('Δεν εμφανίστηκε ο οδηγός Inno')
         time.sleep(1)
+        records=[]
+        def controls():
+            found=[]
+            @CALLBACK
+            def child(hwnd,_):
+                if user.IsWindowVisible(hwnd):
+                    buf=ctypes.create_unicode_buffer(1024);user.GetWindowTextW(hwnd,buf,1024)
+                    found.append((hwnd,buf.value.replace('&','')))
+                return True
+            user.EnumChildWindows(handle,child,0)
+            return found
         for step in (1,2):
+            children=controls();texts=[text for _,text in children]
+            if expected_titles:
+                assert expected_titles[step-1] in texts, (expected_titles[step-1],texts)
+            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or 'Απεγκατάσταση' == text for text in texts), texts
+            if step==2:
+                assert any('< Προηγούμενο' in text for text in texts), texts
             rect=wintypes.RECT();user.GetWindowRect(handle,ctypes.byref(rect))
-            ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True).save(folder/f'manager-step-{step}.png')
+            shot=ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True).convert('RGB')
+            # Πραγματικά pixels και όχι απλώς έλεγχος του πηγαίου κώδικα.
+            width,height=shot.size
+            rows=[y for y in range(min(height//3,160))
+                  if sum(shot.getpixel((x,y))==(238,238,238) for x in range(width))>width*.8]
+            lines=[y for y in range(min(height//3,160))
+                   if sum(shot.getpixel((x,y))==(136,136,136) for x in range(width))>width*.8]
+            assert rows and len(lines)>=2, ('header pixels', rows,lines)
+            shot.save(folder/f'{role}-step-{step}.png')
+            records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines})
             if step==1:
-                buttons=[]
-                @CALLBACK
-                def child(hwnd,_):
-                    buf=ctypes.create_unicode_buffer(256);user.GetWindowTextW(hwnd,buf,256)
-                    if 'Επόμενο' in buf.value:buttons.append(hwnd)
-                    return True
-                user.EnumChildWindows(handle,child,0)
-                if not buttons:raise RuntimeError('Δεν βρέθηκε το ελληνικό Επόμενο')
-                user.SendMessageW(buttons[0],0x00F5,0,0)
+                if remove:
+                    radio=next(hwnd for hwnd,text in children if text=='Απεγκατάσταση')
+                    user.SendMessageW(radio,0x00F5,0,0)
+                button=next(hwnd for hwnd,text in children if 'Επόμενο' in text)
+                user.SendMessageW(button,0x00F5,0,0)
                 time.sleep(1)
+        (folder/'ui-checks.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+        print(f'PASS: {role} UI {folder.name}: τίτλοι, πλοήγηση και χρώματα κεφαλίδας',flush=True)
     finally:
         # Μόνο ο dummy οδηγός, πριν πατηθεί Εγκατάσταση· κανένας Manager δεν εκτελείται.
         try:children=psutil.Process(process.pid).children(recursive=True)

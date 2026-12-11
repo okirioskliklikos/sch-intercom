@@ -1,0 +1,30 @@
+; Κοινή εγκεκριμένη κεφαλίδα Client/Manager (12/12/2026).
+procedure StyleInstallerHeader(Panel: TPanel; Image: TBitmapImage);
+var Line: TPanel;
+begin
+ Panel.Color := $EEEEEE;
+ if Image <> nil then begin
+  Image.BackColor := $EEEEEE;
+  Image.ReplaceColor := clWhite; Image.ReplaceWithColor := $EEEEEE;
+ end;
+ Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
+ Line.Color := $888888; Line.SetBounds(0,0,Panel.ClientWidth,1);
+ Line.Anchors := [akLeft,akTop,akRight];
+ Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
+ Line.Color := $888888; Line.SetBounds(0,Panel.ClientHeight-1,Panel.ClientWidth,1);
+ Line.Anchors := [akLeft,akRight,akBottom];
+end;
+procedure InitializeInstallerStyle;
+begin
+ StyleInstallerHeader(WizardForm.MainPanel, WizardForm.WizardSmallBitmapImage);
+ WizardForm.Bevel1.Visible := False;
+ WizardForm.BackButton.Width := ScaleX(120);
+ WizardForm.NextButton.Width := ScaleX(100);
+ WizardForm.NextButton.Left := WizardForm.CancelButton.Left - ScaleX(10) - WizardForm.NextButton.Width;
+ WizardForm.BackButton.Left := WizardForm.NextButton.Left - ScaleX(10) - WizardForm.BackButton.Width;
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+ StyleInstallerHeader(UninstallProgressForm.MainPanel,nil);
+end;

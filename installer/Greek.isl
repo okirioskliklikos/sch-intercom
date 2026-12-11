@@ -90,7 +90,7 @@ AboutSetupNote=
 TranslatorNote=
 
 ; *** Buttons
-ButtonBack=< &Πίσω
+ButtonBack=< &Προηγούμενο
 ButtonNext=&Επόμενο >
 ButtonInstall=&Εγκατάσταση
 ButtonOK=ΟΚ

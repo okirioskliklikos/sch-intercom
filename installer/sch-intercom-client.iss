@@ -1,10 +1,9 @@
 ﻿; School Intercom — Classroom Client: εγκαταστάτης ανά χρήστη (Φάση 5A, docs/phase5.md §4).
 ; Φτιάχνεται από το tools\build_release.py (ISCC /DAppVersion=... /DSourceDir=...).
 ;
-; Οδηγός σε 3 βήματα (Δ «Κωδικός εγκατάστασης», mockup 2/12/2026):
-;   1 «Εντοπισμός Manager»: προαιρετική IP· το «Επόμενο» ελέγχει ότι βρέθηκε Manager.
-;   2 «Κωδικός εγκατάστασης»: 3 κουτιά των 4· το «Επόμενο» ελέγχει τον κωδικό.
-;   3 «Στοιχεία υπολογιστή»: αίθουσα και όνομα.
+; Αρχική επιλογή ενέργειας, έπειτα μόνο τα αναγκαία βήματα.
+; Νέος Client: εντοπισμός Manager, κωδικός, στοιχεία, επιπλέον ενέργειες.
+; Ενημέρωση/αποθηκευμένες ρυθμίσεις: διατήρηση ταυτότητας και επιπλέον ενέργειες.
 ; Οι έλεγχοι γίνονται πριν από την αντιγραφή αρχείων με το install-check.ps1 (PowerShell)·
 ; μετά την αντιγραφή ο Client εγγράφεται με τον κωδικό και εγκρίνεται αμέσως.
 ;
@@ -35,6 +34,8 @@ AppVersion={#AppVersion}
 AppVerName=School Intercom Client {#AppVersion}
 AppPublisher=School Intercom
 DefaultDirName={localappdata}\sch-intercom
+DisableWelcomePage=yes
+DisableReadyPage=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -96,6 +97,11 @@ const
   COLOR_ERROR_LIGHT = $F5F6FF;
 
 var
+  ActionPage, RemovePage: TWizardPage;
+  InstallRadio, UpdateRadio, RemoveRadio: TNewRadioButton;
+  PurgeBox: TNewCheckBox;
+  Existing, Removing: Boolean;
+  InstalledHome, InstalledVersion: String;
   ManagerPage: TInputQueryWizardPage;
   CodePage: TWizardPage;
   InfoPage: TInputQueryWizardPage;
@@ -107,6 +113,8 @@ var
   FoundHost: String;
   CheckReason: String;
   Filling: Boolean;
+
+#include "wizard-style.isi"
 
 function HasSwitch(const Name: String): Boolean;
 var
@@ -340,7 +348,7 @@ var
   Title, Hint, Dash, Measure: TNewStaticText;
   I, BoxWidth, Gap, Left, Margin: Integer;
 begin
-  CodePage := CreateCustomPage(ManagerPage.ID, 'Βήμα 2: Κωδικός εγκατάστασης',
+  CodePage := CreateCustomPage(ManagerPage.ID, 'Βήμα 3: Κωδικός εγκατάστασης',
     'Με τον σωστό κωδικό ο υπολογιστής εγκρίνεται αυτόματα.');
   Title := TNewStaticText.Create(CodePage);
   Title.Parent := CodePage.Surface;
@@ -501,10 +509,54 @@ begin
   end;
 end;
 
-procedure InitializeWizard;
+function ClientNote(Page: TWizardPage; Y: Integer; Text: String): TNewStaticText;
 begin
+ Result := TNewStaticText.Create(Page); Result.Parent := Page.Surface;
+ Result.SetBounds(0,ScaleY(Y),Page.SurfaceWidth,ScaleY(44));
+ Result.AutoSize := False; Result.WordWrap := True; Result.Caption := Text;
+end;
+
+procedure InitializeWizard;
+var N: TNewStaticText;
+begin
+  InitializeInstallerStyle;
   NewIdentity := not FileExists(DataDir + '\client.json');
-  ManagerPage := CreateInputQueryPage(wpWelcome, 'Βήμα 1: Εντοπισμός Manager',
+  InstalledHome := '';
+  RegQueryStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}_is1','Inno Setup: App Path',InstalledHome);
+  InstalledVersion := '';
+  RegQueryStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}_is1','DisplayVersion',InstalledVersion);
+  Existing := (InstalledHome <> '') and FileExists(InstalledHome + '\unins000.exe');
+  ActionPage := CreateCustomPage(wpWelcome,'Βήμα 1: Επιλογή ενέργειας','Τι θέλετε να κάνετε με τον School Intercom Client;');
+  if Existing then begin
+   N := ClientNote(ActionPage,0,'Βρέθηκε εγκατεστημένος Client. Έκδοση: ' + InstalledVersion);
+   UpdateRadio := TNewRadioButton.Create(ActionPage); UpdateRadio.Parent := ActionPage.Surface;
+   UpdateRadio.SetBounds(0,ScaleY(44),ActionPage.SurfaceWidth,ScaleY(23));
+   UpdateRadio.Caption := 'Ενημέρωση / επανεγκατάσταση'; UpdateRadio.Checked := True;
+   UpdateRadio.Font.Style := [fsBold];
+   if NewIdentity then
+    N := ClientNote(ActionPage,72,'Δεν βρέθηκαν αποθηκευμένες ρυθμίσεις. Θα ζητηθούν τα στοιχεία σύνδεσης με τον Manager.')
+   else
+    N := ClientNote(ActionPage,72,'Η ταυτότητα, ο Manager, η αίθουσα και το όνομα του υπολογιστή διατηρούνται.');
+   RemoveRadio := TNewRadioButton.Create(ActionPage); RemoveRadio.Parent := ActionPage.Surface;
+   RemoveRadio.SetBounds(0,ScaleY(126),ActionPage.SurfaceWidth,ScaleY(23));
+   RemoveRadio.Caption := 'Απεγκατάσταση'; RemoveRadio.Font.Style := [fsBold];
+   N := ClientNote(ActionPage,154,'Αφαιρείται το πρόγραμμα. Μπορείτε να διατηρήσετε τα δεδομένα για μελλοντική εγκατάσταση.');
+  end else begin
+   InstallRadio := TNewRadioButton.Create(ActionPage); InstallRadio.Parent := ActionPage.Surface;
+   InstallRadio.SetBounds(0,ScaleY(8),ActionPage.SurfaceWidth,ScaleY(23));
+   InstallRadio.Caption := 'Εγκατάσταση'; InstallRadio.Checked := True; InstallRadio.Font.Style := [fsBold];
+   if NewIdentity then
+    N := ClientNote(ActionPage,44,'Θα εγκατασταθεί ο School Intercom Client {#AppVersion} σε αυτόν τον υπολογιστή.')
+   else
+    N := ClientNote(ActionPage,44,'Βρέθηκαν αποθηκευμένες ρυθμίσεις Client. Θα χρησιμοποιηθούν στην εγκατάσταση.');
+  end;
+  RemovePage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Client από αυτόν τον υπολογιστή.');
+  N := ClientNote(RemovePage,0,'Θα αφαιρεθούν το πρόγραμμα και η αυτόματη εκκίνηση με τα Windows.');
+  PurgeBox := TNewCheckBox.Create(RemovePage); PurgeBox.Parent := RemovePage.Surface;
+  PurgeBox.SetBounds(0,ScaleY(64),RemovePage.SurfaceWidth,ScaleY(23));
+  PurgeBox.Caption := 'Διαγραφή και των δεδομένων του Client'; PurgeBox.Checked := False; PurgeBox.Font.Style := [fsBold];
+  N := ClientNote(RemovePage,100,'Χωρίς αυτή την επιλογή, η ταυτότητα και οι ρυθμίσεις διατηρούνται. Αν διαγραφούν, η νέα εγκατάσταση θα χρειαστεί ξανά σύνδεση με τον Manager.');
+  ManagerPage := CreateInputQueryPage(RemovePage.ID, 'Βήμα 2: Εντοπισμός Manager',
     'Πού βρίσκεται ο Manager του σχολείου;', '');
   ManagerPage.Add('Διεύθυνση IP του Manager', False);
   SetHint(ManagerPage.Edits[0], 'Προαιρετικό: κενό για αυτόματο εντοπισμό στο εσωτερικό δίκτυο');
@@ -517,7 +569,7 @@ begin
   Filling := False;
   CodeChange(CodeBoxes[0]);
 
-  InfoPage := CreateInputQueryPage(CodePage.ID, 'Βήμα 3: Στοιχεία υπολογιστή',
+  InfoPage := CreateInputQueryPage(CodePage.ID, 'Βήμα 4: Στοιχεία υπολογιστή',
     'Πού βρίσκεται αυτός ο υπολογιστής;',
     'Ο Manager μπορεί να τα αλλάξει αργότερα.');
   InfoPage.Add('Αίθουσα', False);
@@ -539,15 +591,19 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   { Επανεγκατάσταση (ή /NOENROLL): η ταυτότητα και τα στοιχεία μένουν· καμία ερώτηση. }
-  Result := ((PageID = ManagerPage.ID) or (PageID = CodePage.ID) or (PageID = InfoPage.ID))
-    and not NeedsDetails;
+  Result := ((PageID = RemovePage.ID) and not Removing) or
+    (((PageID = ManagerPage.ID) or (PageID = CodePage.ID) or (PageID = InfoPage.ID)) and (Removing or not NeedsDetails)) or
+    ((PageID = wpSelectTasks) and Removing);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if CurPageID = ActionPage.ID then WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
+  if CurPageID = RemovePage.ID then WizardForm.NextButton.Caption := 'Απεγκατάσταση';
   if CurPageID = wpSelectTasks then
   begin
-    WizardForm.PageNameLabel.Caption := 'Βήμα 4: Επιπλέον ενέργειες';
+    if NeedsDetails then WizardForm.PageNameLabel.Caption := 'Βήμα 5: Επιπλέον ενέργειες'
+    else WizardForm.PageNameLabel.Caption := 'Βήμα 2: Επιπλέον ενέργειες';
     WizardForm.PageDescriptionLabel.Caption := 'Τι θα γίνει επιπλέον κατά την εγκατάσταση;';
     WizardForm.SelectTasksLabel.Caption := '';
     if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');
@@ -561,9 +617,22 @@ end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Title, Text: String;
+  Title, Text, Args: String;
+  Code: Integer;
 begin
   Result := True;
+  if CurPageID = ActionPage.ID then begin
+    Removing := False;
+    if Existing then Removing := RemoveRadio.Checked;
+  end;
+  if CurPageID = RemovePage.ID then begin
+    Args := '/SILENT /SUPPRESSMSGBOXES /NORESTART /DATADIR="' + DataDir + '"';
+    if PurgeBox.Checked then Args := Args + ' /PURGE';
+    if Exec(InstalledHome + '\unins000.exe',Args,'',SW_SHOW,ewWaitUntilTerminated,Code) and (Code = 0) then
+      WizardForm.Close
+    else MsgBox('Η απεγκατάσταση δεν ολοκληρώθηκε.',mbError,MB_OK);
+    Result := False; exit;
+  end;
   { Στο αθόρυβο δεν ελέγχουμε εδώ: αλλιώς το Inno Setup ανοίγει τον οδηγό για να τα συμπληρώσει
     ο χρήστης. Ο έλεγχος γίνεται στο PrepareToInstall, που σταματά με σφάλμα (κωδικός 7). }
   if WizardSilent or not NeedsDetails then
@@ -623,7 +692,7 @@ var
 begin
   Cli := ExpandConstant('{app}\sch-intercom-client.cmd');
   Result := FileExists(Cli) and
-    Exec(ExpandConstant('{cmd}'), '/C ""' + Cli + '" ' + Args + '"', '', Show, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{cmd}'), '/C ""' + Cli + '" --data-dir "' + DataDir + '" ' + Args + '"', '', Show, ewWaitUntilTerminated, Code);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

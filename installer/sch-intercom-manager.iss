@@ -96,6 +96,8 @@ function GetWindowLong(Wnd: HWND; Index: Integer): Longint;
 function SetWindowLong(Wnd: HWND; Index: Integer; Value: Longint): Longint;
  external 'SetWindowLongW@user32.dll stdcall';
 
+#include "wizard-style.isi"
+
 function HasSwitch(const Name: String): Boolean;
 var I: Integer;
 begin
@@ -189,6 +191,7 @@ end;
 procedure InitializeWizard;
 var N: TNewStaticText; Saved: Cardinal; InstalledHome: String; I: Integer; Mark: TBitmapImage;
 begin
+ InitializeInstallerStyle;
  InstalledHome := '';
  RegQueryStringValue(HKCU,AppKey,'Inno Setup: App Path',InstalledHome);
  Existing := (InstalledHome <> '') and FileExists(InstalledHome + '\unins000.exe');
