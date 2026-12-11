@@ -69,6 +69,8 @@ var
  Description, PrivateHint, OptionsStatus, RemoveStatus, FinishStatus, CodeTitle, CodeHint: TNewStaticText;
  CodePanel, CodeInner: TPanel;
  CodeEdit: TNewEdit;
+ FinishLines: array[0..2] of TNewStaticText;
+ FinishMarks: array[0..2] of TBitmapImage;
  Existing, Removing, NetworkOK, PrivateOK, CodeOK: Boolean;
  InstalledVersion, InstallCodeText: String;
  UninstallChoice: Boolean;
@@ -123,6 +125,14 @@ begin
  Result.Caption := Text;
  if Bold then Result.Font.Style := [fsBold];
 end;
+function StatusImage(Parent: TWinControl; X,Y: Integer; const Kind: String): TBitmapImage;
+var Name: String;
+begin
+ Name := 'manager-status-' + Kind + '.bmp'; ExtractTemporaryFile(Name);
+ Result := TBitmapImage.Create(WizardForm); Result.Parent := Parent;
+ Result.SetBounds(ScaleX(X),ScaleY(Y),ScaleX(16),ScaleY(16)); Result.Stretch := True;
+ Result.Bitmap.LoadFromFile(ExpandConstant('{tmp}\') + Name);
+end;
 procedure SelectCode(Sender: TObject);
 begin CodeEdit.SelectAll; end;
 procedure LayoutButtons(Width: Integer);
@@ -165,7 +175,7 @@ begin
  end;
 end;
 procedure InitializeWizard;
-var N: TNewStaticText; Saved: Cardinal; InstalledHome: String;
+var N: TNewStaticText; Saved: Cardinal; InstalledHome: String; I: Integer; Mark: TBitmapImage;
 begin
  InstalledHome := '';
  RegQueryStringValue(HKCU,AppKey,'Inno Setup: App Path',InstalledHome);
@@ -216,6 +226,8 @@ begin
  if HasSwitch('NOPRIVATENET') then PrivateBox.Checked := False;
  OptionsStatus := Note(OptionsPage.Surface,205,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
  OptionsStatus.Font.Color := $444444;
+ OptionsStatus.Left := ScaleX(24); OptionsStatus.Width := OptionsPage.SurfaceWidth - ScaleX(24);
+ Mark := StatusImage(OptionsPage.Surface,0,209,'info');
  RemovePage := CreateCustomPage(OptionsPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.');
  N := Note(RemovePage.Surface,0,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
  PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;
@@ -229,10 +241,17 @@ begin
  FinishStatus := Note(WizardForm.FinishedPage,74,'',False); FinishStatus.Left := ScaleX(188);
  FinishStatus.Height := ScaleY(64);
  FinishStatus.Width := WizardForm.FinishedPage.Width - FinishStatus.Left - ScaleX(20);
- CodeTitle := Note(WizardForm.FinishedPage,148,'Κωδικός εγκατάστασης για τους Clients',True);
+ FinishStatus.Visible := False;
+ for I := 0 to 2 do begin
+  FinishLines[I] := Note(WizardForm.FinishedPage,74 + I*28,'',False);
+  FinishLines[I].Left := ScaleX(212); FinishLines[I].Width := FinishStatus.Width - ScaleX(24);
+  FinishLines[I].Height := ScaleY(48); FinishLines[I].Font.Color := $107C10;
+  FinishMarks[I] := StatusImage(WizardForm.FinishedPage,188,76 + I*28,'ok');
+ end;
+ CodeTitle := Note(WizardForm.FinishedPage,176,'Κωδικός εγκατάστασης για τους Clients',True);
  CodeTitle.Left := FinishStatus.Left; CodeTitle.Width := FinishStatus.Width; CodeTitle.Alignment := taCenter;
  CodePanel := TPanel.Create(WizardForm); CodePanel.Parent := WizardForm.FinishedPage;
- CodePanel.SetBounds(CodeTitle.Left + (CodeTitle.Width-ScaleX(270)) div 2,ScaleY(178),ScaleX(270),ScaleY(44));
+ CodePanel.SetBounds(CodeTitle.Left + (CodeTitle.Width-ScaleX(270)) div 2,ScaleY(204),ScaleX(270),ScaleY(44));
  CodePanel.BevelOuter := bvNone; CodePanel.Color := $ECD8C9;
  SetWindowRgn(CodePanel.Handle, CreateRoundRectRgn(0,0,CodePanel.Width,CodePanel.Height,ScaleX(20),ScaleY(20)),True);
  CodeInner := TPanel.Create(WizardForm); CodeInner.Parent := CodePanel;
@@ -245,7 +264,7 @@ begin
  CodeEdit.BorderStyle := bsNone; CodeEdit.ReadOnly := True; CodeEdit.Color := $FCF7F3;
  CodeEdit.Font.Name := 'Consolas'; CodeEdit.Font.Size := 16; CodeEdit.Font.Style := [fsBold];
  CodeEdit.Font.Color := $804A16; CodeEdit.OnClick := @SelectCode;
- CodeHint := Note(WizardForm.FinishedPage,230,'Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.',False);
+ CodeHint := Note(WizardForm.FinishedPage,256,'Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.',False);
  CodeHint.Font.Color := $75655B;
  CodeHint.Left := CodeTitle.Left; CodeHint.Width := CodeTitle.Width; CodeHint.Alignment := taCenter;
 end;
@@ -276,13 +295,25 @@ begin
  end;
  if CurPageID = RemovePage.ID then RemovalChanged(nil);
  if CurPageID = wpFinished then begin
+  FinishLines[0].Caption := 'Το πρόγραμμα εγκαταστάθηκε.';
   if NetworkOK then begin
-   FinishStatus.Font.Color := $107C10;
-   FinishStatus.Caption := '✓  Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + '✓  Το Windows Firewall ρυθμίστηκε.';
-   if AutoBox.Checked then FinishStatus.Caption := FinishStatus.Caption + #13#10 + '✓  Αυτόματη εκκίνηση στο systray.';
-  end
-  else begin FinishStatus.Font.Color := $1C2BC4; FinishStatus.Caption := 'Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + 'Δεν ρυθμίστηκε το Windows Firewall. Εκτελέστε ξανά τον εγκαταστάτη.'; end;
-  if not PrivateOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Το δίκτυο δεν ορίστηκε ως ιδιωτικό.';
+   FinishLines[1].Caption := 'Το Windows Firewall ρυθμίστηκε.';
+   if PrivateBox.Checked and PrivateOK then FinishLines[1].Caption := FinishLines[1].Caption + ' Το δίκτυο είναι ιδιωτικό.';
+  end else begin
+   FinishLines[1].Font.Color := $1C2BC4;
+   FinishLines[1].Caption := 'Δεν ρυθμίστηκε το Windows Firewall.' + #13#10 + 'Εκτελέστε ξανά τον εγκαταστάτη με δικαιώματα διαχειριστή.';
+   ExtractTemporaryFile('manager-status-bad.bmp');
+   FinishMarks[1].Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-bad.bmp'));
+  end;
+  if AutoBox.Checked then FinishLines[2].Caption := 'Αυτόματη εκκίνηση στο systray.'
+  else FinishLines[2].Caption := 'Η αυτόματη εκκίνηση είναι απενεργοποιημένη.';
+  FinishLines[2].Visible := NetworkOK; FinishMarks[2].Visible := NetworkOK;
+  if not PrivateOK then begin
+   FinishLines[2].Caption := 'Το δίκτυο δεν ορίστηκε ως ιδιωτικό.';
+   FinishLines[2].Font.Color := $1C2BC4;
+   ExtractTemporaryFile('manager-status-bad.bmp');
+   FinishMarks[2].Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-bad.bmp'));
+  end;
   WizardForm.RunList.Left := FinishStatus.Left;
   WizardForm.RunList.Width := FinishStatus.Width;
   WizardForm.RunList.Top := WizardForm.FinishedPage.Height - ScaleY(35);

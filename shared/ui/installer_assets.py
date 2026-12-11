@@ -42,3 +42,12 @@ def write_assets(folder: Path) -> None:
         svg=('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#3b78c2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>').encode()
         renderer=QSvgRenderer(svg);renderer.render(painter);painter.end()
         if not asset.save(str(folder/f'manager-{name}.bmp'),'BMP'):raise OSError('Δεν δημιουργήθηκε εικονίδιο οδηγού')
+    # Τα ίδια κυκλικά σύμβολα κατάστασης με τον εγκεκριμένο οδηγό Client/Manager.
+    from PySide6.QtGui import QFont
+    for name,color,glyph in (('ok','#107c10','✓'),('bad','#c42b1c','×'),('info','#0078d7','i')):
+        asset=QImage(48,48,QImage.Format.Format_RGB32);asset.fill(QColor('white'))
+        painter=QPainter(asset);painter.setRenderHint(QPainter.RenderHint.Antialiasing);painter.scale(3,3)
+        painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(QColor(color));painter.drawEllipse(QRectF(0,0,16,16))
+        font=QFont('Georgia' if name=='info' else 'Segoe UI');font.setPixelSize(12);font.setBold(True);font.setItalic(name=='info')
+        painter.setFont(font);painter.setPen(QColor('white'));painter.drawText(QRectF(0,0,16,16),Qt.AlignmentFlag.AlignCenter,glyph)
+        painter.end();asset.save(str(folder/f'manager-status-{name}.bmp'),'BMP')
