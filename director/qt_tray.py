@@ -1,5 +1,6 @@
 """Μενού περιοχής ειδοποιήσεων του Manager."""
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from director.scheduler import PAUSE_AUTOMATIC, RESUME_AUTOMATIC
@@ -26,6 +27,14 @@ class ManagerTray(QSystemTrayIcon):
         self.activated.connect(self.activate)
         self.menu.aboutToShow.connect(self.refresh)
         self._display = None
+        self._theme_timer = QTimer(self)
+        self._theme_timer.timeout.connect(self.refresh_theme)
+        self._theme_timer.start(theme.TRAY_THEME_POLL_MS)
+        self.refresh_theme()
+
+    def refresh_theme(self):
+        self._orange = (theme.TRAY_ORANGE_ON_DARK if tray.taskbar_is_dark()
+                        else theme.TRAY_ORANGE_ON_LIGHT)
         self.refresh()
 
     def refresh(self):
@@ -42,14 +51,14 @@ class ManagerTray(QSystemTrayIcon):
                  theme.ONLINE if up else theme.CONTROL_BORDER)
         state = ("Ζωντανή ανακοίνωση" if live else "Δύο Manager σε λειτουργία" if conflict else
                  "Εξυπηρετεί" if up else "Χωρίς εξυπηρέτηση")
-        display = (role, state, color, paused, automatic is not None)
+        display = (role, state, color, paused, automatic is not None, self._orange)
         if display == self._display:
             return
         self._display = display
         label = f"Manager · {role}" if role else "Manager"
         self.title.setText(label)
         self.title.setIcon(tray.menu_dot_icon(color))
-        self.setIcon(tray.tray_icon(theme.QUICK_ORANGE, color, outlined=paused))
+        self.setIcon(tray.tray_icon(self._orange, color, outlined=paused))
         suffix = " · Αυτόματα σενάρια σε παύση" if paused else ""
         self.setToolTip(f"School Intercom Manager\n{label} — {state}{suffix}")
         self.automatic.setVisible(automatic is not None)

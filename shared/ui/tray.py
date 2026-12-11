@@ -1,5 +1,9 @@
 """Κοινή σχεδίαση εικονιδίων περιοχής ειδοποιήσεων Manager και Client."""
 
+import os
+import sys
+
+from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
@@ -8,6 +12,27 @@ from shared.ui import theme
 
 TRAY_SIZES = (16, 20, 24, 32, 40, 48, 64)
 TRAY_RING_WIDTH = 1.3
+
+
+def taskbar_is_dark() -> bool:
+    """Διαβάζει το θέμα της γραμμής εργασιών, με σκούρα μπάρα στο Linux."""
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows"
+                                r"\CurrentVersion\Themes\Personalize") as key:
+                return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
+        except OSError:
+            return True     # Windows 10 πριν από το φωτεινό θέμα: σκούρα γραμμή
+    if sys.platform.startswith("linux"):
+        return True
+    app = QApplication.instance()
+    if app is None:
+        return False
+    scheme = app.styleHints().colorScheme()
+    if scheme != Qt.ColorScheme.Unknown:
+        return scheme == Qt.ColorScheme.Dark
+    return app.palette().window().color().lightness() < 128
 
 
 def tray_svg(color: str) -> str:

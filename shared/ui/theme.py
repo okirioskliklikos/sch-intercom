@@ -55,6 +55,8 @@ SCENARIO_BAR_LIGHT = "#a78bfa"
 SCENARIO_GRID = "#c7d2e0"
 SCENARIO_STEP = "#9aa3ad"
 #: Πορτοκαλί γρήγορου κουμπιού σεναρίου και «Συνέχιση» σεναρίου σε παύση.
+TRAY_ORANGE_ON_DARK = "#ffab40"
+TRAY_ORANGE_ON_LIGHT = "#b85c00"
 QUICK_ORANGE = "#e07b00"
 SCENARIO_RESUME = "#d46b08"
 #: Γρήγορο κουμπί ανενεργό όσο τρέχει άλλο σενάριο (mockup grigora-koumpia/v4 q-running).
@@ -91,6 +93,8 @@ TOKENS: dict[str, str] = {
     "scenario_bar_light": SCENARIO_BAR_LIGHT,
     "scenario_grid": SCENARIO_GRID,
     "scenario_step": SCENARIO_STEP,
+    "tray_orange_on_dark": TRAY_ORANGE_ON_DARK,
+    "tray_orange_on_light": TRAY_ORANGE_ON_LIGHT,
     "quick_orange": QUICK_ORANGE,
     "scenario_resume": SCENARIO_RESUME,
     "quick_disabled": QUICK_DISABLED,

@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 import signal
 import threading
 from collections.abc import Callable
 
 from shared.ui import tray
-from shared.ui.tray import tray_svg
+from shared.ui.tray import taskbar_is_dark, tray_svg
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetrics, QIcon,
@@ -101,30 +100,6 @@ def _repolish(widget: QWidget, **properties) -> None:
 
 
 # --- Εικονίδιο tray ---------------------------------------------------------------------
-def taskbar_is_dark() -> bool:
-    """Σκούρα γραμμή εργασιών → λευκά κύματα. Windows: ρύθμιση θέματος της γραμμής
-    εργασιών (SystemUsesLightTheme)· Linux: πάντα λευκά (απόφαση χρήστη 1/12/2026: το
-    panel του Plasma/GNOME είναι σκούρο και με φωτεινό θέμα εφαρμογών, και το χρώμα του
-    δεν φαίνεται από το Qt)· αλλού: χρωματικό σχήμα/παλέτα του Qt."""
-    if os.name == "nt":
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows"
-                                r"\CurrentVersion\Themes\Personalize") as key:
-                return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
-        except OSError:
-            return True     # Windows 10 πριν από το φωτεινό θέμα: σκούρα γραμμή
-    if sys.platform.startswith("linux"):
-        return True
-    app = QApplication.instance()
-    if app is None:
-        return False
-    scheme = app.styleHints().colorScheme()
-    if scheme != Qt.ColorScheme.Unknown:
-        return scheme == Qt.ColorScheme.Dark
-    return app.palette().window().color().lightness() < 128
-
-
 def _tray_colors(tone: str | None, dark: bool) -> tuple[str, str | None]:
     glyph = theme.TRAY_GLYPH_DARK if dark else theme.TRAY_GLYPH_LIGHT
     return glyph, TONE_COLORS[tone] if tone is not None else None
