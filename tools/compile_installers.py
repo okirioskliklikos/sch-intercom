@@ -9,6 +9,8 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 
 
 def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     from tools.build_release import find_iscc, write_icon
     compiler=find_iscc(sys.argv[1] if len(sys.argv)>1 else None)
     if compiler is None:raise SystemExit('Δεν βρέθηκε ISCC')

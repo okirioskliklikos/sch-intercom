@@ -76,12 +76,16 @@ def request(data: Path, action: str) -> str:
     return token
 
 
-def wait_stop(data: Path, timeout: float = 2) -> bool:
+def wait_stop(data: Path, timeout: float = 15) -> bool:
     token = request(data, 'stop')
     if token == 'stopped': return True
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not is_running(data): return True
+        try:
+            reply = json.loads((Path(data) / 'manager-control-result.json').read_text(encoding='utf-8'))
+            if reply.get('token') == token and reply.get('state') == 'busy': break
+        except (OSError, ValueError, AttributeError): pass
         time.sleep(.1)
     # Δεν αφήνουμε εκπρόθεσμο αίτημα να κλείσει εφαρμογή αφού ακυρώθηκε το setup.
     try:

@@ -97,3 +97,24 @@ class ManagerInstallTests(unittest.TestCase):
         self.assertEqual(output.getvalue(),'')
         from shared.install_code import normalize
         self.assertEqual(len(normalize((self.base/'code.tmp').read_text())),12)
+
+
+class JointReleaseTests(unittest.TestCase):
+    def test_manager_failure_does_not_publish_client(self):
+        from tools import build_client
+        from shared import package
+        with tempfile.TemporaryDirectory() as work:
+            base=Path(work);key=base/'key.pem'
+            package.save_private_key(package.generate_key(),key,'test-password')
+            dist=base/'dist';state=base/'state.json'
+            def client(args):
+                out=Path(args[args.index('--out')+1]);v=args[args.index('--version')+1]
+                (out/f'sch-intercom-client-{v}-setup.exe').write_bytes(b'MZ')
+                (out/f'sch-intercom-client-{v}.sicu').write_bytes(b'package')
+                return 0
+            with mock.patch.dict('os.environ',{'SCH_TEST_PASSWORD':'test-password'}):
+                code=build_client.main([str(key),'1.0.0','--dist',str(dist),'--state-file',str(state),
+                    '--passphrase-env','SCH_TEST_PASSWORD'],build=client,manager_build=lambda args:1)
+            self.assertEqual(code,1)
+            self.assertFalse(list(dist.glob('*.exe')))
+            self.assertFalse(state.exists())
