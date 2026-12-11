@@ -146,9 +146,11 @@ begin
  end;
 end;
 procedure InitializeWizard;
-var N: TNewStaticText; Saved: Cardinal;
+var N: TNewStaticText; Saved: Cardinal; InstalledHome: String;
 begin
- Existing := FileExists(ExpandConstant('{app}\unins000.exe'));
+ InstalledHome := '';
+ RegQueryStringValue(HKCU,AppKey,'Inno Setup: App Path',InstalledHome);
+ Existing := (InstalledHome <> '') and FileExists(InstalledHome + '\unins000.exe');
  InstalledVersion := '';
  RegQueryStringValue(HKCU, AppKey, 'DisplayVersion', InstalledVersion);
  Existing := Existing or (InstalledVersion <> '');
