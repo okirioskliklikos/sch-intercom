@@ -52,4 +52,10 @@ def capture(setup: Path, folder: Path) -> None:
                 time.sleep(1)
     finally:
         # Μόνο ο dummy οδηγός, πριν πατηθεί Εγκατάσταση· κανένας Manager δεν εκτελείται.
+        try:children=psutil.Process(process.pid).children(recursive=True)
+        except psutil.Error:children=[]
+        for child in reversed(children):
+            try:child.terminate()
+            except psutil.Error:pass
+        psutil.wait_procs(children,timeout=10)
         if process.poll() is None:process.terminate();process.wait(timeout=10)
