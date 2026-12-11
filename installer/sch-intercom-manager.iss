@@ -97,6 +97,7 @@ function SetWindowLong(Wnd: HWND; Index: Integer; Value: Longint): Longint;
  external 'SetWindowLongW@user32.dll stdcall';
 
 #include "wizard-style.isi"
+#include "generated\network-source.isi"
 
 function HasSwitch(const Name: String): Boolean;
 var I: Integer;
@@ -190,25 +191,6 @@ begin
 end;
 { Το περιεχόμενο προέρχεται αποκλειστικά από το include του build.
   Μόνο η διαδρομή εφαρμογής προστίθεται ως quoted δεδομένο για τον έλεγχο Block. }
-function DecodeNetworkCommand(Value: String): String;
-var I, N, Acc, Bits, ByteValue, LowByte: Integer; Alphabet: String;
-begin
- Alphabet := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
- Result := ''; Acc := 0; Bits := 0; LowByte := -1;
- for I := 1 to Length(Value) do begin
-  if Value[I] = '=' then break;
-  N := Pos(Value[I], Alphabet) - 1;
-  if N < 0 then RaiseException('Μη έγκυρη ενσωματωμένη εντολή δικτύου.');
-  Acc := (Acc shl 6) or N; Bits := Bits + 6;
-  if Bits >= 8 then begin
-   Bits := Bits - 8; ByteValue := (Acc shr Bits) and 255;
-   Acc := Acc and ((1 shl Bits) - 1);
-   if LowByte < 0 then LowByte := ByteValue
-   else begin Result := Result + Char(LowByte or (ByteValue shl 8)); LowByte := -1; end;
-  end;
- end;
- if LowByte >= 0 then RaiseException('Μη έγκυρη κωδικοποίηση εντολής δικτύου.');
-end;
 function EncodeNetworkCommand(Value: String): String;
 var I, J, N, Acc, Bits: Integer; Alphabet: String;
 begin
@@ -228,19 +210,19 @@ begin
  if Bits > 0 then Result := Result + Alphabet[(Acc shl (6 - Bits)) + 1];
  while Length(Result) mod 4 <> 0 do Result := Result + '=';
 end;
-function ManagerNetworkArgsForPath(Encoded, AppPath: String): String;
+function ManagerNetworkArgsForPath(SkipPrivate: Boolean; AppPath: String): String;
 var Script: String;
 begin
  StringChangeEx(AppPath, '''', '''''', True);
- Script := DecodeNetworkCommand(Encoded) + ' -ProgramRoot ''' + AppPath + '''';
+ Script := ManagerInstallCommandText(SkipPrivate) + ' -ProgramRoot ''' + AppPath + '''';
  Result := '-NoProfile -NonInteractive -EncodedCommand ' + EncodeNetworkCommand(Script);
  if Length(Result) + Length(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe')) + 4 >= 32767 then
   RaiseException('Η εντολή δικτύου υπερβαίνει το όριο Windows.');
 end;
 
-function ManagerNetworkArgs(Encoded: String): String;
+function ManagerNetworkArgs(SkipPrivate: Boolean): String;
 begin
- Result := ManagerNetworkArgsForPath(Encoded,ExpandConstant('{app}'));
+ Result := ManagerNetworkArgsForPath(SkipPrivate,ExpandConstant('{app}'));
 end;
 #ifdef TestBuild
 function InitializeSetup: Boolean;
@@ -249,7 +231,7 @@ begin
  Result := True;
  Path := ExpandConstant('{param:NETWORKENCODINGTEST|}');
  if Path <> '' then begin
-  Args := ManagerNetworkArgsForPath('{#NetManagerInstallSkipPrivate}',ExpandConstant('{param:ENCODINGROOT|C:\synthetic}'));
+  Args := ManagerNetworkArgsForPath(True,ExpandConstant('{param:ENCODINGROOT|C:\synthetic}'));
   if not SaveStringToFile(Path,AnsiString(Args),False) then RaiseException('Δεν γράφτηκε το αποτέλεσμα ελέγχου κωδικοποίησης.');
   Result := False;
  end;
@@ -457,8 +439,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var Code: Integer; Args, Path: String; S: AnsiString;
 begin
  if CurStep <> ssPostInstall then exit;
- if PrivateBox.Checked then Args := ManagerNetworkArgs('{#NetManagerInstall}')
- else Args := ManagerNetworkArgs('{#NetManagerInstallSkipPrivate}');
+ Args := ManagerNetworkArgs(not PrivateBox.Checked);
  Code := -1;
  NetworkOK := ShellExec('runas','powershell.exe',Args,'',SW_HIDE,ewWaitUntilTerminated,Code);
  Log('Manager network: ShellExec=' + IntToStr(Ord(NetworkOK)) + ', exit=' + IntToStr(Code));
