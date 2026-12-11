@@ -35,7 +35,7 @@ jobs:
         if: always()
         with:
           name: manager-installer-screenshots
-          path: '${{ runner.temp }}/manager-screenshots/*.png'
+          path: '${{ runner.temp }}/manager-screenshots/**/*.png'
           if-no-files-found: warn
   install:
     needs: compile

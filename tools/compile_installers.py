@@ -33,7 +33,25 @@ def main():
             print(f'PASS: μεταγλώττιση {role}',flush=True)
             if role == 'manager' and os.environ.get('SCH_CAPTURE_INSTALLER'):
                 from tools.installer_screenshots import capture
-                capture(Path(work)/'sch-intercom-manager-1.0.0.exe', Path(os.environ['SCH_CAPTURE_INSTALLER']))
+                setup = Path(work)/'sch-intercom-manager-1.0.0.exe'
+                shots = Path(os.environ['SCH_CAPTURE_INSTALLER'])
+                capture(setup, shots)
+                import winreg
+                key_name = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A7318339-CB37-40AF-B710-D87D40B3500A}_is1'
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name): pass
+                    has_existing = True
+                except FileNotFoundError: has_existing = False
+                if not has_existing:
+                    fake = Path(work)/'existing'; fake.mkdir()
+                    (fake/'unins000.exe').write_bytes(b'compile-only')
+                    try:
+                        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+                            winreg.SetValueEx(key, 'Inno Setup: App Path', 0, winreg.REG_SZ, str(fake))
+                            winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '1.0.0')
+                        capture(setup, shots/'existing')
+                    finally:
+                        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name)
         if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))
     print('ΣΥΝΟΛΟ 2/2 PASS (μόνο μεταγλώττιση)')
 
