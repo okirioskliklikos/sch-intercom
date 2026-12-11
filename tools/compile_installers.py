@@ -112,7 +112,7 @@ def main():
                         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
                             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
                         capture(setup,shots/'newer-remove',remove=True,
-                                expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
+                                expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
                     finally:
                         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name)
         if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))
