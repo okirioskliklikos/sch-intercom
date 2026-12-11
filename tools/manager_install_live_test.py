@@ -60,7 +60,7 @@ def main(argv=None):
             return winreg.QueryValueEx(key,RUN_NAME)[0]
     def firewall_present(expected=True):
         script = """$rules = @(Get-NetFirewallRule -Name 'School Intercom Test Director *' -ErrorAction SilentlyContinue)
-@{count=$rules.Count; safe=@($rules | Where-Object { ([string]$_.Profile -match 'Public|Any') -or $_.Action -ne 'Allow' }).Count} | ConvertTo-Json -Compress"""
+@{count=$rules.Count; safe=@($rules | Where-Object { ([int]$_.Profile -ne 3) -or ([int]$_.Action -ne 2) }).Count} | ConvertTo-Json -Compress"""
         r=subprocess.run(['powershell.exe','-NoProfile','-Command',script],capture_output=True,text=True,timeout=30)
         print('Firewall query: exit=' + str(r.returncode) + ' stdout=' + r.stdout.strip() + ' stderr=' + r.stderr.strip(),flush=True)
         if r.returncode: return False

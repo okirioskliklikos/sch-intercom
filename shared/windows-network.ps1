@@ -7,6 +7,7 @@ param(
  [switch]$TestRules
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $prefix = if ($TestRules) { 'School Intercom Test Director ' } else { 'School Intercom Director ' }
 $specs = @(@('TCP',50555), @('UDP',50556), @('TCP',50559), @('TCP',50560))
@@ -46,8 +47,11 @@ try {
  if ($Action -eq 'ManagerInstall') {
   if (-not $ProgramRoot) { $ProgramRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
   $pythonPaths = @((Join-Path $programRoot 'python\python.exe'), (Join-Path $programRoot 'python\pythonw.exe'))
-  $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction Inbound -Action Block | Where-Object {
-   ([string]$_.Profile -match 'Private|Domain|Any') -and
+  # CIM επιστρέφει και αριθμητικές enum τιμές, όχι πάντα ονόματα.
+  # Φιλτράρουμε μετά την ανάγνωση ώστε η απουσία Block να μην είναι query error.
+  $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object {
+   ([int]$_.Enabled -eq 1) -and ([int]$_.Direction -eq 1) -and ([int]$_.Action -eq 4) -and
+   (([int]$_.Profile -eq 0) -or (([int]$_.Profile -band 3) -ne 0)) -and
    (([string]($_ | Get-NetFirewallApplicationFilter).Program -eq 'Any') -or
     ($pythonPaths -contains [string]($_ | Get-NetFirewallApplicationFilter).Program))
   })
