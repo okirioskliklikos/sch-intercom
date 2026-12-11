@@ -444,6 +444,7 @@ begin
  else Args := ManagerNetworkArgs('{#NetManagerInstallSkipPrivate}');
  Code := -1;
  NetworkOK := ShellExec('runas','powershell.exe',Args,'',SW_HIDE,ewWaitUntilTerminated,Code);
+ Log('Manager network: ShellExec=' + IntToStr(Ord(NetworkOK)) + ', exit=' + IntToStr(Code));
  NetworkExitCode := Code;
  if NetworkOK then NetworkOK := (Code = 0) or (Code = 2);
  PrivateOK := not PrivateBox.Checked or (NetworkOK and (Code = 0));

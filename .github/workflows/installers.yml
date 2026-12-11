@@ -26,6 +26,8 @@ jobs:
             $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           }
           .\tools\installer_ui_live_test.ps1 -Iscc $iscc -Out $env:SCH_CAPTURE_INSTALLER
+      - name: Diagnose inline test firewall rules without profile changes
+        run: python tools/network_rule_smoke.py
       - name: Test installer identity and data ownership on Windows
         env:
           QT_QPA_PLATFORM: offscreen

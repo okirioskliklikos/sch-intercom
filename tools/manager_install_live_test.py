@@ -62,6 +62,7 @@ def main(argv=None):
         script = """$rules = @(Get-NetFirewallRule -Name 'School Intercom Test Director *' -ErrorAction SilentlyContinue)
 @{count=$rules.Count; safe=@($rules | Where-Object { ([string]$_.Profile -match 'Public|Any') -or $_.Action -ne 'Allow' }).Count} | ConvertTo-Json -Compress"""
         r=subprocess.run(['powershell.exe','-NoProfile','-Command',script],capture_output=True,text=True,timeout=30)
+        print('Firewall query: exit=' + str(r.returncode) + ' stdout=' + r.stdout.strip() + ' stderr=' + r.stderr.strip(),flush=True)
         if r.returncode: return False
         value=json.loads(r.stdout)
         return value['count']==(4 if expected else 0) and value['safe']==0
@@ -122,6 +123,10 @@ def main(argv=None):
         if (home/'unins000.exe').exists():
             try:subprocess.run([str(home/'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],timeout=120)
             except Exception:pass
+        if results and not all(results):
+            for log in sorted(base.glob('setup-*.log')):
+                text=log.read_text(encoding='utf-8-sig',errors='replace')
+                print('\n'.join(line for line in text.splitlines() if 'Manager network:' in line),flush=True)
         # Καμία βίαιη διακοπή Manager. Διατηρούμε προσωρινά αρχεία σε αστοχία.
         if results and all(results):shutil.rmtree(base,ignore_errors=True)
         else:print('Αρχεία αποτυχίας: '+str(base))
