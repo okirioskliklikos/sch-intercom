@@ -89,6 +89,9 @@ def main(argv=None):
         if manager is not None:step('Η διεργασία Manager έκλεισε',lambda:manager.wait(timeout=30)==0)
         def uninstall():
             subprocess.run([str(home/'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],check=True,timeout=300)
+            deadline=time.monotonic()+90
+            while (home/'unins000.exe').exists() and time.monotonic()<deadline:
+                time.sleep(.25)
             return not (home/'unins000.exe').exists() and identity()==before
         step('Απεγκατάσταση με διατήρηση δεδομένων',uninstall)
         step('Οι δοκιμαστικοί κανόνες Firewall αφαιρέθηκαν',lambda:firewall_present(False))
