@@ -1,0 +1,99 @@
+"""Ασφάλεια επανεγκατάστασης, ταυτότητας, διαγραφής και ελέγχων build Manager."""
+from pathlib import Path
+import json
+import tempfile
+import unittest
+from unittest import mock
+from director import installed
+from shared.owned_data import purge_owned
+from shared import windows_network
+
+
+class ManagerInstallTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.base=Path(self.temp.name)/'data';self.base.mkdir()
+
+    def write(self,name,data='{}'):
+        p=self.base/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(data);return p
+
+    def test_reinstall_preserves_identity_and_code(self):
+        code=installed.initialize(self.base)
+        cert,key=installed.find_tls(self.base)
+        before=[p.read_bytes() for p in (cert,key,self.base/'install-code.json')]
+        self.assertEqual(installed.initialize(self.base),code)
+        self.assertEqual(before,[p.read_bytes() for p in (cert,key,self.base/'install-code.json')])
+
+    def test_partial_identity_is_never_replaced(self):
+        p=self.write('tls/director-tls.key','partial')
+        with self.assertRaises(ValueError): installed.initialize(self.base)
+        self.assertEqual(p.read_text(),'partial')
+        self.assertFalse((p.parent/'director-tls.crt').exists())
+
+    def test_registry_without_identity_not_a_new_school(self):
+        self.write('clients-registry.json')
+        with self.assertRaises(ValueError): installed.initialize(self.base)
+        self.assertFalse((self.base/'tls').exists())
+
+    def test_bad_key_is_detected_before_code_is_changed(self):
+        installed.initialize(self.base)
+        code=(self.base/'install-code.json').read_bytes()
+        _,key=installed.find_tls(self.base);key.write_text('broken')
+        with self.assertRaises(ValueError): installed.initialize(self.base)
+        self.assertEqual((self.base/'install-code.json').read_bytes(),code)
+
+    def test_client_purge_keeps_manager_and_backups(self):
+        self.write('client.json');self.write('credentials/key.pem','client')
+        keep=[self.write('tls/director.key','manager'),self.write('clients-registry.json'),
+              self.write('backup.sicb','backup'),self.write('sounds/sounds.json','shared')]
+        purge_owned(self.base,'client')
+        self.assertFalse((self.base/'client.json').exists())
+        self.assertFalse((self.base/'credentials').exists())
+        for p in keep:self.assertTrue(p.exists(),p)
+
+    def test_manager_purge_keeps_client_and_backups(self):
+        self.write('clients-registry.json');self.write('tls/key.pem','manager')
+        keep=[self.write('client.json'),self.write('credentials/key.pem','client'),
+              self.write('snapshot.sicb','backup'),self.write('sounds/sounds.json','shared')]
+        purge_owned(self.base,'manager')
+        self.assertFalse((self.base/'tls').exists())
+        for p in keep:self.assertTrue(p.exists(),p)
+
+    def test_external_links_not_followed(self):
+        outside=Path(self.temp.name)/'outside';outside.mkdir();file=outside/'key.pem';file.write_text('keep')
+        try:(self.base/'tls').symlink_to(outside,target_is_directory=True)
+        except OSError:self.skipTest('symlink unavailable')
+        purge_owned(self.base,'manager');self.assertEqual(file.read_text(),'keep')
+
+    def test_backup_inside_owned_folder_is_kept(self):
+        backup=self.write('tls/save.sicb','backup');self.write('tls/key.pem','key')
+        purge_owned(self.base,'manager');self.assertTrue(backup.exists())
+
+    def test_configure_merges_and_does_not_disable_tray(self):
+        self.write('director-gui.json','{"ui_scale":80,"x":4}')
+        installed.settings(self.base,True);installed.settings(self.base,False)
+        value=json.loads((self.base/'director-gui.json').read_text())
+        self.assertEqual(value,{'ui_scale':80,'x':4,'close_to_tray':True})
+
+    def test_snapshot_is_local_copy_not_new_identity(self):
+        installed.initialize(self.base);target=Path(self.temp.name)/'snapshot'
+        installed.local_snapshot(self.base,target)
+        self.assertEqual((target/'install-code.json').read_bytes(),(self.base/'install-code.json').read_bytes())
+        with self.assertRaises(FileExistsError):installed.local_snapshot(self.base,target)
+
+    def test_stop_does_not_kill_or_leave_stale_request(self):
+        with mock.patch.object(installed,'is_running',return_value=True):
+            self.assertFalse(installed.wait_stop(self.base,timeout=.01))
+        self.assertFalse((self.base/'manager-control.json').exists())
+
+    def test_network_action_allowlist(self):
+        self.assertEqual(windows_network.command('Query')[-1],'Query')
+        with self.assertRaises(ValueError):windows_network.command('Remove-All')
+
+    def test_output_is_required_and_no_code_in_stdout(self):
+        import io
+        with mock.patch('sys.stdout',new=io.StringIO()) as output:
+            self.assertEqual(installed.main(['--data-dir',str(self.base),'initialize','--out',str(self.base/'code.tmp')]),0)
+        self.assertEqual(output.getvalue(),'')
+        from shared.install_code import normalize
+        self.assertEqual(len(normalize((self.base/'code.tmp').read_text())),12)

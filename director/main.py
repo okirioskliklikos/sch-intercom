@@ -980,6 +980,7 @@ def main() -> None:
                          help="Προβολή μητρώου Clients")
     parser.add_argument("--approve-room", default=None,
                         help="Αίθουσα που αντιστοιχεί στο πιστοποιητικό")
+    parser.add_argument("--tray", action="store_true", help="Εκκίνηση στο systray (με --gui)")
     parser.add_argument("--gui", action="store_true",
                         help="Κεντρική οθόνη Manager (PySide6, pip install -e .[gui])")
     args = parser.parse_args()

@@ -1,0 +1,319 @@
+﻿; Εγκεκριμένα mockups: docs/mockups/manager-installer/ (PR #120).
+#ifndef AppVersion
+ #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+ #error "Απαιτείται SourceDir"
+#endif
+#if !FileExists(SourcePath + "Greek.isl")
+ #error "Λείπει το installer/Greek.isl"
+#endif
+[Setup]
+#ifndef ManagerAppId
+ #define ManagerAppId "A7318339-CB37-40AF-B710-D87D40B3500A"
+#endif
+AppId={{{#ManagerAppId}}
+AppName=School Intercom Manager
+AppVersion={#AppVersion}
+AppPublisher=School Intercom
+DefaultDirName={localappdata}\sch-intercom-manager
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+WizardStyle=modern
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+CloseApplications=no
+RestartApplications=no
+SetupLogging=yes
+Compression=lzma2
+SolidCompression=yes
+OutputBaseFilename=sch-intercom-manager-{#AppVersion}
+SetupIconFile={#SourceDir}\app.ico
+UninstallDisplayIcon={app}\app.ico
+#if FileExists(AddBackslash(SourceDir) + "manager-wizard.bmp")
+WizardImageFile={#SourceDir}\manager-wizard.bmp
+WizardSmallImageFile={#SourceDir}\manager-small.bmp
+#endif
+[Languages]
+Name: "el"; MessagesFile: "Greek.isl"
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+[Icons]
+Name: "{userprograms}\School Intercom Manager"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; AppUserModelID: "SchoolIntercom.Manager"
+Name: "{userdesktop}\School Intercom Manager"; Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; IconFilename: "{app}\app.ico"; Check: DesktopSelected; AppUserModelID: "SchoolIntercom.Manager"
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{code:RunName}"; ValueData: """{app}\python\pythonw.exe"" {code:TrayArgs}"; Flags: uninsdeletevalue; Check: AutoSelected
+[Code]
+const
+ AppKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#ManagerAppId}}_is1';
+ EM_SETSEL = $00B1;
+var
+ ActionPage, OptionsPage, RemovePage: TWizardPage;
+ UpdateRadio, RemoveRadio: TNewRadioButton;
+ DesktopBox, AutoBox, PrivateBox, PurgeBox: TNewCheckBox;
+ Description, PrivateHint, OptionsStatus, RemoveStatus, FinishStatus, CodeTitle, CodeHint: TNewStaticText;
+ CodePanel, CodeInner: TPanel;
+ CodeEdit: TNewEdit;
+ Existing, Removing, NetworkOK, PrivateOK, CodeOK: Boolean;
+ InstalledVersion, InstallCodeText: String;
+
+function CreateRoundRectRgn(X1,Y1,X2,Y2,X3,Y3: Integer): Integer;
+ external 'CreateRoundRectRgn@gdi32.dll stdcall';
+function SetWindowRgn(Wnd: HWND; Rgn: Integer; Redraw: Boolean): Integer;
+ external 'SetWindowRgn@user32.dll stdcall';
+function GetWindowLong(Wnd: HWND; Index: Integer): Longint;
+ external 'GetWindowLongW@user32.dll stdcall';
+function SetWindowLong(Wnd: HWND; Index: Integer; Value: Longint): Longint;
+ external 'SetWindowLongW@user32.dll stdcall';
+
+function HasSwitch(const Name: String): Boolean;
+var I: Integer;
+begin
+ Result := False;
+ for I := 1 to ParamCount do
+  if CompareText(ParamStr(I), '/' + Name) = 0 then Result := True;
+end;
+function DataDir: String;
+begin Result := ExpandConstant('{param:DATADIR|{userprofile}\.school-intercom}'); end;
+function RunName(Param: String): String;
+begin Result := ExpandConstant('{param:RUNNAME|SchoolIntercomManager}'); end;
+function LaunchArgs(Param: String): String;
+begin Result := '-m director.launcher --data-dir "' + DataDir + '"'; end;
+function TrayArgs(Param: String): String;
+begin Result := LaunchArgs('') + ' --tray'; end;
+function DesktopSelected: Boolean;
+begin Result := DesktopBox.Checked; end;
+function AutoSelected: Boolean;
+begin Result := AutoBox.Checked; end;
+function Cli(const Action: String; var ExitCode: Integer): Boolean;
+begin
+ Result := Exec(ExpandConstant('{app}\python\python.exe'),
+  '-m director.installed --data-dir "' + DataDir + '" ' + Action,
+  ExpandConstant('{app}\app'), SW_HIDE, ewWaitUntilTerminated, ExitCode);
+end;
+function Note(Parent: TWinControl; Y: Integer; Text: String; Bold: Boolean): TNewStaticText;
+begin
+ Result := TNewStaticText.Create(WizardForm); Result.Parent := Parent;
+ Result.Left := ScaleX(0); Result.Top := ScaleY(Y); Result.Width := Parent.ClientWidth;
+ Result.Height := ScaleY(40); Result.AutoSize := False; Result.WordWrap := True;
+ Result.Caption := Text;
+ if Bold then Result.Font.Style := [fsBold];
+end;
+procedure SelectCode(Sender: TObject);
+begin CodeEdit.SelectAll; end;
+procedure RemovalChanged(Sender: TObject);
+begin
+ if PurgeBox.Checked then begin
+  RemoveStatus.Font.Color := $1C2BC4;
+  RemoveStatus.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.' + #13#10 +
+   'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
+  WizardForm.NextButton.Caption := 'Απεγκατάσταση και διαγραφή';
+ end else begin
+  RemoveStatus.Font.Color := $107C10;
+  RemoveStatus.Caption := 'Τα δεδομένα του Manager διατηρούνται.' + #13#10 +
+    'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
+  WizardForm.NextButton.Caption := 'Απεγκατάσταση';
+ end;
+end;
+function VersionPart(var S: String): Integer;
+var P: Integer; T: String;
+begin
+ P := Pos('.', S); if P = 0 then begin T := S; S := ''; end
+ else begin T := Copy(S,1,P-1); Delete(S,1,P); end;
+ Result := StrToIntDef(T,0);
+end;
+function CompareVersion(A,B: String): Integer;
+var I,X,Y: Integer;
+begin
+ Result := 0;
+ for I := 1 to 3 do begin
+  X := VersionPart(A); Y := VersionPart(B);
+  if X < Y then begin Result := -1; exit; end;
+  if X > Y then begin Result := 1; exit; end;
+ end;
+end;
+procedure InitializeWizard;
+var N: TNewStaticText; Saved: Cardinal;
+begin
+ Existing := FileExists(ExpandConstant('{app}\unins000.exe'));
+ InstalledVersion := '';
+ RegQueryStringValue(HKCU, AppKey, 'DisplayVersion', InstalledVersion);
+ Existing := Existing or (InstalledVersion <> '');
+ ActionPage := CreateCustomPage(wpWelcome, 'Βήμα 1: Εγκατάσταση',
+   'Ο School Intercom Manager θα εγκατασταθεί σε αυτόν τον υπολογιστή.');
+ if Existing then begin
+  ActionPage.Description := 'Βρέθηκε εγκατεστημένος Manager σε αυτόν τον υπολογιστή.';
+  N := Note(ActionPage.Surface,0,'Εγκατεστημένη έκδοση: ' + InstalledVersion,False);
+  UpdateRadio := TNewRadioButton.Create(WizardForm); UpdateRadio.Parent := ActionPage.Surface;
+  UpdateRadio.SetBounds(0,ScaleY(44),ActionPage.SurfaceWidth,ScaleY(23));
+  if CompareVersion(InstalledVersion,'{#AppVersion}') = 0 then UpdateRadio.Caption := 'Επανεγκατάσταση {#AppVersion}'
+  else UpdateRadio.Caption := 'Ενημέρωση σε {#AppVersion}';
+  UpdateRadio.Checked := True; UpdateRadio.Font.Style := [fsBold];
+  N := Note(ActionPage.Surface,70,'Η ταυτότητα, οι αίθουσες, οι υπολογιστές, τα σενάρια και οι ρυθμίσεις διατηρούνται.',False);
+  RemoveRadio := TNewRadioButton.Create(WizardForm); RemoveRadio.Parent := ActionPage.Surface;
+  RemoveRadio.SetBounds(0,ScaleY(120),ActionPage.SurfaceWidth,ScaleY(23));
+  RemoveRadio.Caption := 'Απεγκατάσταση'; RemoveRadio.Font.Style := [fsBold];
+  N := Note(ActionPage.Surface,145,'Αφαιρείται το πρόγραμμα. Τα δεδομένα του Manager διατηρούνται.',False);
+ end else begin
+  N := Note(ActionPage.Surface,0,'Θα εγκατασταθεί ο School Intercom Manager {#AppVersion} για τον λογαριασμό ' + GetUserNameString + '.',False);
+  N := Note(ActionPage.Surface,48,'Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.',False);
+ end;
+ OptionsPage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Επιλογές','Τι θα γίνει επιπλέον κατά την εγκατάσταση;');
+ DesktopBox := TNewCheckBox.Create(WizardForm); DesktopBox.Parent := OptionsPage.Surface;
+ DesktopBox.SetBounds(0,ScaleY(8),OptionsPage.SurfaceWidth,ScaleY(23));
+ DesktopBox.Caption := 'Συντόμευση στην επιφάνεια εργασίας'; DesktopBox.Checked := not HasSwitch('NODESKTOP');
+ AutoBox := TNewCheckBox.Create(WizardForm); AutoBox.Parent := OptionsPage.Surface;
+ AutoBox.SetBounds(0,ScaleY(48),OptionsPage.SurfaceWidth,ScaleY(23));
+ AutoBox.Caption := 'Αυτόματη εκκίνηση με τα Windows'; AutoBox.Checked := not HasSwitch('NOAUTOSTART');
+ N := Note(OptionsPage.Surface,73,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.',False);
+ PrivateBox := TNewCheckBox.Create(WizardForm); PrivateBox.Parent := OptionsPage.Surface;
+ PrivateBox.SetBounds(0,ScaleY(117),OptionsPage.SurfaceWidth,ScaleY(23));
+ PrivateBox.Caption := 'Ορισμός του δικτύου του σχολείου ως ιδιωτικού';
+ PrivateBox.Checked := not HasSwitch('NOPRIVATENET');
+ PrivateHint := Note(OptionsPage.Surface,142,'Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.',False);
+ if Existing then begin
+  if RegQueryDWordValue(HKCU,AppKey,'Desktop',Saved) then DesktopBox.Checked := Saved <> 0;
+  if RegQueryDWordValue(HKCU,AppKey,'AutoStart',Saved) then AutoBox.Checked := Saved <> 0;
+  if RegQueryDWordValue(HKCU,AppKey,'PrivateNet',Saved) then PrivateBox.Checked := Saved <> 0;
+ end;
+ if HasSwitch('NODESKTOP') then DesktopBox.Checked := False;
+ if HasSwitch('NOAUTOSTART') then AutoBox.Checked := False;
+ if HasSwitch('NOPRIVATENET') then PrivateBox.Checked := False;
+ OptionsStatus := Note(OptionsPage.Surface,205,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
+ RemovePage := CreateCustomPage(OptionsPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.');
+ N := Note(RemovePage.Surface,0,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
+ PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;
+ PurgeBox.SetBounds(0,ScaleY(64),RemovePage.SurfaceWidth,ScaleY(23));
+ PurgeBox.Caption := 'Διαγραφή και όλων των δεδομένων του Manager'; PurgeBox.Checked := False;
+ PurgeBox.OnClick := @RemovalChanged;
+ N := Note(RemovePage.Surface,92,'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.',False);
+ RemoveStatus := Note(RemovePage.Surface,160,'',False); RemoveStatus.Height := ScaleY(95);
+ WizardForm.FinishedHeadingLabel.Caption := 'Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε';
+ WizardForm.FinishedLabel.Visible := False;
+ FinishStatus := Note(WizardForm.FinishedPage,74,'',False); FinishStatus.Left := ScaleX(188);
+ FinishStatus.Width := WizardForm.FinishedPage.Width - FinishStatus.Left - ScaleX(20);
+ CodeTitle := Note(WizardForm.FinishedPage,148,'Κωδικός εγκατάστασης για τους Clients',True);
+ CodeTitle.Left := FinishStatus.Left; CodeTitle.Width := FinishStatus.Width; CodeTitle.Alignment := taCenter;
+ CodePanel := TPanel.Create(WizardForm); CodePanel.Parent := WizardForm.FinishedPage;
+ CodePanel.SetBounds(CodeTitle.Left + (CodeTitle.Width-ScaleX(270)) div 2,ScaleY(178),ScaleX(270),ScaleY(44));
+ CodePanel.BevelOuter := bvNone; CodePanel.Color := $ECD8C9;
+ SetWindowRgn(CodePanel.Handle, CreateRoundRectRgn(0,0,CodePanel.Width,CodePanel.Height,ScaleX(20),ScaleY(20)),True);
+ CodeInner := TPanel.Create(WizardForm); CodeInner.Parent := CodePanel;
+ CodeInner.SetBounds(ScaleX(2),ScaleY(2),CodePanel.Width-ScaleX(4),CodePanel.Height-ScaleY(4));
+ CodeInner.BevelOuter := bvNone; CodeInner.Color := $FCF7F3;
+ SetWindowRgn(CodeInner.Handle,CreateRoundRectRgn(0,0,CodeInner.Width,CodeInner.Height,ScaleX(16),ScaleY(16)),True);
+ CodeEdit := TNewEdit.Create(WizardForm); CodeEdit.Parent := CodeInner;
+ CodeEdit.SetBounds(ScaleX(4),ScaleY(8),CodeInner.Width-ScaleX(8),ScaleY(27));
+ SetWindowLong(CodeEdit.Handle,-16,GetWindowLong(CodeEdit.Handle,-16) or 1);
+ CodeEdit.BorderStyle := bsNone; CodeEdit.ReadOnly := True; CodeEdit.Color := $FCF7F3;
+ CodeEdit.Font.Name := 'Consolas'; CodeEdit.Font.Size := 16; CodeEdit.Font.Style := [fsBold];
+ CodeEdit.Font.Color := $804A16; CodeEdit.OnClick := @SelectCode;
+ CodeHint := Note(WizardForm.FinishedPage,230,'Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.',False);
+ CodeHint.Left := CodeTitle.Left; CodeHint.Width := CodeTitle.Width; CodeHint.Alignment := taCenter;
+end;
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+ Result := ((PageID = OptionsPage.ID) and Removing) or ((PageID = RemovePage.ID) and not Removing);
+end;
+procedure CurPageChanged(CurPageID: Integer);
+begin
+ if CurPageID = OptionsPage.ID then WizardForm.NextButton.Caption := 'Εγκατάσταση';
+ if CurPageID = RemovePage.ID then RemovalChanged(nil);
+ if CurPageID = wpFinished then begin
+  if NetworkOK then FinishStatus.Caption := 'Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + 'Το Windows Firewall ρυθμίστηκε.'
+  else begin FinishStatus.Font.Color := $1C2BC4; FinishStatus.Caption := 'Το πρόγραμμα εγκαταστάθηκε.' + #13#10 + 'Δεν ρυθμίστηκε το Windows Firewall. Εκτελέστε ξανά τον εγκαταστάτη.'; end;
+  if not PrivateOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Το δίκτυο δεν ορίστηκε ως ιδιωτικό.';
+  CodeEdit.Text := InstallCodeText;
+  CodePanel.Visible := CodeOK; CodeTitle.Visible := CodeOK; CodeHint.Visible := CodeOK;
+  if not CodeOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Δεν διαβάστηκε ο κωδικός εγκατάστασης. Δείτε το αρχείο καταγραφής.';
+ end;
+end;
+function NextButtonClick(CurPageID: Integer): Boolean;
+var Code: Integer; Args: String;
+begin
+ Result := True;
+ if CurPageID = ActionPage.ID then begin
+  Removing := False; if Existing then Removing := RemoveRadio.Checked;
+  if Existing and (CompareVersion(InstalledVersion,'{#AppVersion}') > 0) then begin
+   MsgBox('Έχει εγκατασταθεί νεότερη έκδοση. Δεν επιτρέπεται υποβάθμιση.',mbError,MB_OK);
+   Result := False;
+  end;
+ end;
+ if CurPageID = RemovePage.ID then begin
+  Args := '/FROMSETUP'; if PurgeBox.Checked then Args := Args + ' /PURGE /CONFIRMED';
+  if Exec(ExpandConstant('{app}\unins000.exe'),Args,'',SW_SHOW,ewWaitUntilTerminated,Code) and (Code = 0) then
+    WizardForm.Close
+  else MsgBox('Η απεγκατάσταση δεν ολοκληρώθηκε.',mbError,MB_OK);
+  Result := False;
+ end;
+end;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Code: Integer; Stamp: String;
+begin
+ Result := '';
+ if Existing then begin
+  if CompareVersion(InstalledVersion,'{#AppVersion}') > 0 then begin Result := 'Δεν επιτρέπεται υποβάθμιση.'; exit; end;
+  if not Cli('stop',Code) or (Code <> 0) then begin
+   Result := 'Ο Manager χρησιμοποιείται σε ανακοίνωση ή σενάριο. Περιμένετε να τελειώσει και δοκιμάστε ξανά.'; exit;
+  end;
+  Stamp := GetDateTimeString('yyyymmdd-hhnnss','', '');
+  if not Cli('snapshot --out "' + ExpandConstant('{app}\pre-update\') + Stamp + '"',Code) or (Code <> 0) then
+   Result := 'Δεν δημιουργήθηκε το τοπικό αντίγραφο πριν από την ενημέρωση.';
+ end;
+end;
+procedure CurStepChanged(CurStep: TSetupStep);
+var Code: Integer; Args, Path: String; S: AnsiString;
+begin
+ if CurStep <> ssPostInstall then exit;
+ Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\app\shared\windows-network.ps1') + '" -Action ManagerInstall';
+ if not PrivateBox.Checked then Args := Args + ' -SkipPrivate';
+#ifdef TestBuild
+ Args := Args + ' -TestRules';
+#endif
+ NetworkOK := ShellExec('runas','powershell.exe',Args,'',SW_HIDE,ewWaitUntilTerminated,Code);
+ if NetworkOK then NetworkOK := (Code = 0) or (Code = 2);
+ PrivateOK := not PrivateBox.Checked or (NetworkOK and (Code = 0));
+ Path := ExpandConstant('{tmp}\manager-code.txt'); DeleteFile(Path);
+ CodeOK := Cli('initialize --out "' + Path + '"',Code) and (Code = 0);
+ if CodeOK then CodeOK := LoadStringFromFile(Path,S);
+ DeleteFile(Path); if CodeOK then InstallCodeText := Trim(String(S));
+ if not CodeOK then RaiseException('Η δημιουργία ή ανάκτηση ταυτότητας και κωδικού απέτυχε. Τα υπάρχοντα δεδομένα διατηρήθηκαν.');
+ Args := 'configure'; if AutoBox.Checked then Args := Args + ' --autostart';
+ if not Cli(Args,Code) or (Code <> 0) then RaiseException('Η αποθήκευση ρυθμίσεων Manager απέτυχε.');
+ if not AutoBox.Checked then RegDeleteValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run',RunName(''));
+ if not DesktopBox.Checked then DeleteFile(ExpandConstant('{userdesktop}\School Intercom Manager.lnk'));
+ RegWriteDWordValue(HKCU,AppKey,'Desktop',Ord(DesktopBox.Checked));
+ RegWriteDWordValue(HKCU,AppKey,'AutoStart',Ord(AutoBox.Checked));
+ RegWriteDWordValue(HKCU,AppKey,'PrivateNet',Ord(PrivateBox.Checked));
+end;
+[Run]
+Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; Description: "Άνοιγμα του School Intercom Manager"; Flags: nowait postinstall skipifsilent runasoriginaluser
+[Code]
+function InitializeUninstall: Boolean;
+var Code: Integer;
+begin
+ Result := Cli('stop',Code) and (Code = 0);
+ if not Result then MsgBox('Ο Manager χρησιμοποιείται σε ανακοίνωση ή σενάριο. Περιμένετε να τελειώσει.',mbError,MB_OK);
+end;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var Code: Integer; Purge: Boolean;
+begin
+ if CurUninstallStep <> usUninstall then exit;
+ Purge := HasSwitch('PURGE');
+ if not HasSwitch('FROMSETUP') and not UninstallSilent then
+  Purge := MsgBox('Διαγραφή και όλων των δεδομένων του Manager;' + #13#10 +
+    'Χωρίς backup δεν επανέρχονται. Όχι: τα δεδομένα διατηρούνται.',mbConfirmation,MB_YESNO or MB_DEFBUTTON2) = IDYES;
+ if Purge and (not Cli('purge --yes',Code) or (Code <> 0)) then
+  RaiseException('Τα δεδομένα δεν διαγράφηκαν. Η απεγκατάσταση σταματά.');
+ if not ShellExec('runas','powershell.exe','-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+   ExpandConstant('{app}\app\shared\windows-network.ps1') + '" -Action ManagerRemove'
+#ifdef TestBuild
+ + ' -TestRules'
+#endif
+ ,'',SW_HIDE,ewWaitUntilTerminated,Code) or (Code <> 0) then
+  SuppressibleMsgBox('Οι κανόνες Firewall δεν αφαιρέθηκαν. Δεν δόθηκαν τα απαραίτητα δικαιώματα.',mbInformation,MB_OK,IDOK);
+end;

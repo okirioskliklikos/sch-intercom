@@ -51,13 +51,13 @@ UninstallDisplayIcon={app}\app.ico
 #endif
 
 [Languages]
-#if FileExists(AddBackslash(CompilerPath) + "Languages\Greek.isl")
-Name: "el"; MessagesFile: "compiler:Languages\Greek.isl"
-#else
-Name: "el"; MessagesFile: "compiler:Default.isl"
+#if !FileExists(SourcePath + "Greek.isl")
+ #error "Λείπει το installer/Greek.isl"
 #endif
+Name: "el"; MessagesFile: "Greek.isl"
 
 [Tasks]
+Name: "privatenet"; Description: "Ορισμός του δικτύου του σχολείου ως ιδιωτικού"
 Name: "defender"; Description: "Εξαίρεση του φακέλου στο Windows Defender (ζητά κωδικό διαχειριστή, μία φορά)"; Flags: unchecked
 
 [Files]
@@ -540,6 +540,13 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if CurPageID = wpSelectTasks then
+  begin
+    WizardForm.PageNameLabel.Caption := 'Βήμα 4: Επιπλέον ενέργειες';
+    WizardForm.PageDescriptionLabel.Caption := 'Τι θα γίνει επιπλέον κατά την εγκατάσταση;';
+    WizardForm.TasksListLabel.Caption := '';
+    if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');
+  end;
   if CurPageID = CodePage.ID then
   begin
     ShowFound;
@@ -659,6 +666,19 @@ begin
   if not Exec(Python(False), Args, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
     SuppressibleMsgBox('Η ρύθμιση του Client απέτυχε (κωδικός ' + IntToStr(Code) + '). Δείτε το log της εγκατάστασης.',
       mbError, MB_OK, IDOK);
+
+  if not HasSwitch('NOPRIVATENET') and (WizardSilent or WizardIsTaskSelected('privatenet')) then
+  begin
+    if not ShellExec('runas', 'powershell.exe',
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+        ExpandConstant('{app}\versions\{#AppVersion}\app\shared\windows-network.ps1') + '" -Action Private',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    begin
+      Log('Το δίκτυο δεν ορίστηκε ως ιδιωτικό.');
+      WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 +
+        'Το δίκτυο δεν ορίστηκε ως ιδιωτικό. Η εγκατάσταση του Client ολοκληρώθηκε.';
+    end;
+  end;
 
   if WizardIsTaskSelected('defender') or HasSwitch('DEFENDER') then
   begin

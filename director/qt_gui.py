@@ -869,6 +869,12 @@ class DirectorWindow(QMainWindow):
         if self.role is not None:
             self._build_role_bars(layout)
         self._build_capacity_bars(layout)
+        self.network_bar = NoticeBar("alarm")
+        self.network_bar.set_text("Το δίκτυο αυτού του υπολογιστή είναι <b>δημόσιο</b>. "
+                                  "Οι αίθουσες δεν μπορούν να συνδεθούν.")
+        self.network_button = self.network_bar.add_button(
+            action_button("Ορισμός ως ιδιωτικού…", "secondaryAction"))
+        layout.addWidget(self.network_bar)
 
         self.pages = QStackedWidget()
         self.page_keys = ["home"]
@@ -2292,8 +2298,22 @@ def run_qt_gui(args, *, accept_clients, stream_microphone, enrollment=None, trus
                          updates=updates, approvals=approvals, event_log=event_log)
     try:
         window = runtime.start()
-        window.show()
-        app.exec()
+        from director.qt_installed import InstalledControl, NetworkNotice
+        runtime.installed_control = InstalledControl(runtime)
+        network_notice = None
+        import os
+        if os.name == 'nt':
+            network_notice = NetworkNotice(window.network_bar, window.network_button)
+        if getattr(args, 'tray', False) and QSystemTrayIcon.isSystemTrayAvailable():
+            window.set_close_to_tray(True)
+            window.hide()
+            app.setQuitOnLastWindowClosed(False)
+        else:
+            window.show()
+        try:
+            app.exec()
+        finally:
+            if network_notice is not None: network_notice.close()
     finally:
         runtime.shutdown()
     return runtime.restart_requested
