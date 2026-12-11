@@ -544,7 +544,7 @@ begin
   begin
     WizardForm.PageNameLabel.Caption := 'Βήμα 4: Επιπλέον ενέργειες';
     WizardForm.PageDescriptionLabel.Caption := 'Τι θα γίνει επιπλέον κατά την εγκατάσταση;';
-    WizardForm.TasksListLabel.Caption := '';
+    WizardForm.SelectTasksLabel.Caption := '';
     if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');
   end;
   if CurPageID = CodePage.ID then

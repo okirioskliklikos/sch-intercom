@@ -20,10 +20,15 @@ def main():
         write_icon(tree/'app.ico')
         from shared.ui.installer_assets import write_assets
         write_assets(tree)
+        failures = []
         for role in ('client','manager'):
-            subprocess.run([str(compiler),'/DAppVersion=1.0.0',f'/DSourceDir={tree}',f'/O{work}',
-                            str(ROOT/f'installer/sch-intercom-{role}.iss')],check=True)
+            result = subprocess.run([str(compiler),'/DAppVersion=1.0.0',f'/DSourceDir={tree}',f'/O{work}',
+                            str(ROOT/f'installer/sch-intercom-{role}.iss')])
+            if result.returncode:
+                failures.append(role)
+                continue
             print(f'PASS: μεταγλώττιση {role}',flush=True)
+        if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))
     print('ΣΥΝΟΛΟ 2/2 PASS (μόνο μεταγλώττιση)')
 
 if __name__=='__main__':main()
