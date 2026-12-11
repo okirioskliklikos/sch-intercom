@@ -10,8 +10,6 @@ jobs:
   compile:
     runs-on: windows-latest
     timeout-minutes: 15
-    env:
-      SCH_CAPTURE_INSTALLER: '${{ runner.temp }}\manager-screenshots'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +17,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install ".[gui]" pytest psutil
       - shell: pwsh
+        env:
+          SCH_CAPTURE_INSTALLER: '${{ runner.temp }}\manager-screenshots'
         run: |
           $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) {

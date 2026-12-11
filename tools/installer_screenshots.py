@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import time
 from PIL import ImageGrab
+import psutil
 
 
 def capture(setup: Path, folder: Path) -> None:
@@ -16,10 +17,13 @@ def capture(setup: Path, folder: Path) -> None:
     process=subprocess.Popen([str(setup),'/NORESTART'])
     def windows():
         found=[]
+        pids={process.pid}
+        try:pids.update(child.pid for child in psutil.Process(process.pid).children(recursive=True))
+        except psutil.Error:pass
         @CALLBACK
         def visit(hwnd,_):
             pid=wintypes.DWORD();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-            if pid.value==process.pid and user.IsWindowVisible(hwnd):found.append(hwnd)
+            if pid.value in pids and user.IsWindowVisible(hwnd):found.append(hwnd)
             return True
         user.EnumWindows(visit,0)
         return found
