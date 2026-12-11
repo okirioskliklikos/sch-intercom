@@ -71,6 +71,11 @@ var
  CodeEdit: TNewEdit;
  Existing, Removing, NetworkOK, PrivateOK, CodeOK: Boolean;
  InstalledVersion, InstallCodeText: String;
+ UninstallChoice: Boolean;
+ UninstallDialog: TSetupForm;
+ UninstallDelete: TNewCheckBox;
+ UninstallNotice: TNewStaticText;
+ UninstallAccept: TNewButton;
 
 function CreateRoundRectRgn(X1,Y1,X2,Y2,X3,Y3: Integer): Integer;
  external 'CreateRoundRectRgn@gdi32.dll stdcall';
@@ -299,7 +304,7 @@ begin
   end;
  end;
  if CurPageID = RemovePage.ID then begin
-  Args := '/FROMSETUP'; if PurgeBox.Checked then Args := Args + ' /PURGE /CONFIRMED';
+  Args := '/SILENT /FROMSETUP'; if PurgeBox.Checked then Args := Args + ' /PURGE /CONFIRMED';
   if Exec(ExpandConstant('{app}\unins000.exe'),Args,'',SW_SHOW,ewWaitUntilTerminated,Code) and (Code = 0) then
     WizardForm.Close
   else MsgBox('Η απεγκατάσταση δεν ολοκληρώθηκε.',mbError,MB_OK);
@@ -342,6 +347,7 @@ begin
  if not AutoBox.Checked then RegDeleteValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run',RunName(''));
  if not DesktopBox.Checked then DeleteFile(ExpandConstant('{userdesktop}\{#ManagerLinkName}.lnk'));
  RegWriteStringValue(HKCU,AppKey,'ManagerDataDir',DataDir);
+ RegWriteStringValue(HKCU,AppKey,'UninstallString','"' + ExpandConstant('{uninstallexe}') + '" /SILENT /INTERACTIVE');
  RegWriteDWordValue(HKCU,AppKey,'Desktop',Ord(DesktopBox.Checked));
  RegWriteDWordValue(HKCU,AppKey,'AutoStart',Ord(AutoBox.Checked));
  RegWriteDWordValue(HKCU,AppKey,'PrivateNet',Ord(PrivateBox.Checked));
@@ -349,9 +355,74 @@ end;
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "{code:LaunchArgs}"; WorkingDir: "{app}\app"; Description: "Άνοιγμα του School Intercom Manager"; Flags: nowait postinstall skipifsilent runasoriginaluser
 [Code]
-function InitializeUninstall: Boolean;
-var Code: Integer;
+procedure UninstallChoiceChanged(Sender: TObject);
 begin
+ if UninstallDelete.Checked then begin
+  UninstallNotice.Font.Color := $1C2BC4;
+  UninstallNotice.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.' + #13#10 +
+    'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
+  UninstallAccept.Caption := 'Απεγκατάσταση και διαγραφή';
+  UninstallAccept.Width := ScaleX(185);
+ end else begin
+  UninstallNotice.Font.Color := $107C10;
+  UninstallNotice.Caption := 'Τα δεδομένα του Manager διατηρούνται.' + #13#10 +
+    'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
+  UninstallAccept.Caption := 'Απεγκατάσταση'; UninstallAccept.Width := ScaleX(108);
+ end;
+ UninstallAccept.Left := UninstallDialog.ClientWidth - ScaleX(115) - UninstallAccept.Width;
+end;
+function InitializeUninstall: Boolean;
+var Code: Integer; Heading, Detail: TNewStaticText; CancelButton: TNewButton; Footer, Separator: TPanel; Symbol: TBitmapImage;
+begin
+ Result := False;
+ UninstallChoice := HasSwitch('PURGE');
+ if not HasSwitch('FROMSETUP') and (HasSwitch('INTERACTIVE') or not UninstallSilent) then begin
+  UninstallDialog := CreateCustomForm;
+  try
+   UninstallDialog.Caption := 'Απεγκατάσταση - School Intercom Manager';
+   UninstallDialog.ClientWidth := ScaleX(593); UninstallDialog.ClientHeight := ScaleY(434);
+   UninstallDialog.Color := clWhite;
+   Heading := TNewStaticText.Create(UninstallDialog); Heading.Parent := UninstallDialog;
+   Heading.SetBounds(ScaleX(16),ScaleY(14),ScaleX(550),ScaleY(24));
+   Heading.Caption := 'Βήμα 2: Απεγκατάσταση'; Heading.Font.Style := [fsBold];
+   Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
+   Detail.SetBounds(ScaleX(16),ScaleY(38),ScaleX(510),ScaleY(22));
+   Detail.Caption := 'Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.';
+   Separator := TPanel.Create(UninstallDialog); Separator.Parent := UninstallDialog;
+   Separator.SetBounds(0,ScaleY(89),UninstallDialog.ClientWidth,ScaleY(1));
+   Separator.BevelOuter := bvNone; Separator.Color := $D4D4D4;
+   Symbol := TBitmapImage.Create(UninstallDialog); Symbol.Parent := UninstallDialog;
+   Symbol.SetBounds(ScaleX(534),ScaleY(10),ScaleX(48),ScaleY(48)); Symbol.Stretch := True;
+   Symbol.Bitmap.LoadFromFile(ExpandConstant('{app}\manager-trash.bmp'));
+   Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
+   Detail.SetBounds(ScaleX(40),ScaleY(112),ScaleX(514),ScaleY(46)); Detail.AutoSize := False; Detail.WordWrap := True;
+   Detail.Caption := 'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.';
+   UninstallDelete := TNewCheckBox.Create(UninstallDialog); UninstallDelete.Parent := UninstallDialog;
+   UninstallDelete.SetBounds(ScaleX(40),ScaleY(176),ScaleX(514),ScaleY(24));
+   UninstallDelete.Caption := 'Διαγραφή και όλων των δεδομένων του Manager';
+   UninstallDelete.Font.Style := [fsBold]; UninstallDelete.Checked := False;
+   UninstallDelete.OnClick := @UninstallChoiceChanged;
+   Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
+   Detail.SetBounds(ScaleX(60),ScaleY(204),ScaleX(490),ScaleY(42)); Detail.AutoSize := False; Detail.WordWrap := True;
+   Detail.Caption := 'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.'; Detail.Font.Color := $555555;
+   UninstallNotice := TNewStaticText.Create(UninstallDialog); UninstallNotice.Parent := UninstallDialog;
+   UninstallNotice.SetBounds(ScaleX(40),ScaleY(270),ScaleX(514),ScaleY(96));
+   UninstallNotice.AutoSize := False; UninstallNotice.WordWrap := True;
+   Footer := TPanel.Create(UninstallDialog); Footer.Parent := UninstallDialog;
+   Footer.SetBounds(0,ScaleY(386),UninstallDialog.ClientWidth,ScaleY(48)); Footer.BevelOuter := bvNone; Footer.Color := $F0F0F0;
+   CancelButton := TNewButton.Create(UninstallDialog); CancelButton.Parent := Footer;
+   CancelButton.SetBounds(ScaleX(494),ScaleY(14),ScaleX(75),ScaleY(23));
+   CancelButton.Caption := 'Ακύρωση'; CancelButton.ModalResult := mrCancel; CancelButton.Cancel := True;
+   UninstallAccept := TNewButton.Create(UninstallDialog); UninstallAccept.Parent := Footer;
+   UninstallAccept.SetBounds(ScaleX(370),ScaleY(14),ScaleX(108),ScaleY(23));
+   UninstallAccept.ModalResult := mrOk; UninstallAccept.Default := True;
+   UninstallChoiceChanged(nil);
+   if UninstallDialog.ShowModal <> mrOk then exit;
+   UninstallChoice := UninstallDelete.Checked;
+  finally
+   UninstallDialog.Free;
+  end;
+ end;
  Result := Cli('stop',Code) and (Code = 0);
  if not Result then MsgBox('Ο Manager χρησιμοποιείται σε ανακοίνωση ή σενάριο. Περιμένετε να τελειώσει.',mbError,MB_OK);
 end;
@@ -359,10 +430,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Code: Integer; Purge: Boolean;
 begin
  if CurUninstallStep <> usUninstall then exit;
- Purge := HasSwitch('PURGE');
- if not HasSwitch('FROMSETUP') and not UninstallSilent then
-  Purge := MsgBox('Διαγραφή και όλων των δεδομένων του Manager;' + #13#10 +
-    'Χωρίς backup δεν επανέρχονται. Όχι: τα δεδομένα διατηρούνται.',mbConfirmation,MB_YESNO or MB_DEFBUTTON2) = IDYES;
+ Purge := UninstallChoice;
  if Purge and (not Cli('purge --yes',Code) or (Code <> 0)) then
   RaiseException('Τα δεδομένα δεν διαγράφηκαν. Η απεγκατάσταση σταματά.');
  if not ShellExec('runas','powershell.exe','-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
