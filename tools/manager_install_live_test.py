@@ -43,8 +43,12 @@ def main(argv=None):
                 f'/DManagerAppId={TEST_ID}','/DTestBuild',f'/O{base}',str(ROOT/'installer/sch-intercom-manager.iss')],check=True,capture_output=True)
             setups[version]=base/f'sch-intercom-manager-{version}.exe'
     def install(version):
-        subprocess.run([str(setups[version]),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
-            f'/DIR={home}',f'/DATADIR={data}',f'/RUNNAME={RUN_NAME}','/NODESKTOP','/NOPRIVATENET'],check=True,timeout=300)
+        log=base/f'setup-{version}-{time.time_ns()}.log'
+        result=subprocess.run([str(setups[version]),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
+            f'/DIR={home}',f'/DATADIR={data}',f'/RUNNAME={RUN_NAME}',f'/LOG={log}','/NODESKTOP','/NOPRIVATENET'],timeout=300)
+        if result.returncode:
+            print(log.read_text(encoding='utf-8-sig',errors='replace')[-8000:] if log.exists() else 'Δεν γράφτηκε log setup',flush=True)
+            raise RuntimeError(f'Το setup επέστρεψε {result.returncode}')
         return (home/'unins000.exe').exists()
     def identity():
         cert=data/'tls/director-tls.crt'
@@ -79,7 +83,7 @@ def main(argv=None):
         step('Διατήρηση ταυτότητας και τοπικό αντίγραφο ενημέρωσης',lambda:identity()==before and any((home/'pre-update').iterdir()))
         step('Αυτόματη εκκίνηση με --tray',start_tray)
         step('Κανονικός τερματισμός χωρίς kill',lambda:cli('stop').returncode==0)
-        if manager is not None:manager.wait(timeout=15)
+        if manager is not None:step('Η διεργασία Manager έκλεισε',lambda:manager.wait(timeout=30)==0)
         def uninstall():
             subprocess.run([str(home/'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],check=True,timeout=300)
             return not (home/'unins000.exe').exists() and identity()==before

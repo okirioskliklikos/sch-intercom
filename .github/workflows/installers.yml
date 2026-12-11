@@ -55,3 +55,11 @@ jobs:
         run: python tools/manager_build_check.py --version 1.0.0
       - name: Run real isolated Manager installer tests
         run: python tools/manager_install_live_test.py --tree dist/manager-release/1.0.0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manager-install-logs
+          path: |
+            ${{ runner.temp }}/sch-manager-install-*/*.log
+            ${{ runner.temp }}/sch-manager-install-*/program/logs/*.log
+          if-no-files-found: ignore
