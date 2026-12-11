@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import sys
+import os
 
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
@@ -30,6 +31,9 @@ def main():
                 failures.append(role)
                 continue
             print(f'PASS: μεταγλώττιση {role}',flush=True)
+            if role == 'manager' and os.environ.get('SCH_CAPTURE_INSTALLER'):
+                from tools.installer_screenshots import capture
+                capture(Path(work)/'sch-intercom-manager-1.0.0.exe', Path(os.environ['SCH_CAPTURE_INSTALLER']))
         if failures: raise SystemExit('FAIL μεταγλώττισης: ' + ', '.join(failures))
     print('ΣΥΝΟΛΟ 2/2 PASS (μόνο μεταγλώττιση)')
 

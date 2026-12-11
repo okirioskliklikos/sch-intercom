@@ -10,6 +10,8 @@ jobs:
   compile:
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      SCH_CAPTURE_INSTALLER: '${{ runner.temp }}\manager-screenshots'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,3 +31,9 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           PYTHONUTF8: '1'
         run: python -m pytest -q tests/test_manager_installer.py tests/test_manager_installed_qt.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manager-installer-screenshots
+          path: '${{ runner.temp }}/manager-screenshots/*.png'
+          if-no-files-found: warn
