@@ -347,11 +347,11 @@ Manager/Client σε staging πριν διαθέσει τα τελικά αρχε
 Οι παλιές sounds/scenarios είναι κοινοί φάκελοι: διατηρούνται όταν εντοπίζεται ο άλλος ρόλος,
 ώστε να μη χαθούν δικά του δεδομένα. Backup και σύνδεσμοι προς εξωτερικούς φακέλους διατηρούνται.
 
-Δοκιμάστηκε: 85 στοχευμένοι έλεγχοι Python/Qt offscreen επιτυχείς, περιλαμβανομένων 18 νέων
+Δοκιμάστηκε: 86 στοχευμένοι έλεγχοι Python/Qt offscreen επιτυχείς, περιλαμβανομένων 19 νέων
 ελέγχων ταυτότητας/κωδικού, αποτυχίας μερικής ταυτότητας, διαγραφής, backup, ρυθμίσεων και
-αιτημάτων stop σε Live/σενάριο. Η πλήρης σουίτα και η σύγκριση αστοχιών με dev εκκρεμούν.
-Προστέθηκε Windows CI μόνο για μεταγλώττιση πραγματικών .iss με dummy payload (όχι εγκατάσταση).
-Δεν επιβεβαιώθηκαν ακόμη Windows compilation, πραγματικό UAC/Firewall/DPAPI/autostart/ήχος,
+αιτημάτων stop σε Live/σενάριο. Η πλήρης σουίτα έδωσε 1179 PASS, 6 FAIL, 2 SKIP και 229 subtests. Και οι 6 αστοχίες αναπαράχθηκαν στο αμετάβλητο dev/603cf6b: authenticated_admission, client_credentials, client_install (pipe supervisor), discovery (broadcast), registry_sync, sounds (λείπει PortAudio).
+Προστέθηκε Windows CI για μεταγλώττιση πραγματικών .iss με dummy payload, 19 ελέγχους λογικής και στιγμιότυπα των πρώτων δύο σελίδων πριν από εγκατάσταση.
+Windows CI στο 3f5bc83: μεταγλώττιση Client/Manager 2/2 PASS και 19 νέοι έλεγχοι Python/Qt PASS, μαζί με DPAPI ταυτότητας. Δεν επιβεβαιώθηκαν πραγματικό setup/UAC/Firewall/autostart/ήχος,
 πραγματικά screenshots ή πιστή οπτική αντιστοίχιση. Δεν είναι ακόμη έτοιμο για merge.
 
 Πραγματικές δοκιμές: tools/manager_install_live_test.ps1 -Tree <δέντρο-manager-release>,
@@ -359,5 +359,5 @@ Manager/Client σε staging πριν διαθέσει τα τελικά αρχε
 tools/manager_install_live_test.sh για κοινή λογική στο Linux. Τα πραγματικά Windows tests
 παραμένουν προς εκτέλεση από τον χρήστη. Η άρνηση UAC, επανεκκίνηση Windows και Public → Private
 χρειάζονται επιπλέον επαλήθευση σε απομονωμένο Windows περιβάλλον.
-Greek.isl: αυτούσια μετάφραση από jrsoftware/issrc/Files/Languages/Unofficial/Greek.isl,
+Greek.isl: μετάφραση (μόνο κανονικοποίηση whitespace/BOM) από jrsoftware/issrc/Files/Languages/Unofficial/Greek.isl,
 λήψη 11/12/2026, UTF-8 BOM, με διατήρηση των αναφορών μεταφραστών.

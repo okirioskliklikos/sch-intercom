@@ -114,6 +114,12 @@ begin
 end;
 procedure SelectCode(Sender: TObject);
 begin CodeEdit.SelectAll; end;
+procedure LayoutButtons(Width: Integer);
+begin
+ WizardForm.NextButton.Width := ScaleX(Width);
+ WizardForm.NextButton.Left := WizardForm.CancelButton.Left - ScaleX(16) - WizardForm.NextButton.Width;
+ WizardForm.BackButton.Left := WizardForm.NextButton.Left - ScaleX(10) - WizardForm.BackButton.Width;
+end;
 procedure RemovalChanged(Sender: TObject);
 begin
  if PurgeBox.Checked then begin
@@ -121,11 +127,13 @@ begin
   RemoveStatus.Caption := 'Τα δεδομένα θα διαγραφούν οριστικά.' + #13#10 +
    'Χωρίς backup δεν επανέρχονται και οι Clients δεν θα συνδέονται σε νέο Manager. Για backup: Ακύρωση, και στον Manager Ρυθμίσεις → Συντήρηση → Δημιουργία backup.';
   WizardForm.NextButton.Caption := 'Απεγκατάσταση και διαγραφή';
+  LayoutButtons(185);
  end else begin
   RemoveStatus.Font.Color := $107C10;
   RemoveStatus.Caption := 'Τα δεδομένα του Manager διατηρούνται.' + #13#10 +
     'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
   WizardForm.NextButton.Caption := 'Απεγκατάσταση';
+  LayoutButtons(108);
  end;
 end;
 function VersionPart(var S: String): Integer;
@@ -176,16 +184,17 @@ begin
  OptionsPage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Επιλογές','Τι θα γίνει επιπλέον κατά την εγκατάσταση;');
  DesktopBox := TNewCheckBox.Create(WizardForm); DesktopBox.Parent := OptionsPage.Surface;
  DesktopBox.SetBounds(0,ScaleY(8),OptionsPage.SurfaceWidth,ScaleY(23));
- DesktopBox.Caption := 'Συντόμευση στην επιφάνεια εργασίας'; DesktopBox.Checked := not HasSwitch('NODESKTOP');
+ DesktopBox.Caption := 'Συντόμευση στην επιφάνεια εργασίας'; DesktopBox.Checked := not HasSwitch('NODESKTOP'); DesktopBox.Font.Style := [fsBold];
  AutoBox := TNewCheckBox.Create(WizardForm); AutoBox.Parent := OptionsPage.Surface;
  AutoBox.SetBounds(0,ScaleY(48),OptionsPage.SurfaceWidth,ScaleY(23));
- AutoBox.Caption := 'Αυτόματη εκκίνηση με τα Windows'; AutoBox.Checked := not HasSwitch('NOAUTOSTART');
+ AutoBox.Caption := 'Αυτόματη εκκίνηση με τα Windows'; AutoBox.Checked := not HasSwitch('NOAUTOSTART'); AutoBox.Font.Style := [fsBold];
  N := Note(OptionsPage.Surface,73,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.',False);
  PrivateBox := TNewCheckBox.Create(WizardForm); PrivateBox.Parent := OptionsPage.Surface;
  PrivateBox.SetBounds(0,ScaleY(117),OptionsPage.SurfaceWidth,ScaleY(23));
  PrivateBox.Caption := 'Ορισμός του δικτύου του σχολείου ως ιδιωτικού';
- PrivateBox.Checked := not HasSwitch('NOPRIVATENET');
+ PrivateBox.Checked := not HasSwitch('NOPRIVATENET'); PrivateBox.Font.Style := [fsBold];
  PrivateHint := Note(OptionsPage.Surface,142,'Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.',False);
+ PrivateHint.Font.Color := $555555;
  if Existing then begin
   if RegQueryDWordValue(HKCU,AppKey,'Desktop',Saved) then DesktopBox.Checked := Saved <> 0;
   if RegQueryDWordValue(HKCU,AppKey,'AutoStart',Saved) then AutoBox.Checked := Saved <> 0;
@@ -199,7 +208,7 @@ begin
  N := Note(RemovePage.Surface,0,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
  PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;
  PurgeBox.SetBounds(0,ScaleY(64),RemovePage.SurfaceWidth,ScaleY(23));
- PurgeBox.Caption := 'Διαγραφή και όλων των δεδομένων του Manager'; PurgeBox.Checked := False;
+ PurgeBox.Caption := 'Διαγραφή και όλων των δεδομένων του Manager'; PurgeBox.Checked := False; PurgeBox.Font.Style := [fsBold];
  PurgeBox.OnClick := @RemovalChanged;
  N := Note(RemovePage.Surface,92,'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.',False);
  RemoveStatus := Note(RemovePage.Surface,160,'',False); RemoveStatus.Height := ScaleY(95);
@@ -235,10 +244,12 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
  if CurPageID = OptionsPage.ID then begin
   WizardForm.NextButton.Caption := 'Εγκατάσταση';
+  LayoutButtons(108);
   ExtractTemporaryFile('manager-list.bmp');
   WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-list.bmp'));
  end;
  if CurPageID = ActionPage.ID then begin
+  LayoutButtons(75);
   ExtractTemporaryFile('manager-box.bmp');
   WizardForm.WizardSmallBitmapImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-box.bmp'));
  end;
@@ -272,6 +283,7 @@ var Code: Integer; Args: String;
 begin
  Result := True;
  if CurPageID = ActionPage.ID then begin
+  LayoutButtons(75);
   Removing := False; if Existing then Removing := RemoveRadio.Checked;
   if Existing and (CompareVersion(InstalledVersion,'{#AppVersion}') > 0) then begin
    MsgBox('Έχει εγκατασταθεί νεότερη έκδοση. Δεν επιτρέπεται υποβάθμιση.',mbError,MB_OK);
