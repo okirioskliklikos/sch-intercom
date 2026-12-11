@@ -96,13 +96,17 @@ def main(argv=None):
         step('Απεγκατάσταση με διατήρηση δεδομένων',uninstall)
         step('Οι δοκιμαστικοί κανόνες Firewall αφαιρέθηκαν',lambda:firewall_present(False))
         def client_purge():
-            from shared.owned_data import purge_owned
-            (data/'client.json').write_text('{}');purge_owned(data,'client');return identity()==before
+            from client.ctl import purge
+            from client.install_paths import Layout
+            (data/'client.json').write_text('{}');purge(Layout(home,data));return identity()==before
         step('Client purge διατηρεί Manager',client_purge)
         def manager_purge():
-            from shared.owned_data import purge_owned
+            install('1.0.1')
             (data/'client.json').write_text('{}');(data/'backup.sicb').write_text('test')
-            purge_owned(data,'manager')
+            subprocess.run([str(home/'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PURGE'],check=True,timeout=300)
+            deadline=time.monotonic()+90
+            while (home/'unins000.exe').exists() and time.monotonic()<deadline:
+                time.sleep(.25)
             return not (data/'tls').exists() and (data/'client.json').exists() and (data/'backup.sicb').exists()
         step('Διαγραφή δεδομένων Manager διατηρεί Client και backup',manager_purge)
     finally:

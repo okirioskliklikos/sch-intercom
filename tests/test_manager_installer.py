@@ -86,6 +86,14 @@ class ManagerInstallTests(unittest.TestCase):
             self.assertFalse(installed.wait_stop(self.base,timeout=.01))
         self.assertFalse((self.base/'manager-control.json').exists())
 
+    def test_client_purge_requires_graceful_stop(self):
+        from client import ctl
+        from client.install_paths import Layout
+        file=self.write('client.json')
+        with mock.patch.object(ctl,'stop',return_value=False):
+            with self.assertRaises(ValueError):ctl.purge(Layout(self.base.parent/'program',self.base))
+        self.assertTrue(file.exists())
+
     def test_network_action_allowlist(self):
         self.assertEqual(windows_network.command('Query')[-1],'Query')
         with self.assertRaises(ValueError):windows_network.command('Remove-All')
