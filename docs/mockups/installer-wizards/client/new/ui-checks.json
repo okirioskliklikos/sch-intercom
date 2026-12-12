@@ -11,7 +11,9 @@
       "Τι θέλετε να κάνετε με τον School Intercom Client;",
       "",
       "",
-      "Θα εγκατασταθεί ο School Intercom Client 1.0.0 σε αυτόν τον υπολογιστή.",
+      " σε αυτόν τον υπολογιστή.",
+      "School Intercom Client 1.0.0",
+      "Θα εγκατασταθεί ο ",
       "Εγκατάσταση",
       "Επόμενο >",
       "Ακύρωση"
@@ -125,7 +127,8 @@
           39,
           529,
           55
-        ]
+        ],
+        "font_weight": 700
       },
       {
         "text": "Τι θέλετε να κάνετε με τον School Intercom Client;",
@@ -135,7 +138,8 @@
           57,
           529,
           73
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "",
@@ -158,14 +162,37 @@
         ]
       },
       {
-        "text": "Θα εγκατασταθεί ο School Intercom Client 1.0.0 σε αυτόν τον υπολογιστή.",
+        "text": " σε αυτόν τον υπολογιστή.",
+        "class": "TNewStaticText",
+        "rect": [
+          321,
+          130,
+          465,
+          146
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "School Intercom Client 1.0.0",
+        "class": "TNewStaticText",
+        "rect": [
+          163,
+          130,
+          321,
+          146
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Θα εγκατασταθεί ο ",
         "class": "TNewStaticText",
         "rect": [
           58,
           130,
-          557,
+          163,
           146
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "Εγκατάσταση",
@@ -199,10 +226,14 @@
       }
     ],
     "layout_checks": [
+      {
+        "bold_product": "School Intercom Client 1.0.0",
+        "weight": 700
+      },
       "header aligned",
       {
         "choice": "Εγκατάσταση",
-        "hint": "Θα εγκατασταθεί ο School Intercom Client 1.0.0 σε αυτόν τον υπολογιστή.",
+        "hint": "Θα εγκατασταθεί ο ",
         "indent": 17,
         "gap": 2,
         "gray": "#555555"
@@ -340,7 +371,8 @@
           39,
           529,
           55
-        ]
+        ],
+        "font_weight": 700
       },
       {
         "text": "Πού βρίσκεται ο Manager του σχολείου;",
@@ -350,7 +382,8 @@
           57,
           529,
           73
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "",
@@ -420,7 +453,8 @@
           129,
           557,
           145
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "",

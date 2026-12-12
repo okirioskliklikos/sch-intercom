@@ -12,7 +12,10 @@
       "",
       "",
       "Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.",
-      "Θα εγκατασταθεί ο School Intercom Manager 1.0.0 για τον λογαριασμό runneradmin.",
+      "runneradmin.",
+      " για τον λογαριασμό ",
+      "School Intercom Manager 1.0.0",
+      "Θα εγκατασταθεί ο ",
       "Επόμενο >",
       "Ακύρωση"
     ],
@@ -128,7 +131,8 @@
           39,
           529,
           55
-        ]
+        ],
+        "font_weight": 700
       },
       {
         "text": "Ο School Intercom Manager θα εγκατασταθεί σε αυτόν τον υπολογιστή.",
@@ -138,7 +142,8 @@
           57,
           529,
           73
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "",
@@ -168,17 +173,52 @@
           127,
           557,
           158
-        ]
+        ],
+        "font_weight": 400
       },
       {
-        "text": "Θα εγκατασταθεί ο School Intercom Manager 1.0.0 για τον λογαριασμό runneradmin.",
+        "text": "runneradmin.",
+        "class": "TNewStaticText",
+        "rect": [
+          433,
+          103,
+          509,
+          119
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": " για τον λογαριασμό ",
+        "class": "TNewStaticText",
+        "rect": [
+          321,
+          103,
+          433,
+          119
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "School Intercom Manager 1.0.0",
+        "class": "TNewStaticText",
+        "rect": [
+          146,
+          103,
+          321,
+          119
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Θα εγκατασταθεί ο ",
         "class": "TNewStaticText",
         "rect": [
           41,
           103,
-          557,
+          146,
           119
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "Επόμενο >",
@@ -202,6 +242,14 @@
       }
     ],
     "layout_checks": [
+      {
+        "bold_product": "School Intercom Manager 1.0.0",
+        "weight": 700
+      },
+      {
+        "bold_account": "runneradmin.",
+        "weight": 700
+      },
       "header aligned"
     ]
   },
@@ -342,7 +390,8 @@
           39,
           529,
           55
-        ]
+        ],
+        "font_weight": 700
       },
       {
         "text": "Τι θα γίνει επιπλέον κατά την εγκατάσταση;",
@@ -352,7 +401,8 @@
           57,
           529,
           73
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "",
@@ -383,6 +433,7 @@
           557,
           400
         ],
+        "font_weight": 400,
         "parent_rect": [
           41,
           103,
@@ -399,7 +450,8 @@
           206,
           557,
           222
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "Ορισμός του δικτύου του σχολείου ως ιδιωτικού",
@@ -419,7 +471,8 @@
           159,
           557,
           175
-        ]
+        ],
+        "font_weight": 400
       },
       {
         "text": "Αυτόματη εκκίνηση με τα Windows",
