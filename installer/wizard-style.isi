@@ -33,15 +33,37 @@ function WizardAfter(Control: TControl; Gap: Integer): Integer;
 begin Result := Control.Top + Control.Height + ScaleY(Gap); end;
 { Γενική ειδοποίηση: όλο το διαθέσιμο πλάτος και 12 μονάδες από το κάτω όριο
   της λευκής σελίδας. Η αναδίπλωση υπολογίζεται πριν από την τοποθέτηση. }
-procedure PlaceWizardNotice(Text: TNewStaticText; Icon: TBitmapImage);
-var GroupHeight: Integer;
+function WizardFirstLineHeight(Text: TNewStaticText): Integer;
+var Measure: TNewStaticText;
 begin
+ Measure := TNewStaticText.Create(Text.Parent);
+ try
+  Measure.Visible := False; Measure.Parent := Text.Parent;
+  Measure.WordWrap := False;
+  Measure.Font.Name := Text.Font.Name; Measure.Font.Size := Text.Font.Size;
+  Measure.Font.Style := Text.Font.Style;
+  Measure.Caption := 'Ag'; Measure.AdjustHeight;
+  Result := Measure.Height;
+ finally Measure.Free; end;
+end;
+procedure PlaceWizardNotice(Text: TNewStaticText; Icon: TBitmapImage);
+var LineHeight, IconOffset, TopInset, GroupHeight: Integer;
+begin
+#ifdef TestBuild
+ { Μόνο το fixture: φυσική αναδίπλωση χωρίς αλλαγή πραγματικών μηνυμάτων. }
+ if (ExpandConstant('{param:UIPREVIEW|}') = 'notice-wrap') and
+    (Pos('Πρόσθετο συνθετικό',Text.Caption) = 0) then
+  Text.Caption := Text.Caption + ' Πρόσθετο συνθετικό κείμενο για τον έλεγχο της δεύτερης γραμμής.';
+#endif
  Text.Left := ScaleX(24); Text.Width := Text.Parent.ClientWidth - Text.Left;
- Text.AdjustHeight;
- GroupHeight := Text.Height;
- if GroupHeight < Icon.Height + ScaleY(2) then GroupHeight := Icon.Height + ScaleY(2);
- Text.Top := Text.Parent.ClientHeight - ScaleY(12) - GroupHeight;
- Icon.Left := 0; Icon.Top := Text.Top + ScaleY(2);
+ LineHeight := WizardFirstLineHeight(Text); Text.AdjustHeight;
+ IconOffset := (LineHeight - Icon.Height) div 2;
+ TopInset := 0; if IconOffset < 0 then TopInset := -IconOffset;
+ GroupHeight := Text.Height + TopInset;
+ if GroupHeight < Icon.Height + IconOffset + TopInset then
+  GroupHeight := Icon.Height + IconOffset + TopInset;
+ Text.Top := Text.Parent.ClientHeight - ScaleY(12) - GroupHeight + TopInset;
+ Icon.Left := 0; Icon.Top := Text.Top + IconOffset;
  Text.Anchors := [akLeft,akRight,akBottom]; Icon.Anchors := [akLeft,akBottom];
 end;
 procedure AlignInstallerSubtitle(Title, Subtitle: TNewStaticText);

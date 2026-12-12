@@ -67,15 +67,28 @@ def check_layout(shot, controls):
         assert abs(r-pr)<=1, ('notice available width',notice)
         assert 10<=pb-b<=30, ('notice bottom padding',notice)
         assert y>=py+(pb-py)*.7, ('notice must be at page bottom',notice)
-        icon=shot.crop((px,y,min(x,pr),min(pb,y+30)))
-        assert (0,120,215) in icon.getdata(), ('notice info icon',notice)
-        results.append({'notice':notice['text'],'bottom_padding':pb-b,'uses_full_width':True})
+        icon_top=max(py,y-20)
+        icon=shot.crop((px,icon_top,min(x,pr),min(pb,y+35)))
+        blue=[iy+icon_top for iy in range(icon.height)
+              if any(icon.getpixel((ix,iy))==(0,120,215) for ix in range(icon.width))]
+        assert blue, ('notice info icon',notice)
+        icon_center=(min(blue)+max(blue)+1)/2
+        line_center=y+notice['first_line_height']/2
+        assert abs(icon_center-line_center)<=1, ('notice first line center',notice,icon_center,line_center)
+        results.append({'notice':notice['text'],'bottom_padding':pb-b,'uses_full_width':True,
+                        'first_line_height':notice['first_line_height'],'text_height':b-y,
+                        'icon_center_y':icon_center,'first_line_center_y':line_center})
     return results
 
 
-def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False, progress=False) -> None:
+def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False, progress=False, wrap_notice=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
-    user=ctypes.windll.user32
+    user=ctypes.windll.user32;gdi=ctypes.windll.gdi32
+    user.GetDC.argtypes=[wintypes.HWND];user.GetDC.restype=wintypes.HDC
+    user.ReleaseDC.argtypes=[wintypes.HWND,wintypes.HDC]
+    gdi.SelectObject.argtypes=[wintypes.HDC,wintypes.HANDLE];gdi.SelectObject.restype=wintypes.HANDLE
+    user.DrawTextW.argtypes=[wintypes.HDC,wintypes.LPCWSTR,ctypes.c_int,ctypes.POINTER(wintypes.RECT),wintypes.UINT]
+    user.DrawTextW.restype=ctypes.c_int
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
     user.SendMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
     user.SendMessageW.restype=ctypes.c_ssize_t
@@ -161,8 +174,20 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 if text.startswith(('Θα ζητηθεί κωδικός διαχειριστή μία φορά','Αν δεν δοθεί κωδικός διαχειριστή,')):
                     parent=wintypes.RECT();user.GetWindowRect(user.GetParent(hwnd),ctypes.byref(parent))
                     control['parent_rect']=[parent.left-rect.left,parent.top-rect.top,parent.right-rect.left,parent.bottom-rect.top]
+                    dc=user.GetDC(hwnd);font=user.SendMessageW(hwnd,0x0031,0,0)
+                    previous=gdi.SelectObject(dc,font)
+                    try:
+                        measured=wintypes.RECT(0,0,10000,0)
+                        assert user.DrawTextW(dc,'Ag',2,ctypes.byref(measured),0x400|0x20|0x800)>0
+                        control['first_line_height']=measured.bottom+1
+                    finally:
+                        if previous:gdi.SelectObject(dc,previous)
+                        user.ReleaseDC(hwnd,dc)
                 geometry.append(control)
             checks=check_layout(shot,geometry)
+            if wrap_notice and step==2:
+                notices=[c for c in checks if isinstance(c,dict) and 'notice' in c]
+                assert len(notices)==1 and notices[0]['text_height']>notices[0]['first_line_height'], ('wrapped fixture',notices)
             if finish:
                 code=next(c for c in geometry if c['text']=='AAAA-BBBB-CCCC')
                 hint=next(c for c in geometry if c['text'].startswith('Τον βρίσκετε πάντα'))

@@ -29,6 +29,8 @@ def capture_client(setup, folder, work):
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Επιπλέον ενέργειες'])
     capture(setup,folder/'enrollment',role='client',args=[*ui_args,f'/DATADIR={empty}','/UIPREVIEW=1','/CODE=AAAA-BBBB-CCCC'],
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager','Βήμα 3: Κωδικός εγκατάστασης','Βήμα 4: Στοιχεία υπολογιστή'])
+    capture(setup,folder/'notice-wrap',role='client',args=[*ui_args,f'/DATADIR={saved}','/UIPREVIEW=notice-wrap'],
+            wrap_notice=True,expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Επιπλέον ενέργειες'])
     fake=work/'existing-client';fake.mkdir();(fake/'unins000.exe').write_bytes(b'compile-only')
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key_name) as key:
@@ -101,6 +103,7 @@ def main():
                 shots = Path(os.environ['SCH_CAPTURE_INSTALLER'])
                 ui_args=[f'/DIR={Path(work) / "ui-manager"}']
                 capture(setup, shots,args=ui_args)
+                capture(setup,shots/'notice-wrap',args=[*ui_args,'/UIPREVIEW=notice-wrap'],wrap_notice=True)
                 capture(setup,shots/'progress',args=[*ui_args,'/UIPREVIEW=progress'],progress=True,
                         expected_titles=['Εγκατάσταση'])
                 for state in ('finish','finish-error'):
