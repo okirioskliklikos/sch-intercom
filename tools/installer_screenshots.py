@@ -63,7 +63,7 @@ def check_layout(shot, controls):
         results.append({'choice':choice['text'],'hint':hint['text'],'indent':hx-x,'gap':hy-b,'gray':'#555555'})
     # The next choice follows the actual wrapped hint by a 12-unit group gap.
     for check in results:
-        if not isinstance(check,dict):continue
+        if not isinstance(check,dict) or 'hint' not in check:continue
         hint=next(c for c in controls if c['text']==check['hint'])
         below=[c for c in controls if ('RadioButton' in c['class'] or 'CheckBox' in c['class'])
                and c['rect'][1]>=hint['rect'][3]]
