@@ -487,6 +487,39 @@ class PopupWindowTests(TestCase):
         self.assertIsNone(popup.stage)
         popup.finish()
 
+    @skipUnless(HAVE_GL, "χρειάζεται OpenGL για ανάγνωση των καρέ")
+    def test_spectrum_particles_move_in_silence(self):
+        from unittest.mock import patch
+        from client.qt_spectrum_gl import SpectrumGL
+
+        stage = SpectrumGL(1.25)
+        self.addCleanup(stage.close)
+        stage.resize(280, 280)
+        stage.show()
+
+        def sample(seconds):
+            with patch("client.qt_spectrum_gl.time") as clock:
+                clock.monotonic.return_value = stage._rain_start + seconds
+                image = stage.grabFramebuffer()
+            self.assertTrue(stage.ok, stage.error)
+            self.assertFalse(image.isNull())
+            cx, cy = image.width() // 2, image.height() // 2
+            radius = pp.RADIUS * stage.scale * stage.devicePixelRatioF()
+            pixels = []
+            for x in range(-int(radius * .7), int(radius * .7)):
+                for y in range(-int(radius * .7), int(radius * .7)):
+                    distance = math.hypot(x, y) / radius
+                    color = image.pixelColor(cx + x, cy + y)
+                    if distance < .28:
+                        self.assertEqual(color.name(), "#ffffff")
+                    elif .42 < distance < .75:
+                        pixels.append(color.green())
+            return pixels
+
+        first = sample(0)
+        self.assertLess(min(first), 240)
+        self.assertNotEqual(first, sample(1 / pp.FPS))
+
     @skipUnless(HAVE_GL, "χωρίς OpenGL (π.χ. offscreen· το .sh τρέχει τα tests σε Xvfb)")
     def test_spectrum_on_gpu_measures_cpu_and_switches(self):
         from client.qt_spectrum_gl import SpectrumGL, gl_info

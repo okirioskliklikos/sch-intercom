@@ -3,8 +3,7 @@
 Η κορδέλα του demo 33 ζωγραφίζεται από fragment shader σε :class:`SpectrumGL`
 (QOpenGLWidget): ο επεξεργαστής υπολογίζει μόνο το FFT και 241 τιμές (πόσο βγαίνει η κορδέλα
 σε κάθε γωνία)· γέμισμα, περιγράμματα, το περιστραμμένο αντίγραφο και ο κύκλος γίνονται στην
-κάρτα γραφικών. Ίδια εικόνα με τη σχεδίαση QPainter του ``qt_popup`` (που μένει μόνο για τα
-μικρά καρέ του διαλόγου).
+κάρτα γραφικών. Η εσωτερική ροή υπολογίζεται μόνο στον shader της ανακοίνωσης.
 
 Χωρίς OpenGL (:func:`gl_info` → None) ή αν αποτύχει ο shader, ο Client περνά **κατευθείαν**
 στο «Απλό».
@@ -12,6 +11,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 from PySide6.QtCore import Signal
@@ -82,6 +82,7 @@ uniform vec2 center;
 uniform float scale;
 uniform float pixel;
 uniform float wave;
+uniform float rainTime;
 uniform vec3 back;
 uniform vec3 mainColor;
 uniform vec3 glow;
@@ -148,12 +149,45 @@ vec4 layer(float angle, float r) {
     return c;
 }
 
+// Σταθερό κόστος ανά pixel: μόνο η κοντινότερη ακτίνα και το τρέχον κελί.
+// Το ρολόι επαναλαμβάνεται ανά 64 s με ακέραιο πλήθος κύκλων ανά ακτίνα.
+float rain(float angle, float r) {
+    const float rays = 252.0;
+    const float cells = 70.0;  // round(234 * 0.19 / 0.64), όπως στο HTML
+    const float radius = %(radius)f;
+    float depth = 1.0 - r / radius;
+    float u = (angle / (2.0 * PI) + 0.5) * rays;
+    float id = min(floor(u), rays - 1.0);
+    vec3 seed = fract((id + 1.0) * vec3(0.1031, 0.11369, 0.13787));
+    seed = fract(seed * (seed.yzx + 19.19));
+    float rate = 1.7 * 0.64 * (0.38 + 0.23 * seed.x);
+    float travel = rainTime * floor(64.0 * rate + 0.5) / 64.0;
+    float v = (depth - travel + seed.y) * cells;
+    float cell = mod(floor(v), cells);
+    float h = fract((cell + seed.z) * 0.618034);
+    h = fract(h * (h + 31.7));
+    vec2 delta = vec2((u - id - 0.5) * r * (2.0 * PI / rays),
+                      (fract(v) - 0.25 - 0.5 * h) * radius / cells);
+    float progress = depth / 0.69;
+    float dotRadius = (0.33 + 0.25 * h) * (1.0 - 0.65 * progress);
+    float coverage = clamp((dotRadius - length(delta)) * scale / pixel + 0.5, 0.0, 1.0);
+    float gap = radius - r - %(ring)f * 0.5;
+    float fade = smoothstep(0.0, 2.0, gap * scale / pixel);
+    return coverage * fade * (1.0 - progress) * (0.18 + 0.78 * seed.z) * (0.45 + 0.55 * h);
+}
+
 void main() {
     vec2 d = pos - center;
     float r = length(d) / scale;
+    if (r <= %(radius)f * 0.31) {
+        gl_FragColor = vec4(back, 1.0);
+        return;
+    }
     float angle = atan(d.y, d.x);
     vec4 c = vec4(back, 1.0);
-    if (r < %(radius)f * 0.8) {       // μέσα στον κύκλο: μόνο φόντο
+    if (r < %(radius)f - %(ring)f * 0.5)
+        c = over(c, mainColor, rain(angle, r));
+    if (r < %(radius)f * 0.8) {
         gl_FragColor = c;
         return;
     }
@@ -196,6 +230,7 @@ class SpectrumGL(QOpenGLWidget):
         self.ok = False
         self.error = ""
         self.frames = 0
+        self._rain_start = time.monotonic()
         self._spans = np.zeros(pp.POINTS, np.float32)
         self._bumps = np.zeros(pp.POINTS, np.float32)
         self._wave = False
@@ -249,6 +284,7 @@ class SpectrumGL(QOpenGLWidget):
         program.setUniformValue("center", width / 2.0, height / 2.0)
         program.setUniformValue1f("scale", float(self.scale))
         program.setUniformValue1f("pixel", 1.0 / max(1.0, self.devicePixelRatioF()))
+        program.setUniformValue1f("rainTime", (time.monotonic() - self._rain_start) % 64.0)
         program.setUniformValue1f("wave", 1.0 if self._wave else 0.0)
         for name, color in (("back", theme.CARD_BG), ("mainColor", theme.SPECTRUM),
                             ("glow", (176, 117, 242)), ("edge", (139, 72, 221)),
