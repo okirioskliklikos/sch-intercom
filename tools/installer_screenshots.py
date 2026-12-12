@@ -62,7 +62,7 @@ def check_layout(shot, controls):
     return results
 
 
-def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False) -> None:
+def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     user=ctypes.windll.user32
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
@@ -121,8 +121,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 assert 'Απεγκατάσταση και διαγραφή' in texts, texts
             if expected_titles:
                 assert expected_titles[step-1] in texts, (expected_titles[step-1],texts,[[text for _,text in controls(window)] for window in windows()])
-            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or text.startswith('Απεγκατάσταση') for text in texts), texts
-            if step==1:
+            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or text.startswith('Απεγκατάσταση') or (finish and text=='Τέλος') for text in texts), texts
+            if step==1 and not finish:
                 assert any(text=='Επόμενο >' for text in texts), texts
             if step>=2:
                 assert any('< Προηγούμενο' in text for text in texts), texts
@@ -135,7 +135,7 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             lines=[y for y in range(min(height//3,160))
                    if sum(shot.getpixel((x,y))==(136,136,136) for x in range(width))>width*.8]
             shot.save(folder/f'{role}-step-{step}.png')
-            assert rows and len(lines)>=2, ('header pixels', rows,lines)
+            if not finish:assert rows and len(lines)>=2, ('header pixels', rows,lines)
             geometry=[]
             for hwnd,text in children:
                 bounds=wintypes.RECT();user.GetWindowRect(hwnd,ctypes.byref(bounds))
@@ -143,6 +143,12 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 geometry.append({'text':text,'class':cls.value,
                     'rect':[bounds.left-rect.left,bounds.top-rect.top,bounds.right-rect.left,bounds.bottom-rect.top]})
             checks=check_layout(shot,geometry)
+            if finish:
+                code=next(c for c in geometry if c['text']=='AAAA-BBBB-CCCC')
+                hint=next(c for c in geometry if c['text'].startswith('Τον βρίσκετε πάντα'))
+                launch=next(c for c in geometry if 'CheckListBox' in c['class'])
+                assert code['rect'][3]<hint['rect'][1]<hint['rect'][3]<launch['rect'][1], ('finish overlap',geometry)
+                checks.append('finish code/hint/launch do not overlap')
             records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines,
                             'controls':geometry,'layout_checks':checks})
             if step<steps:

@@ -332,6 +332,25 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
  Result := ((PageID = OptionsPage.ID) and Removing) or ((PageID = RemovePage.ID) and not Removing);
 end;
+procedure LayoutManagerFinish;
+var I,Y: Integer;
+begin
+ WizardForm.FinishedHeadingLabel.Font.Style := [];
+ WizardForm.FinishedHeadingLabel.AdjustHeight;
+ Y := WizardAfter(WizardForm.FinishedHeadingLabel,14);
+ for I := 0 to 2 do if FinishLines[I].Visible then begin
+  FinishLines[I].Top := Y; FinishLines[I].AdjustHeight;
+  FinishMarks[I].Top := Y + ScaleY(2);
+  Y := WizardAfter(FinishLines[I],8);
+  if (I = 1) and FinishDetail.Visible then begin
+   FinishDetail.Top := WizardAfter(FinishLines[I],2); FinishDetail.AdjustHeight;
+   Y := WizardAfter(FinishDetail,8);
+  end;
+ end;
+ CodeTitle.Top := Y + ScaleY(10); CodeTitle.AdjustHeight;
+ CodePanel.Top := WizardAfter(CodeTitle,6);
+ CodeHint.Top := WizardAfter(CodePanel,6); CodeHint.AdjustHeight;
+end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
  UpdateInstallerNavigation;
@@ -387,7 +406,22 @@ begin
   CodeEdit.Text := InstallCodeText;
   CodePanel.Visible := CodeOK; CodeTitle.Visible := CodeOK; CodeHint.Visible := CodeOK;
   if not CodeOK then FinishStatus.Caption := FinishStatus.Caption + #13#10 + 'Δεν διαβάστηκε ο κωδικός εγκατάστασης. Δείτε το αρχείο καταγραφής.';
+  LayoutManagerFinish;
  end;
+#ifdef TestBuild
+ { Native τελική σελίδα με αποκλειστικά συνθετικά στοιχεία. Δεν εκτελεί setup. }
+ if (CurPageID = ActionPage.ID) and (Pos('finish',ExpandConstant('{param:UIPREVIEW|}')) = 1) then begin
+  NetworkOK := ExpandConstant('{param:UIPREVIEW|}') = 'finish';
+  PrivateOK := True; CodeOK := True; NetworkExitCode := 1223;
+  InstallCodeText := 'AAAA-BBBB-CCCC';
+  CurPageChanged(wpFinished);
+  WizardForm.OuterNotebook.ActivePage := WizardForm.FinishedPage;
+  WizardForm.BackButton.Visible := False; WizardForm.CancelButton.Visible := False;
+  WizardForm.NextButton.Caption := 'Τέλος'; WizardForm.NextButton.Enabled := True;
+  WizardForm.RunList.AddCheckBox('Άνοιγμα του School Intercom Manager','',0,True,True,False,False,nil);
+  WizardForm.RunList.Visible := True;
+ end;
+#endif
 end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 var Code: Integer; Args, Why: String;
