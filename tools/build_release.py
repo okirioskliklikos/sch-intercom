@@ -98,6 +98,8 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
         shutil.copy2(root / relative, destination)
     stamp_version(tree / "app" / "shared" / "version.py", version)
     write_icon(tree / ICON_NAME, report=report)
+    from shared.ui.installer_assets import write_assets
+    write_assets(tree)
     (tree / "VERSION").write_text(version + "\n", encoding="ascii")
     write_third_party(tree / THIRD_PARTY_NAME)
     return tree

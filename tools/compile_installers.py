@@ -97,6 +97,8 @@ def main():
                 setup = Path(work)/'sch-intercom-manager-1.0.0.exe'
                 shots = Path(os.environ['SCH_CAPTURE_INSTALLER'])
                 capture(setup, shots)
+                capture(setup,shots/'progress',args=['/UIPREVIEW=progress'],progress=True,
+                        expected_titles=['Εγκατάσταση'])
                 for state in ('finish','finish-error'):
                     capture(setup,shots/state,args=[f'/UIPREVIEW={state}'],finish=True,
                             expected_titles=['Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε'])

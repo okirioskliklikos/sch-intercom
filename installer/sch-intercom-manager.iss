@@ -413,6 +413,16 @@ begin
  end;
 #ifdef TestBuild
  { Native τελική σελίδα με αποκλειστικά συνθετικά στοιχεία. Δεν εκτελεί setup. }
+ if (CurPageID = ActionPage.ID) and (ExpandConstant('{param:UIPREVIEW|}') = 'progress') then begin
+  CurPageChanged(wpInstalling);
+  WizardForm.InnerNotebook.ActivePage := WizardForm.InstallingPage;
+  WizardForm.PageNameLabel.Caption := 'Εγκατάσταση';
+  WizardForm.PageDescriptionLabel.Caption := 'Παρακαλώ περιμένετε όσο εγκαθίσταται ο School Intercom Manager.';
+  UpdateInstallerNavigation;
+  WizardForm.StatusLabel.Caption := 'Ρύθμιση Windows Firewall…';
+  WizardForm.ProgressGauge.Max := 100; WizardForm.ProgressGauge.Position := 78;
+  WizardForm.NextButton.Visible := False; WizardForm.BackButton.Visible := False;
+ end;
  if (CurPageID = ActionPage.ID) and (Pos('finish',ExpandConstant('{param:UIPREVIEW|}')) = 1) then begin
   NetworkOK := ExpandConstant('{param:UIPREVIEW|}') = 'finish';
   PrivateOK := True; CodeOK := True; NetworkExitCode := 1223;

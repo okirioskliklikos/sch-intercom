@@ -62,7 +62,7 @@ def check_layout(shot, controls):
     return results
 
 
-def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False) -> None:
+def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False, progress=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     user=ctypes.windll.user32
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
@@ -121,8 +121,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 assert 'Απεγκατάσταση και διαγραφή' in texts, texts
             if expected_titles:
                 assert expected_titles[step-1] in texts, (expected_titles[step-1],texts,[[text for _,text in controls(window)] for window in windows()])
-            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or text.startswith('Απεγκατάσταση') or (finish and text=='Τέλος') for text in texts), texts
-            if step==1 and not finish:
+            assert progress or any('Επόμενο >' in text or 'Εγκατάσταση' == text or text.startswith('Απεγκατάσταση') or (finish and text=='Τέλος') for text in texts), texts
+            if step==1 and not finish and not progress:
                 assert any(text=='Επόμενο >' for text in texts), texts
             if step>=2:
                 assert any('< Προηγούμενο' in text for text in texts), texts
