@@ -379,16 +379,17 @@
         "class": "TNewStaticText",
         "rect": [
           65,
-          382,
+          384,
           557,
-          398
+          400
         ],
         "parent_rect": [
           41,
           103,
           557,
           412
-        ]
+        ],
+        "first_line_height": 17
       },
       {
         "text": "Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.",
@@ -490,8 +491,12 @@
       },
       {
         "notice": "Θα ζητηθεί κωδικός διαχειριστή μία φορά για το Windows Firewall και τη ρύθμιση δικτύου.",
-        "bottom_padding": 14,
-        "uses_full_width": true
+        "bottom_padding": 12,
+        "uses_full_width": true,
+        "first_line_height": 17,
+        "text_height": 16,
+        "icon_center_y": 392.0,
+        "first_line_center_y": 392.5
       }
     ]
   }
