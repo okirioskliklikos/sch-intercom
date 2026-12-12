@@ -600,7 +600,8 @@ begin
    InstallRadio.SetBounds(0,ScaleY(8),ActionPage.SurfaceWidth,ScaleY(17));
    InstallRadio.Caption := 'Εγκατάσταση'; InstallRadio.Checked := True; InstallRadio.Font.Style := [fsBold];
    if NewIdentity then
-    N := WizardExplanation(InstallRadio,'Θα εγκατασταθεί ο School Intercom Client {#AppVersion} σε αυτόν τον υπολογιστή.')
+    WizardInstallSummary(ActionPage.Surface,InstallRadio.Left + ScaleX(17),WizardAfter(InstallRadio,2),
+     InstallRadio.Width - ScaleX(17),'School Intercom Client {#AppVersion}','',True)
    else
     N := WizardExplanation(InstallRadio,'Βρέθηκαν αποθηκευμένες ρυθμίσεις Client. Θα χρησιμοποιηθούν στην εγκατάσταση.');
   end;

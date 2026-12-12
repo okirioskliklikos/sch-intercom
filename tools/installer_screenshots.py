@@ -1,5 +1,6 @@
 """Στιγμιότυπα πραγματικού Windows οδηγού πριν από την εγκατάσταση: καμία αλλαγή συστήματος."""
 import ctypes
+import getpass
 import json
 from ctypes import wintypes
 from pathlib import Path
@@ -14,6 +15,18 @@ def check_layout(shot, controls):
     def find(prefix):
         return next((c for c in controls if c['text'].startswith(prefix)),None)
     results=[]
+    intro=find('Θα εγκατασταθεί ο ')
+    product=next((c for c in controls if c['text'].startswith('School Intercom ') and 'StaticText' in c['class']),None)
+    if intro and product:
+        assert intro['font_weight']<700 and product['font_weight']>=700, ('product emphasis',intro,product)
+        assert product['rect'][1]>=intro['rect'][1], ('product flow',intro,product)
+        results.append({'bold_product':product['text'],'weight':product['font_weight']})
+        if 'Manager' in product['text']:
+            account=find(getpass.getuser()+'.')
+            assert account and account['font_weight']>=700, ('account emphasis',account,product)
+            suffix=find(' για τον λογαριασμό ')
+            assert suffix and suffix['font_weight']<700, ('account prefix',suffix)
+            results.append({'bold_account':account['text'],'weight':account['font_weight']})
     title=find('Βήμα ')
     if title:
         x,y,r,b=title['rect']
@@ -28,7 +41,7 @@ def check_layout(shot, controls):
         ('Ενημέρωση','Η ταυτότητα,'),('Επανεγκατάσταση','Η ταυτότητα,'),
         ('Ενημέρωση / επανεγκατάσταση','Δεν βρέθηκαν αποθηκευμένες ρυθμίσεις.'),
         ('Απεγκατάσταση','Αφαιρείται το πρόγραμμα.'),
-        ('Εγκατάσταση','Θα εγκατασταθεί ο School Intercom Client'),
+        ('Εγκατάσταση','Θα εγκατασταθεί ο '),
         ('Εγκατάσταση','Βρέθηκαν αποθηκευμένες ρυθμίσεις Client.'),
         ('Αυτόματη εκκίνηση με τα Windows','Ο Manager ξεκινά'),
         ('Ορισμός του δικτύου','Σε δημόσιο δίκτυο'),
@@ -84,6 +97,14 @@ def check_layout(shot, controls):
 def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False, finish=False, progress=False, wrap_notice=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     user=ctypes.windll.user32;gdi=ctypes.windll.gdi32
+    class LOGFONTW(ctypes.Structure):
+        _fields_=[('height',ctypes.c_long),('width',ctypes.c_long),('escapement',ctypes.c_long),
+                  ('orientation',ctypes.c_long),('weight',ctypes.c_long),('italic',wintypes.BYTE),
+                  ('underline',wintypes.BYTE),('strikeout',wintypes.BYTE),('charset',wintypes.BYTE),
+                  ('outprecision',wintypes.BYTE),('clipprecision',wintypes.BYTE),('quality',wintypes.BYTE),
+                  ('pitch',wintypes.BYTE),('face',wintypes.WCHAR*32)]
+    gdi.GetObjectW.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p]
+    gdi.GetObjectW.restype=ctypes.c_int
     user.GetDC.argtypes=[wintypes.HWND];user.GetDC.restype=wintypes.HDC
     user.ReleaseDC.argtypes=[wintypes.HWND,wintypes.HDC]
     gdi.SelectObject.argtypes=[wintypes.HDC,wintypes.HANDLE];gdi.SelectObject.restype=wintypes.HANDLE
@@ -171,6 +192,10 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 cls=ctypes.create_unicode_buffer(128);user.GetClassNameW(hwnd,cls,128)
                 control={'text':text,'class':cls.value,
                     'rect':[bounds.left-rect.left,bounds.top-rect.top,bounds.right-rect.left,bounds.bottom-rect.top]}
+                if 'StaticText' in cls.value and text:
+                    font=user.SendMessageW(hwnd,0x0031,0,0);info=LOGFONTW()
+                    assert gdi.GetObjectW(font,ctypes.sizeof(info),ctypes.byref(info))>0, ('font handle',text)
+                    control['font_weight']=info.weight
                 if text.startswith(('Θα ζητηθεί κωδικός διαχειριστή μία φορά','Αν δεν δοθεί κωδικός διαχειριστή,')):
                     parent=wintypes.RECT();user.GetWindowRect(user.GetParent(hwnd),ctypes.byref(parent))
                     control['parent_rect']=[parent.left-rect.left,parent.top-rect.top,parent.right-rect.left,parent.bottom-rect.top]

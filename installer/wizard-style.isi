@@ -24,6 +24,42 @@ begin
  if Muted then Result.Font.Color := $555555;
  Result.AdjustHeight;
 end;
+{ Σύντομη παράγραφος με native τμήματα κειμένου: η εφαρμογή/έκδοση και
+  ο λογαριασμός είναι έντονα, με πραγματική μέτρηση πλάτους και αναδίπλωση. }
+procedure WizardInlinePart(Parent: TWinControl; StartX,Right: Integer;
+  var X,Y,LineHeight: Integer; Text: String; Bold,Muted: Boolean);
+var Part: TNewStaticText;
+begin
+ Part := TNewStaticText.Create(Parent); Part.Parent := Parent;
+ Part.WordWrap := False; Part.AutoSize := True;
+ if Bold then Part.Font.Style := [fsBold] else Part.Font.Style := [];
+ if Muted then Part.Font.Color := $555555;
+ Part.Caption := Text;
+ if (X > StartX) and (X + Part.Width > Right) then begin
+  X := StartX; Y := Y + LineHeight; LineHeight := 0;
+ end;
+ if Part.Width > Right - StartX then begin
+  Part.AutoSize := False; Part.WordWrap := True; Part.Width := Right - StartX;
+  Part.AdjustHeight;
+ end;
+ Part.Left := X; Part.Top := Y;
+ X := X + Part.Width;
+ if LineHeight < Part.Height then LineHeight := Part.Height;
+end;
+function WizardInstallSummary(Parent: TWinControl; X,Y,Width: Integer;
+  ProductVersion, Account: String; Muted: Boolean): Integer;
+var StartX,Right,LineHeight: Integer;
+begin
+ StartX := X; Right := X + Width; LineHeight := 0;
+ WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,'Θα εγκατασταθεί ο ',False,Muted);
+ WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,ProductVersion,True,Muted);
+ if Account <> '' then begin
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,' για τον λογαριασμό ',False,Muted);
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,Account + '.',True,Muted);
+ end else
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,' σε αυτόν τον υπολογιστή.',False,Muted);
+ Result := Y + LineHeight;
+end;
 function WizardExplanation(Choice: TWinControl; Text: String): TNewStaticText;
 begin
  Result := WizardText(Choice.Parent,Choice.Left + ScaleX(17),

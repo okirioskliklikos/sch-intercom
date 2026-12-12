@@ -224,7 +224,7 @@ end;
 #endif
 
 procedure InitializeWizard;
-var N, Value: TNewStaticText; Saved: Cardinal; InstalledHome: String; I: Integer; Mark: TBitmapImage;
+var N, Value: TNewStaticText; Saved: Cardinal; InstalledHome: String; I, SummaryBottom: Integer; Mark: TBitmapImage;
 begin
  InitializeInstallerStyle;
  InstalledHome := '';
@@ -252,8 +252,9 @@ begin
   RemoveRadio.Caption := 'Απεγκατάσταση'; RemoveRadio.Font.Style := [fsBold];
   N := WizardExplanation(RemoveRadio,'Αφαιρείται το πρόγραμμα. Τα δεδομένα του Manager διατηρούνται.');
  end else begin
-  N := WizardText(ActionPage.Surface,0,0,ActionPage.SurfaceWidth,'Θα εγκατασταθεί ο School Intercom Manager {#AppVersion} για τον λογαριασμό ' + GetUserNameString + '.',False);
-  N := WizardText(ActionPage.Surface,0,WizardAfter(N,8),ActionPage.SurfaceWidth,'Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.',False);
+  SummaryBottom := WizardInstallSummary(ActionPage.Surface,0,0,ActionPage.SurfaceWidth,
+   'School Intercom Manager {#AppVersion}',GetUserNameString,False);
+  N := WizardText(ActionPage.Surface,0,SummaryBottom + ScaleY(8),ActionPage.SurfaceWidth,'Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.',False);
  end;
  OptionsPage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Επιλογές','Τι θα γίνει επιπλέον κατά την εγκατάσταση;');
  DesktopBox := TNewCheckBox.Create(WizardForm); DesktopBox.Parent := OptionsPage.Surface;
