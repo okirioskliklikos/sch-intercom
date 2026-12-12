@@ -9,3 +9,4 @@ build/
 *.log
 test-results/
 .build-release.json
+installer/generated/

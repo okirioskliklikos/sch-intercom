@@ -1,0 +1,135 @@
+﻿{ Κοινή εγκεκριμένη κεφαλίδα Client/Manager (12/12/2026). }
+procedure StyleInstallerHeader(Panel: TPanel; Image: TBitmapImage);
+var Line: TPanel;
+begin
+ Panel.ParentBackground := False; Panel.Color := $EEEEEE;
+ if Image <> nil then begin
+  Image.BackColor := $EEEEEE;
+  Image.ReplaceColor := clWhite; Image.ReplaceWithColor := $EEEEEE;
+ end;
+ Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
+ Line.ParentBackground := False; Line.Color := $888888; Line.SetBounds(0,0,Panel.ClientWidth,1);
+ Line.Anchors := [akLeft,akTop,akRight];
+ Line := TPanel.Create(Panel); Line.Parent := Panel; Line.BevelOuter := bvNone;
+ Line.ParentBackground := False; Line.Color := $888888; Line.SetBounds(0,Panel.ClientHeight-1,Panel.ClientWidth,1);
+ Line.Anchors := [akLeft,akRight,akBottom];
+end;
+{ Γεωμετρία σε πραγματικά pixels μετά το ScaleX/ScaleY. Οι επεξηγήσεις
+  ακολουθούν το κείμενο του native checkbox/radio και το πραγματικό ύψος του. }
+function WizardText(Parent: TWinControl; X,Y,Width: Integer; Text: String; Muted: Boolean): TNewStaticText;
+begin
+ Result := TNewStaticText.Create(Parent); Result.Parent := Parent;
+ Result.AutoSize := False; Result.WordWrap := True;
+ Result.SetBounds(X,Y,Width,ScaleY(14)); Result.Caption := Text;
+ if Muted then Result.Font.Color := $555555;
+ Result.AdjustHeight;
+end;
+{ Σύντομη παράγραφος με native τμήματα κειμένου: η εφαρμογή/έκδοση και
+  ο λογαριασμός είναι έντονα, με πραγματική μέτρηση πλάτους και αναδίπλωση. }
+procedure WizardInlinePart(Parent: TWinControl; StartX,Right: Integer;
+  var X,Y,LineHeight: Integer; Text: String; Bold,Muted: Boolean);
+var Part: TNewStaticText;
+begin
+ Part := TNewStaticText.Create(Parent); Part.Parent := Parent;
+ Part.WordWrap := False; Part.AutoSize := True;
+ if Bold then Part.Font.Style := [fsBold] else Part.Font.Style := [];
+ if Muted then Part.Font.Color := $555555;
+ Part.Caption := Text;
+ if (X > StartX) and (X + Part.Width > Right) then begin
+  X := StartX; Y := Y + LineHeight; LineHeight := 0;
+ end;
+ if Part.Width > Right - StartX then begin
+  Part.AutoSize := False; Part.WordWrap := True; Part.Width := Right - StartX;
+  Part.AdjustHeight;
+ end;
+ Part.Left := X; Part.Top := Y;
+ X := X + Part.Width;
+ if LineHeight < Part.Height then LineHeight := Part.Height;
+end;
+function WizardInstallSummary(Parent: TWinControl; X,Y,Width: Integer;
+  ProductVersion, Account: String; Muted: Boolean): Integer;
+var StartX,Right,LineHeight: Integer;
+begin
+ StartX := X; Right := X + Width; LineHeight := 0;
+ WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,'Θα εγκατασταθεί ο ',False,Muted);
+ WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,ProductVersion,True,Muted);
+ if Account <> '' then begin
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,' για τον λογαριασμό ',False,Muted);
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,Account + '.',True,Muted);
+ end else
+  WizardInlinePart(Parent,StartX,Right,X,Y,LineHeight,' σε αυτόν τον υπολογιστή.',False,Muted);
+ Result := Y + LineHeight;
+end;
+function WizardExplanation(Choice: TWinControl; Text: String): TNewStaticText;
+begin
+ Result := WizardText(Choice.Parent,Choice.Left + ScaleX(17),
+  Choice.Top + Choice.Height + ScaleY(2),Choice.Width - ScaleX(17),Text,True);
+end;
+function WizardAfter(Control: TControl; Gap: Integer): Integer;
+begin Result := Control.Top + Control.Height + ScaleY(Gap); end;
+{ Γενική ειδοποίηση: όλο το διαθέσιμο πλάτος και 12 μονάδες από το κάτω όριο
+  της λευκής σελίδας. Η αναδίπλωση υπολογίζεται πριν από την τοποθέτηση. }
+function WizardFirstLineHeight(Text: TNewStaticText): Integer;
+var Measure: TNewStaticText;
+begin
+ Measure := TNewStaticText.Create(Text.Parent);
+ try
+  Measure.Visible := False; Measure.Parent := Text.Parent;
+  Measure.WordWrap := False;
+  Measure.Font.Name := Text.Font.Name; Measure.Font.Size := Text.Font.Size;
+  Measure.Font.Style := Text.Font.Style;
+  Measure.Caption := 'Ag'; Measure.AdjustHeight;
+  Result := Measure.Height;
+ finally Measure.Free; end;
+end;
+procedure PlaceWizardNotice(Text: TNewStaticText; Icon: TBitmapImage);
+var LineHeight, IconOffset, TopInset, GroupHeight: Integer;
+begin
+#ifdef TestBuild
+ { Μόνο το fixture: φυσική αναδίπλωση χωρίς αλλαγή πραγματικών μηνυμάτων. }
+ if (ExpandConstant('{param:UIPREVIEW|}') = 'notice-wrap') and
+    (Pos('Πρόσθετο συνθετικό',Text.Caption) = 0) then
+  Text.Caption := Text.Caption + ' Πρόσθετο συνθετικό κείμενο για τον έλεγχο της δεύτερης γραμμής.';
+#endif
+ Text.Left := ScaleX(24); Text.Width := Text.Parent.ClientWidth - Text.Left;
+ LineHeight := WizardFirstLineHeight(Text); Text.AdjustHeight;
+ IconOffset := (LineHeight - Icon.Height) div 2;
+ TopInset := 0; if IconOffset < 0 then TopInset := -IconOffset;
+ GroupHeight := Text.Height + TopInset;
+ if GroupHeight < Icon.Height + IconOffset + TopInset then
+  GroupHeight := Icon.Height + IconOffset + TopInset;
+ Text.Top := Text.Parent.ClientHeight - ScaleY(12) - GroupHeight + TopInset;
+ Icon.Left := 0; Icon.Top := Text.Top + IconOffset;
+ Text.Anchors := [akLeft,akRight,akBottom]; Icon.Anchors := [akLeft,akBottom];
+end;
+procedure AlignInstallerSubtitle(Title, Subtitle: TNewStaticText);
+begin
+ Title.AdjustHeight;
+ Subtitle.Left := Title.Left; Subtitle.Width := Title.Width;
+ Subtitle.Top := WizardAfter(Title,2); Subtitle.AdjustHeight;
+end;
+
+procedure InitializeInstallerStyle;
+begin
+ StyleInstallerHeader(WizardForm.MainPanel, WizardForm.WizardSmallBitmapImage);
+ WizardForm.Bevel1.Visible := False;
+ WizardForm.BackButton.Width := ScaleX(120);
+ WizardForm.NextButton.Width := ScaleX(100);
+ WizardForm.NextButton.Left := WizardForm.CancelButton.Left - ScaleX(10) - WizardForm.NextButton.Width;
+ WizardForm.BackButton.Left := WizardForm.NextButton.Left - ScaleX(10) - WizardForm.BackButton.Width;
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+ StyleInstallerHeader(UninstallProgressForm.MainPanel,nil);
+ AlignInstallerSubtitle(UninstallProgressForm.PageNameLabel,UninstallProgressForm.PageDescriptionLabel);
+end;
+
+procedure UpdateInstallerNavigation;
+begin
+ AlignInstallerSubtitle(WizardForm.PageNameLabel,WizardForm.PageDescriptionLabel);
+ { Το modern Inno αφαιρεί τα σύμβολα από τα μεταφρασμένα μηνύματα κατά την πλοήγηση. }
+ WizardForm.BackButton.Caption := '< Προηγούμενο';
+ if Pos('Επόμενο',WizardForm.NextButton.Caption) > 0 then
+  WizardForm.NextButton.Caption := 'Επόμενο >';
+end;

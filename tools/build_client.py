@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -159,12 +160,14 @@ def bundle(version: str, dist: Path) -> Path:
     return out
 
 
-def main(argv: list[str] | None = None, *, build=None, ask_secret=None) -> int:
+def main(argv: list[str] | None = None, *, build=None, ask_secret=None, manager_build=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("-h", "--help", "/?", "-?"):
         print(USAGE)
         return 0
     try:
+        from tools.network_commands import generate
+        generate(ROOT)
         args = parse(argv)
         state_file = args.state_file or STATE_FILE
         dist = args.dist or DIST
@@ -193,20 +196,41 @@ def main(argv: list[str] | None = None, *, build=None, ask_secret=None) -> int:
     except UsageError as exc:
         print(f"ΣΦΑΛΜΑ: {exc}\n\n{USAGE}", file=sys.stderr, flush=True)
         return 2
-    if build is None:
+    real_build = build is None
+    if real_build:
         from tools import client_build_check
         build = client_build_check.main
+    if real_build and manager_build is None:
+        from tools import manager_build_check
+        manager_build = manager_build_check.main
+    dist.mkdir(parents=True, exist_ok=True)
+    stage_context = tempfile.TemporaryDirectory(prefix='release-', dir=dist) if manager_build else None
+    stage = Path(stage_context.name) if stage_context else dist
     os.environ[PASSPHRASE_ENV] = passphrase
     try:
-        code = build(["--version", version, "--out", str(dist), "--sign", str(key),
+        code = build(["--version", version, "--out", str(stage), "--sign", str(key),
                       "--passphrase-env", PASSPHRASE_ENV])
     finally:
         os.environ.pop(PASSPHRASE_ENV, None)
+    if code == 0 and manager_build is not None:
+        code = manager_build(["--version", version, "--out", str(stage)])
     if code != 0:
-        print("\nΔεν φτιάχτηκε αρχείο Client: απέτυχε κάποιος έλεγχος (δείτε πάνω).", flush=True)
+        if stage_context: stage_context.cleanup()
+        print("\nΔεν φτιάχτηκαν οι εκδόσεις Manager/Client: απέτυχε κάποιος έλεγχος (δείτε πάνω).", flush=True)
         return code
     try:
-        out = bundle(version, dist)
+        out = bundle(version, stage)
+        if stage_context:
+            # Δημοσίευση αφού ολοκληρωθούν όλοι οι έλεγχοι και τα δύο builds.
+            for name in (out.name, f"sch-intercom-manager-{version}.exe"):
+                if not (stage / name).is_file(): raise FileNotFoundError(name)
+            for name in (out.name, f"sch-intercom-manager-{version}.exe"):
+                os.replace(stage / name, dist / name)
+            for name in ("parts", "release", "manager-release"):
+                src = stage / name
+                if src.exists(): shutil.copytree(src, dist / name, dirs_exist_ok=True)
+            out = dist / out.name
+            stage_context.cleanup()
     except (OSError, ValueError) as exc:
         print(f"ΣΦΑΛΜΑ: ένωση setup.exe και πακέτου ενημέρωσης: {exc}", file=sys.stderr, flush=True)
         return 1

@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
 
 from tools.build_client import NO_REMEMBER_ENV, output_name  # noqa: E402
 
-TOTAL = 9
+TOTAL = 10
 WINDOWS = os.name == "nt"
 VERSION = "0.0.99"
 RUN_NAME = "SchIntercomBuildClientTest"
@@ -154,6 +154,11 @@ class LiveTest:
         return None
 
     # -------------------------------------------------------------- βήματα
+    def network_profile(self):
+        from shared.windows_network import query
+        value = query()
+        return not value.get('public'), 'Windows profiles: ' + str(value.get('profiles', []))
+
     def s01_bad_version(self):
         return self.rejected(str(self.sign_key), "1.0", expect="x.y.z")
 
@@ -311,6 +316,7 @@ class LiveTest:
             ("Ο εγκαταστάτης ξεκινά από το ενιαίο .exe (Inno Setup δέχεται τα δεδομένα στο τέλος)",
              self.s05_inno_accepts),
             ("Αθόρυβη εγκατάσταση από το ενιαίο .exe", self.s06_install),
+            ("Προφίλ δικτύου μετά την εγκατάσταση", self.network_profile),
             ("Manager: «Εισαγωγή» του .exe κρατά μόνο το πακέτο ενημέρωσης", self.s07_manager_import),
             ("Απεγκατάσταση με /PURGE", self.s08_uninstall),
             ("run-manager: ξεκινά τον Manager από άλλο φάκελο (--help)", self.s09_run_manager),

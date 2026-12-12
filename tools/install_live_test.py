@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
 from shared.version import APP_VERSION, parse_version  # noqa: E402
 from tools import build_release  # noqa: E402
 
-TOTAL = 15
+TOTAL = 16
 RUN_NAME = "SchIntercomInstallTest"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 UNINSTALL_KEY = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -203,6 +203,11 @@ class LiveTest:
         return (wait_for(self.status, 30) or {}).get("version")
 
     # -------------------------------------------------------------- βήματα
+    def network_profile(self):
+        from shared.windows_network import query
+        value = query()
+        return not value.get('public'), 'Windows profiles: ' + str(value.get('profiles', []))
+
     def s01_build(self):
         iscc = build_release.find_iscc()
         if iscc is None:
@@ -346,6 +351,7 @@ class LiveTest:
         steps = [
             ("Build δύο εκδόσεων και setup.exe (Inno Setup)", self.s01_build),
             ("Αθόρυβη εγκατάσταση ανά χρήστη, χωρίς admin", self.s02_install),
+            ("Προφίλ δικτύου μετά την εγκατάσταση", self.network_profile),
             ("Αυτόματη εκκίνηση στο HKCU\\Run με pythonw", self.s03_run_key),
             ("Ο Client τρέχει μετά την εγκατάσταση, νέα ταυτότητα", self.s04_running),
             ("Ένα μόνο αντίγραφο supervisor", self.s05_single_instance),

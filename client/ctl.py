@@ -187,12 +187,13 @@ def request_change(layout: Layout, room: str, name: str) -> int:
 
 def purge(layout: Layout) -> None:
     """«Πλήρης αφαίρεση»: σβήνει ταυτότητα, κλειδιά και ρυθμίσεις του Client."""
-    stop(layout)
+    if not stop(layout):
+        raise ValueError('Ο Client δεν τερματίστηκε· τα δεδομένα δεν διαγράφονται.')
     data = layout.data.resolve()
     if data in (Path.home().resolve(), Path(data.anchor)) or len(data.parts) < 3:
         raise ValueError(f"Δεν διαγράφεται ο φάκελος {data}")
-    if data.exists():
-        shutil.rmtree(data)
+    from shared.owned_data import purge_owned
+    purge_owned(data, "client")
 
 
 def build_parser() -> argparse.ArgumentParser:

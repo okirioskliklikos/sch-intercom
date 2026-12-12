@@ -1,0 +1,163 @@
+[
+  {
+    "step": 1,
+    "texts": [
+      "",
+      "",
+      "Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.",
+      "",
+      "",
+      "AAAA-BBBB-CCCC",
+      "Κωδικός εγκατάστασης για τους Clients",
+      "Αυτόματη εκκίνηση στο systray.",
+      "Το Windows Firewall ρυθμίστηκε. Το δίκτυο είναι ιδιωτικό.",
+      "Το πρόγραμμα εγκαταστάθηκε.",
+      "Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε",
+      "",
+      "Τέλος"
+    ],
+    "header_rows": [],
+    "border_rows": [],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          266,
+          577,
+          282
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          261,
+          216,
+          531,
+          260
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          263,
+          218,
+          529,
+          258
+        ]
+      },
+      {
+        "text": "AAAA-BBBB-CCCC",
+        "class": "TNewEdit",
+        "rect": [
+          267,
+          226,
+          525,
+          249
+        ]
+      },
+      {
+        "text": "Κωδικός εγκατάστασης για τους Clients",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          194,
+          577,
+          210
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Αυτόματη εκκίνηση στο systray.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          160,
+          577,
+          176
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "Το Windows Firewall ρυθμίστηκε. Το δίκτυο είναι ιδιωτικό.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          136,
+          577,
+          152
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "Το πρόγραμμα εγκαταστάθηκε.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          112,
+          577,
+          128
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          47,
+          577,
+          98
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewCheckListBox",
+        "rect": [
+          215,
+          382,
+          577,
+          603
+        ]
+      },
+      {
+        "text": "Τέλος",
+        "class": "TNewButton",
+        "rect": [
+          401,
+          430,
+          476,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "finish code/hint/launch do not overlap"
+    ]
+  }
+]

@@ -1,0 +1,1133 @@
+[
+  {
+    "step": 1,
+    "texts": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Βήμα 1: Επιλογή ενέργειας",
+      "Τι θέλετε να κάνετε με τον School Intercom Client;",
+      "",
+      "",
+      " σε αυτόν τον υπολογιστή.",
+      "School Intercom Client 1.0.0",
+      "Θα εγκατασταθεί ο ",
+      "Εγκατάσταση",
+      "Επόμενο >",
+      "Ακύρωση"
+    ],
+    "header_rows": [
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "border_rows": [
+      31,
+      88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 1: Επιλογή ενέργειας",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Τι θέλετε να κάνετε με τον School Intercom Client;",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": " σε αυτόν τον υπολογιστή.",
+        "class": "TNewStaticText",
+        "rect": [
+          321,
+          130,
+          465,
+          146
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "School Intercom Client 1.0.0",
+        "class": "TNewStaticText",
+        "rect": [
+          163,
+          130,
+          321,
+          146
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Θα εγκατασταθεί ο ",
+        "class": "TNewStaticText",
+        "rect": [
+          58,
+          130,
+          163,
+          146
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "Εγκατάσταση",
+        "class": "TNewRadioButton",
+        "rect": [
+          41,
+          111,
+          557,
+          128
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      {
+        "bold_product": "School Intercom Client 1.0.0",
+        "weight": 700
+      },
+      "header aligned",
+      {
+        "choice": "Εγκατάσταση",
+        "hint": "Θα εγκατασταθεί ο ",
+        "indent": 17,
+        "gap": 2,
+        "gray": "#555555"
+      }
+    ]
+  },
+  {
+    "step": 2,
+    "texts": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Βήμα 2: Εντοπισμός Manager",
+      "Πού βρίσκεται ο Manager του σχολείου;",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Διεύθυνση IP του Manager",
+      "",
+      "< Προηγούμενο",
+      "Επόμενο >",
+      "Ακύρωση"
+    ],
+    "header_rows": [
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "border_rows": [
+      31,
+      88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 2: Εντοπισμός Manager",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Πού βρίσκεται ο Manager του σχολείου;",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          392,
+          75,
+          408
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          372,
+          75,
+          388
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          370,
+          47,
+          396
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          103,
+          557,
+          119
+        ]
+      },
+      {
+        "text": "Διεύθυνση IP του Manager",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          129,
+          557,
+          145
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TPasswordEdit",
+        "rect": [
+          41,
+          147,
+          557,
+          170
+        ]
+      },
+      {
+        "text": "< Προηγούμενο",
+        "class": "TNewButton",
+        "rect": [
+          252,
+          430,
+          372,
+          453
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "header aligned"
+    ]
+  },
+  {
+    "step": 3,
+    "texts": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Βήμα 3: Κωδικός εγκατάστασης",
+      "Με τον σωστό κωδικό ο υπολογιστής εγκρίνεται αυτόματα.",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Από τον Manager: Ασφάλεια → Πιστοποιητικά",
+      "–",
+      "",
+      "–",
+      "",
+      "",
+      "*",
+      "Κωδικός εγκατάστασης",
+      "< Προηγούμενο",
+      "Επόμενο >",
+      "Ακύρωση"
+    ],
+    "header_rows": [
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "border_rows": [
+      31,
+      88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 3: Κωδικός εγκατάστασης",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Με τον σωστό κωδικό ο υπολογιστής εγκρίνεται αυτόματα.",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          392,
+          75,
+          408
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          372,
+          75,
+          388
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          370,
+          47,
+          396
+        ]
+      },
+      {
+        "text": "Από τον Manager: Ασφάλεια → Πιστοποιητικά",
+        "class": "TNewStaticText",
+        "rect": [
+          174,
+          193,
+          423,
+          209
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "–",
+        "class": "TNewStaticText",
+        "rect": [
+          354,
+          155,
+          366,
+          186
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewEdit",
+        "rect": [
+          373,
+          149,
+          465,
+          185
+        ]
+      },
+      {
+        "text": "–",
+        "class": "TNewStaticText",
+        "rect": [
+          234,
+          155,
+          246,
+          186
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewEdit",
+        "rect": [
+          253,
+          149,
+          345,
+          185
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewEdit",
+        "rect": [
+          133,
+          149,
+          225,
+          185
+        ]
+      },
+      {
+        "text": "*",
+        "class": "TNewStaticText",
+        "rect": [
+          376,
+          119,
+          382,
+          135
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Κωδικός εγκατάστασης",
+        "class": "TNewStaticText",
+        "rect": [
+          225,
+          119,
+          363,
+          135
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "< Προηγούμενο",
+        "class": "TNewButton",
+        "rect": [
+          252,
+          430,
+          372,
+          453
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "header aligned"
+    ]
+  },
+  {
+    "step": 4,
+    "texts": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Βήμα 4: Στοιχεία υπολογιστή",
+      "Πού βρίσκεται αυτός ο υπολογιστής;",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "*",
+      "*",
+      "Ο Manager μπορεί να τα αλλάξει αργότερα.",
+      "Αίθουσα",
+      "",
+      "Όνομα υπολογιστή",
+      "",
+      "< Προηγούμενο",
+      "Επόμενο >",
+      "Ακύρωση"
+    ],
+    "header_rows": [
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "border_rows": [
+      31,
+      88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 4: Στοιχεία υπολογιστή",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Πού βρίσκεται αυτός ο υπολογιστής;",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          392,
+          75,
+          408
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          372,
+          75,
+          388
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          370,
+          47,
+          396
+        ]
+      },
+      {
+        "text": "*",
+        "class": "TNewStaticText",
+        "rect": [
+          156,
+          183,
+          162,
+          199
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "*",
+        "class": "TNewStaticText",
+        "rect": [
+          93,
+          129,
+          99,
+          145
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "Ο Manager μπορεί να τα αλλάξει αργότερα.",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          103,
+          557,
+          119
+        ],
+        "font_weight": 400
+      },
+      {
+        "text": "Αίθουσα",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          129,
+          90,
+          145
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "",
+        "class": "TPasswordEdit",
+        "rect": [
+          41,
+          147,
+          557,
+          170
+        ]
+      },
+      {
+        "text": "Όνομα υπολογιστή",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          183,
+          153,
+          199
+        ],
+        "font_weight": 700
+      },
+      {
+        "text": "",
+        "class": "TPasswordEdit",
+        "rect": [
+          41,
+          201,
+          557,
+          224
+        ]
+      },
+      {
+        "text": "< Προηγούμενο",
+        "class": "TNewButton",
+        "rect": [
+          252,
+          430,
+          372,
+          453
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "header aligned"
+    ]
+  }
+]
