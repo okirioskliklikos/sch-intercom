@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="el">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Φάσμα • School Intercom</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #25344a;
+      font: 15px system-ui;
+      text-align: center;
+    }
+    header,
+    section,
+    footer,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      padding: 14px 4%;
+      border-bottom: 1px solid #eee;
+    }
+    main {
+      display: grid;
+      place-items: center;
+      min-height: min(65vh, 710px);
+    }
+    canvas {
+      display: block;
+      max-width: 96vw;
+    }
+    section {
+      padding: 20px;
+      background: #f7f6fc;
+      gap: 20px;
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      width: 190px;
+    }
+    input[type="range"] {
+      grid-column: span 2;
+      accent-color: #6f34c2;
+      width: 100%;
+      margin: 0;
+    }
+    input[type="text"] {
+      font: inherit;
+      text-align: center;
+      border: 1px solid #cec3e8;
+      border-radius: 6px;
+      color: #5229a0;
+      width: 54px;
+      padding: 4px;
+    }
+    button {
+      font: inherit;
+      padding: 9px 16px;
+      border: 1px solid #ded9ef;
+      color: #5229a0;
+      background: white;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    #pause {
+      background: #622cb9;
+      color: white;
+    }
+    footer {
+      margin: 16px;
+      color: #627086;
+    }
+    button:hover {
+      border-color: #622cb9;
+    }
+  </style>
+  <header>
+    <b>School Intercom　/　Φάσμα</b>
+    <nav>
+      <button id="client">Μέγεθος Client</button
+      ><button id="pause">Παύση</button><button id="reset">Επαναφορά</button>
+    </nav>
+  </header>
+  <main>
+    <canvas
+      width="1200"
+      height="1200"
+      aria-label="Προεπισκόπηση Φάσματος"
+    ></canvas>
+  </main>
+  <section aria-label="Ρυθμίσεις"></section>
+  <footer>Προσομοίωση χωρίς ήχο <span id="diameter"></span></footer>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const controls = [
+      ["speed", "Ταχύτητα", 0.1, 5, 0.1, 1.2, "×"],
+      ["density", "Πυκνότητα", 5, 400, 1, 305, "%"],
+      ["lines", "Γραμμές", 1, 360, 1, 239, ""],
+      ["hole", "Λευκό κέντρο", 0, 90, 1, 31, "%"],
+      ["zoom", "Μέγεθος", 30, 100, 1, 30, "%"],
+    ].map(([id, title, min, max, step, value, unit]) => {
+      const field = document.createElement("div");
+      field.className = "field";
+      field.innerHTML = `<label for="${id}-value">${title}</label>
+ <span><input id="${id}-value" type="text" inputmode="${step < 1 ? "decimal" : "numeric"}"> ${unit}</span>
+ <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${title}">`;
+      document.querySelector("section").append(field);
+      const range = byId(id),
+        box = byId(id + "-value");
+      function sync() {
+        box.value = range.value.replace(".", ",");
+      }
+      function change() {
+        if (id === "zoom") followClient = false;
+        fit();
+      }
+      range.oninput = () => {
+        sync();
+        change();
+      };
+      box.onfocus = () => box.select();
+      function apply(commit) {
+        const raw = box.value.trim().replace(",", ".");
+        if (/^([0-9]+(\.[0-9]*)?|\.[0-9]+)$/.test(raw)) {
+          const n = Number(raw);
+          if (commit || (n >= min && n <= max)) {
+            range.value = String(n);
+            change();
+          }
+        }
+        if (commit) sync();
+      }
+      box.oninput = () => apply(false);
+      box.onblur = () => apply(true);
+      box.onkeydown = (e) => {
+        if (e.key === "Enter") box.blur();
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          if (e.key === "ArrowUp") range.stepUp();
+          else range.stepDown();
+          sync();
+          change();
+        }
+      };
+      sync();
+      return range;
+    });
+    const [speed, density, lines, hole, zoom] = controls;
+    const pause = byId("pause");
+    let followClient = true;
+    const canvas = document.querySelector("canvas"),
+      c = canvas.getContext("2d"),
+      tau = 2 * Math.PI;
+    function fit() {
+      const maximum = Math.min(
+        710,
+        innerWidth * 0.96,
+        Math.max(214, innerHeight * 0.65),
+      );
+      const ratio = 944 / 1200;
+      if (followClient) {
+        zoom.value = String(Math.round((100 * 168) / (maximum * ratio)));
+        byId("zoom-value").value = zoom.value;
+      }
+      canvas.style.width = (maximum * zoom.value) / 100 + "px";
+      const width = canvas.getBoundingClientRect().width;
+      byId("diameter").textContent =
+        "Διάμετρος κύκλου ≈ " + Math.round(width * ratio) + " px";
+      const pixels = Math.round(width * (window.devicePixelRatio || 1));
+      if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
+      c.setTransform(
+        pixels / 1200,
+        0,
+        0,
+        pixels / 1200,
+        pixels / 2,
+        pixels / 2,
+      );
+      draw(t, w);
+    }
+    let seed = 71,
+      rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const rays = Array.from({ length: +lines.max }, (_, i) => {
+      const jitter = rand() * 0.32;
+      return {
+        jitter,
+        alpha: 0.18 + 0.78 * rand(),
+        phase: rand() * tau,
+        rate: 0.38 + 0.23 * rand(),
+        dots: Array.from(
+          { length: Math.ceil((density.max * 0.19) / 0.64) },
+          () => [
+            rand(),
+            0.89 + 0.22 * rand(),
+            0.45 + 0.55 * rand(),
+            2.3 + rand() * 1.8,
+          ],
+        ),
+      };
+    });
+    function draw(t, w) {
+      c.globalAlpha = 1;
+      c.fillStyle = "white";
+      c.fillRect(-600, -600, 1200, 1200);
+      const unit = 1200 / (canvas.getBoundingClientRect().width || 213);
+      const ring = Math.max(3.2, 1.7 * unit),
+        wave = Math.max(2.2, 0.85 * unit);
+      const margin = ring / 2 + unit + 4.1;
+      c.fillStyle = "#7429db";
+      const count = +lines.value,
+        limit = 1 - hole.value / 100,
+        n = Math.round((density.value * 0.19) / 0.64);
+      for (let i = 0; i < count; i++) {
+        const ray = rays[i],
+          angle = (tau * (i + ray.jitter)) / count,
+          x = Math.cos(angle),
+          y = Math.sin(angle);
+        const glow = ray.alpha * (0.84 + 0.16 * Math.sin(ray.phase + t * 1.7));
+        for (let j = 0; j < n; j++) {
+          const [offset, v, b, size] = ray.dots[j],
+            distance = (offset + t * ray.rate * v * 0.64) % 1;
+          // Το κέντρο ορίζει μόνο πού σβήνει η τελεία.
+          if (distance >= limit) continue;
+          const p = distance / limit;
+          const r = 468 * (1 - distance);
+          c.globalAlpha =
+            glow *
+            b *
+            Math.pow(1 - p, 1.15) *
+            Math.min(1, p * 35) *
+            Math.max(0, Math.min(1, (472 - r - margin) / (unit * 1.5)));
+          c.beginPath();
+          c.arc(r * x, r * y, size * (1 - 0.65 * p), 0, tau);
+          c.fill();
+        }
+      }
+      c.strokeStyle = "#6031df";
+      for (let k = 1; k < 6; k++) {
+        c.globalAlpha = 0.62;
+        c.lineWidth = wave;
+        c.beginPath();
+        for (let i = 0; i <= 720; i++) {
+          const a = (tau * i) / 720,
+            h =
+              10 +
+              10 * Math.sin(5 * a + w * 1.6 + k * 0.6) +
+              7 * Math.cos(3 * a - w + k * 0.7) +
+              5 * Math.sin(8 * a - w * 1.2 + k * 0.3);
+          const r = 472 + (ring + wave) / 2 + (h + Math.sqrt(h * h + 4)) / 2;
+          c.lineTo(r * Math.cos(a), r * Math.sin(a));
+        }
+        c.closePath();
+        c.stroke();
+      }
+      // Ο σταθερός κύκλος σχεδιάζεται τελευταίος, σε πλήρη αδιαφάνεια.
+      c.globalAlpha = 1;
+      c.lineWidth = ring;
+      c.beginPath();
+      c.arc(0, 0, 472, 0, tau);
+      c.stroke();
+    }
+    let t = 0,
+      w = 0,
+      last = performance.now(),
+      running = true;
+    function frame(now) {
+      let dt = Math.max(0, (now - last) / 1000);
+      last = now;
+      if (running) {
+        t += dt * speed.value;
+        w += dt;
+        draw(t, w);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    pause.onclick = () => {
+      running = !running;
+      pause.textContent = running ? "Παύση" : "Συνέχεια";
+    };
+
+    byId("client").onclick = () => {
+      followClient = true;
+      fit();
+    };
+    byId("reset").onclick = () => {
+      for (const range of controls) {
+        range.value = range.defaultValue;
+        byId(range.id + "-value").value = range.value.replace(".", ",");
+      }
+      followClient = true;
+      fit();
+    };
+    window.addEventListener("resize", fit);
+    fit();
+  </script>
+</html>

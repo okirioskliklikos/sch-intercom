@@ -152,15 +152,15 @@ vec4 layer(float angle, float r) {
 // Σταθερό κόστος ανά pixel: μόνο η κοντινότερη ακτίνα και το τρέχον κελί.
 // Το ρολόι επαναλαμβάνεται ανά 64 s με ακέραιο πλήθος κύκλων ανά ακτίνα.
 float rain(float angle, float r) {
-    const float rays = 252.0;
-    const float cells = 70.0;  // round(234 * 0.19 / 0.64), όπως στο HTML
+    const float rays = 239.0;
+    const float cells = 91.0;  // round(305 * 0.19 / 0.64), όπως στο HTML
     const float radius = %(radius)f;
     float depth = 1.0 - r / radius;
     float u = (angle / (2.0 * PI) + 0.5) * rays;
     float id = min(floor(u), rays - 1.0);
     vec3 seed = fract((id + 1.0) * vec3(0.1031, 0.11369, 0.13787));
     seed = fract(seed * (seed.yzx + 19.19));
-    float rate = 1.7 * 0.64 * (0.38 + 0.23 * seed.x);
+    float rate = 1.2 * 0.64 * (0.38 + 0.23 * seed.x);
     float travel = rainTime * floor(64.0 * rate + 0.5) / 64.0;
     float v = (depth - travel + seed.y) * cells;
     float cell = mod(floor(v), cells);
