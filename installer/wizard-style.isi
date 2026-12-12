@@ -14,6 +14,30 @@ begin
  Line.ParentBackground := False; Line.Color := $888888; Line.SetBounds(0,Panel.ClientHeight-1,Panel.ClientWidth,1);
  Line.Anchors := [akLeft,akRight,akBottom];
 end;
+{ Γεωμετρία σε πραγματικά pixels μετά το ScaleX/ScaleY. Οι επεξηγήσεις
+  ακολουθούν το κείμενο του native checkbox/radio και το πραγματικό ύψος του. }
+function WizardText(Parent: TWinControl; X,Y,Width: Integer; Text: String; Muted: Boolean): TNewStaticText;
+begin
+ Result := TNewStaticText.Create(Parent); Result.Parent := Parent;
+ Result.AutoSize := False; Result.WordWrap := True;
+ Result.SetBounds(X,Y,Width,ScaleY(14)); Result.Caption := Text;
+ if Muted then Result.Font.Color := $555555;
+ Result.AdjustHeight;
+end;
+function WizardExplanation(Choice: TWinControl; Text: String): TNewStaticText;
+begin
+ Result := WizardText(Choice.Parent,Choice.Left + ScaleX(17),
+  Choice.Top + Choice.Height + ScaleY(2),Choice.Width - ScaleX(17),Text,True);
+end;
+function WizardAfter(Control: TControl; Gap: Integer): Integer;
+begin Result := Control.Top + Control.Height + ScaleY(Gap); end;
+procedure AlignInstallerSubtitle(Title, Subtitle: TNewStaticText);
+begin
+ Title.AdjustHeight;
+ Subtitle.Left := Title.Left; Subtitle.Width := Title.Width;
+ Subtitle.Top := WizardAfter(Title,2); Subtitle.AdjustHeight;
+end;
+
 procedure InitializeInstallerStyle;
 begin
  StyleInstallerHeader(WizardForm.MainPanel, WizardForm.WizardSmallBitmapImage);
@@ -27,10 +51,12 @@ end;
 procedure InitializeUninstallProgressForm;
 begin
  StyleInstallerHeader(UninstallProgressForm.MainPanel,nil);
+ AlignInstallerSubtitle(UninstallProgressForm.PageNameLabel,UninstallProgressForm.PageDescriptionLabel);
 end;
 
 procedure UpdateInstallerNavigation;
 begin
+ AlignInstallerSubtitle(WizardForm.PageNameLabel,WizardForm.PageDescriptionLabel);
  { Το modern Inno αφαιρεί τα σύμβολα από τα μεταφρασμένα μηνύματα κατά την πλοήγηση. }
  WizardForm.BackButton.Caption := '< Προηγούμενο';
  if Pos('Επόμενο',WizardForm.NextButton.Caption) > 0 then

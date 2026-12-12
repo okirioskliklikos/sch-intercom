@@ -224,7 +224,7 @@ end;
 #endif
 
 procedure InitializeWizard;
-var N: TNewStaticText; Saved: Cardinal; InstalledHome: String; I: Integer; Mark: TBitmapImage;
+var N, Value: TNewStaticText; Saved: Cardinal; InstalledHome: String; I: Integer; Mark: TBitmapImage;
 begin
  InitializeInstallerStyle;
  InstalledHome := '';
@@ -237,35 +237,37 @@ begin
    'Ο School Intercom Manager θα εγκατασταθεί σε αυτόν τον υπολογιστή.');
  if Existing then begin
   ActionPage.Description := 'Βρέθηκε εγκατεστημένος Manager σε αυτόν τον υπολογιστή.';
-  N := Note(ActionPage.Surface,0,'Εγκατεστημένη έκδοση: ' + InstalledVersion,False);
+  N := WizardText(ActionPage.Surface,0,0,ActionPage.SurfaceWidth,'Εγκατεστημένη έκδοση: ',False);
+  N.WordWrap := False; N.AutoSize := True;
+  Value := WizardText(ActionPage.Surface,N.Width,0,ScaleX(100),InstalledVersion,False);
+  Value.Font.Style := [fsBold]; Value.AdjustHeight;
   UpdateRadio := TNewRadioButton.Create(WizardForm); UpdateRadio.Parent := ActionPage.Surface;
-  UpdateRadio.SetBounds(0,ScaleY(44),ActionPage.SurfaceWidth,ScaleY(23));
+  UpdateRadio.SetBounds(0,WizardAfter(N,12),ActionPage.SurfaceWidth,ScaleY(17));
   if CompareVersion(InstalledVersion,'{#AppVersion}') = 0 then UpdateRadio.Caption := 'Επανεγκατάσταση {#AppVersion}'
   else UpdateRadio.Caption := 'Ενημέρωση σε {#AppVersion}';
   UpdateRadio.Checked := True; UpdateRadio.Font.Style := [fsBold];
-  N := Note(ActionPage.Surface,70,'Η ταυτότητα, οι αίθουσες, οι υπολογιστές, τα σενάρια και οι ρυθμίσεις διατηρούνται.',False);
+  N := WizardExplanation(UpdateRadio,'Η ταυτότητα, οι αίθουσες, οι υπολογιστές, τα σενάρια και οι ρυθμίσεις διατηρούνται.');
   RemoveRadio := TNewRadioButton.Create(WizardForm); RemoveRadio.Parent := ActionPage.Surface;
-  RemoveRadio.SetBounds(0,ScaleY(120),ActionPage.SurfaceWidth,ScaleY(23));
+  RemoveRadio.SetBounds(0,WizardAfter(N,12),ActionPage.SurfaceWidth,ScaleY(17));
   RemoveRadio.Caption := 'Απεγκατάσταση'; RemoveRadio.Font.Style := [fsBold];
-  N := Note(ActionPage.Surface,145,'Αφαιρείται το πρόγραμμα. Τα δεδομένα του Manager διατηρούνται.',False);
+  N := WizardExplanation(RemoveRadio,'Αφαιρείται το πρόγραμμα. Τα δεδομένα του Manager διατηρούνται.');
  end else begin
-  N := Note(ActionPage.Surface,0,'Θα εγκατασταθεί ο School Intercom Manager {#AppVersion} για τον λογαριασμό ' + GetUserNameString + '.',False);
-  N := Note(ActionPage.Surface,48,'Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.',False);
+  N := WizardText(ActionPage.Surface,0,0,ActionPage.SurfaceWidth,'Θα εγκατασταθεί ο School Intercom Manager {#AppVersion} για τον λογαριασμό ' + GetUserNameString + '.',False);
+  N := WizardText(ActionPage.Surface,0,WizardAfter(N,8),ActionPage.SurfaceWidth,'Στο τέλος δημιουργούνται η ταυτότητα του σχολείου και ο κωδικός εγκατάστασης για τους Clients.',False);
  end;
  OptionsPage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Επιλογές','Τι θα γίνει επιπλέον κατά την εγκατάσταση;');
  DesktopBox := TNewCheckBox.Create(WizardForm); DesktopBox.Parent := OptionsPage.Surface;
- DesktopBox.SetBounds(0,ScaleY(8),OptionsPage.SurfaceWidth,ScaleY(23));
+ DesktopBox.SetBounds(0,ScaleY(8),OptionsPage.SurfaceWidth,ScaleY(17));
  DesktopBox.Caption := 'Συντόμευση στην επιφάνεια εργασίας'; DesktopBox.Checked := not HasSwitch('NODESKTOP'); DesktopBox.Font.Style := [fsBold];
  AutoBox := TNewCheckBox.Create(WizardForm); AutoBox.Parent := OptionsPage.Surface;
- AutoBox.SetBounds(0,ScaleY(48),OptionsPage.SurfaceWidth,ScaleY(23));
+ AutoBox.SetBounds(0,WizardAfter(DesktopBox,12),OptionsPage.SurfaceWidth,ScaleY(17));
  AutoBox.Caption := 'Αυτόματη εκκίνηση με τα Windows'; AutoBox.Checked := not HasSwitch('NOAUTOSTART'); AutoBox.Font.Style := [fsBold];
- N := Note(OptionsPage.Surface,73,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.',False); N.Font.Color := $555555;
+ N := WizardExplanation(AutoBox,'Ο Manager ξεκινά στην περιοχή ειδοποιήσεων (systray), χωρίς παράθυρο.');
  PrivateBox := TNewCheckBox.Create(WizardForm); PrivateBox.Parent := OptionsPage.Surface;
- PrivateBox.SetBounds(0,ScaleY(117),OptionsPage.SurfaceWidth,ScaleY(23));
+ PrivateBox.SetBounds(0,WizardAfter(N,12),OptionsPage.SurfaceWidth,ScaleY(17));
  PrivateBox.Caption := 'Ορισμός του δικτύου του σχολείου ως ιδιωτικού';
  PrivateBox.Checked := not HasSwitch('NOPRIVATENET'); PrivateBox.Font.Style := [fsBold];
- PrivateHint := Note(OptionsPage.Surface,142,'Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.',False);
- PrivateHint.Font.Color := $555555;
+ PrivateHint := WizardExplanation(PrivateBox,'Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.');
  if Existing then begin
   if RegQueryDWordValue(HKCU,AppKey,'Desktop',Saved) then DesktopBox.Checked := Saved <> 0;
   if RegQueryDWordValue(HKCU,AppKey,'AutoStart',Saved) then AutoBox.Checked := Saved <> 0;
@@ -274,17 +276,18 @@ begin
  if HasSwitch('NODESKTOP') then DesktopBox.Checked := False;
  if HasSwitch('NOAUTOSTART') then AutoBox.Checked := False;
  if HasSwitch('NOPRIVATENET') then PrivateBox.Checked := False;
- OptionsStatus := Note(OptionsPage.Surface,205,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
+ OptionsStatus := Note(OptionsPage.Surface,0,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
  OptionsStatus.Font.Color := $444444;
  OptionsStatus.Left := ScaleX(24); OptionsStatus.Width := OptionsPage.SurfaceWidth - ScaleX(24);
- Mark := StatusImage(OptionsPage.Surface,0,209,'info');
+ OptionsStatus.Top := WizardAfter(PrivateHint,12); OptionsStatus.AdjustHeight;
+ Mark := StatusImage(OptionsPage.Surface,0,0,'info'); Mark.Top := OptionsStatus.Top + ScaleY(2);
  RemovePage := CreateCustomPage(OptionsPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.');
- N := Note(RemovePage.Surface,0,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
+ N := WizardText(RemovePage.Surface,0,0,RemovePage.SurfaceWidth,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
  PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;
- PurgeBox.SetBounds(0,ScaleY(64),RemovePage.SurfaceWidth,ScaleY(23));
+ PurgeBox.SetBounds(0,WizardAfter(N,12),RemovePage.SurfaceWidth,ScaleY(17));
  PurgeBox.Caption := 'Διαγραφή και όλων των δεδομένων του Manager'; PurgeBox.Checked := False; PurgeBox.Font.Style := [fsBold];
  PurgeBox.OnClick := @RemovalChanged;
- N := Note(RemovePage.Surface,92,'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.',False);
+ N := WizardExplanation(PurgeBox,'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.');
  RemoveStatus := Note(RemovePage.Surface,160,'',False); RemoveStatus.Height := ScaleY(20);
  RemoveStatus.Left := ScaleX(24); RemoveStatus.Width := RemovePage.SurfaceWidth - ScaleX(24);
  RemoveDetail := Note(RemovePage.Surface,184,'',False); RemoveDetail.Height := ScaleY(76);
@@ -470,6 +473,7 @@ begin
   UninstallDetail.Caption := 'Μια νέα εγκατάσταση θα συνεχίσει με αυτά.';
   UninstallAccept.Caption := 'Απεγκατάσταση'; UninstallAccept.Width := ScaleX(108);
  end;
+ UninstallNotice.AdjustHeight; UninstallDetail.Top := WizardAfter(UninstallNotice,2); UninstallDetail.AdjustHeight;
  UninstallAccept.Left := UninstallDialog.ClientWidth - ScaleX(115) - UninstallAccept.Width;
 end;
 function InitializeUninstall: Boolean;
@@ -492,21 +496,22 @@ begin
    Detail.Parent := Header;
    Detail.SetBounds(ScaleX(16),ScaleY(38),ScaleX(510),ScaleY(22));
    Detail.Caption := 'Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.';
+   AlignInstallerSubtitle(Heading,Detail);
    Symbol := TBitmapImage.Create(UninstallDialog); Symbol.Parent := Header;
    Symbol.SetBounds(ScaleX(534),ScaleY(10),ScaleX(48),ScaleY(48)); Symbol.Stretch := True;
    Symbol.Bitmap.LoadFromFile(ExpandConstant('{app}\manager-trash.bmp'));
    StyleInstallerHeader(Header,Symbol);
    Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
    Detail.SetBounds(ScaleX(40),ScaleY(112),ScaleX(514),ScaleY(46)); Detail.AutoSize := False; Detail.WordWrap := True;
-   Detail.Caption := 'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.';
+   Detail.Caption := 'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.'; Detail.AdjustHeight;
    UninstallDelete := TNewCheckBox.Create(UninstallDialog); UninstallDelete.Parent := UninstallDialog;
-   UninstallDelete.SetBounds(ScaleX(40),ScaleY(176),ScaleX(514),ScaleY(24));
+   UninstallDelete.SetBounds(ScaleX(40),WizardAfter(Detail,12),ScaleX(514),ScaleY(17));
    UninstallDelete.Caption := 'Διαγραφή και όλων των δεδομένων του Manager';
    UninstallDelete.Font.Style := [fsBold]; UninstallDelete.Checked := False;
    UninstallDelete.OnClick := @UninstallChoiceChanged;
    Detail := TNewStaticText.Create(UninstallDialog); Detail.Parent := UninstallDialog;
-   Detail.SetBounds(ScaleX(60),ScaleY(204),ScaleX(490),ScaleY(42)); Detail.AutoSize := False; Detail.WordWrap := True;
-   Detail.Caption := 'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.'; Detail.Font.Color := $555555;
+   Detail.SetBounds(ScaleX(57),WizardAfter(UninstallDelete,2),ScaleX(497),ScaleY(42)); Detail.AutoSize := False; Detail.WordWrap := True;
+   Detail.Caption := 'Ταυτότητα, αίθουσες, υπολογιστές, σενάρια, ήχοι, καταγραφές και ρυθμίσεις.'; Detail.Font.Color := $555555; Detail.AdjustHeight;
    UninstallNotice := TNewStaticText.Create(UninstallDialog); UninstallNotice.Parent := UninstallDialog;
    UninstallNotice.SetBounds(ScaleX(40),ScaleY(270),ScaleX(514),ScaleY(96));
    UninstallNotice.AutoSize := False; UninstallNotice.WordWrap := True; UninstallNotice.Height := ScaleY(20);

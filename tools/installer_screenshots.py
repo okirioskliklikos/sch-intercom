@@ -9,7 +9,60 @@ from PIL import ImageGrab
 import psutil
 
 
-def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False) -> None:
+def check_layout(shot, controls):
+    """Μετρήσεις ορατών native controls και pixels στο πραγματικό screenshot."""
+    def find(prefix):
+        return next((c for c in controls if c['text'].startswith(prefix)),None)
+    results=[]
+    title=find('Βήμα ')
+    if title:
+        x,y,r,b=title['rect']
+        subtitles=[c for c in controls if c['text'] and 'StaticText' in c['class']
+                   and c['rect'][1]>=b and c['rect'][1]<b+35]
+        if subtitles:
+            sub=min(subtitles,key=lambda c:c['rect'][1]);sx,sy,_,_=sub['rect']
+            assert sx==x, ('header indent',title,sub)
+            assert 0<=sy-b<=8, ('header gap',title,sub)
+            results.append('header aligned')
+    pairs=[
+        ('Ενημέρωση','Η ταυτότητα,'),('Επανεγκατάσταση','Η ταυτότητα,'),
+        ('Ενημέρωση / επανεγκατάσταση','Δεν βρέθηκαν αποθηκευμένες ρυθμίσεις.'),
+        ('Απεγκατάσταση','Αφαιρείται το πρόγραμμα.'),
+        ('Εγκατάσταση','Θα εγκατασταθεί ο School Intercom Client'),
+        ('Εγκατάσταση','Βρέθηκαν αποθηκευμένες ρυθμίσεις Client.'),
+        ('Αυτόματη εκκίνηση με τα Windows','Ο Manager ξεκινά'),
+        ('Ορισμός του δικτύου','Σε δημόσιο δίκτυο'),
+        ('Εξαίρεση του φακέλου','Ζητά κωδικό'),
+        ('Διαγραφή και όλων','Ταυτότητα, αίθουσες,'),
+        ('Διαγραφή και των δεδομένων','Χωρίς αυτή την επιλογή,'),
+    ]
+    for choice_prefix,hint_prefix in pairs:
+        # Avoid buttons/header labels with the same caption as the native choice.
+        choice=next((c for c in controls if c['text'].startswith(choice_prefix)
+                     and ('RadioButton' in c['class'] or 'CheckBox' in c['class'])),None)
+        hint=find(hint_prefix)
+        if not choice or not hint:continue
+        x,y,r,b=choice['rect'];hx,hy,hr,hb=hint['rect']
+        assert abs((hx-x)-(b-y))<=3, ('explanation indent',choice,hint)
+        assert 0<=hy-b<=6, ('explanation gap',choice,hint)
+        region=shot.crop((hx,hy,hr,hb))
+        assert (85,85,85) in region.getdata(), ('muted text pixels',hint)
+        results.append({'choice':choice['text'],'hint':hint['text'],'indent':hx-x,'gap':hy-b,'gray':'#555555'})
+    # The next choice follows the actual wrapped hint by a 12-unit group gap.
+    for check in results:
+        if not isinstance(check,dict):continue
+        hint=next(c for c in controls if c['text']==check['hint'])
+        below=[c for c in controls if ('RadioButton' in c['class'] or 'CheckBox' in c['class'])
+               and c['rect'][1]>=hint['rect'][3]]
+        if below:
+            following=min(below,key=lambda c:c['rect'][1])
+            gap=following['rect'][1]-hint['rect'][3]
+            assert 8<=gap<=28, ('choice group gap',hint,following,gap)
+            check['next_group_gap']=gap
+    return results
+
+
+def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titles=None, remove=False, purge=False) -> None:
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     user=ctypes.windll.user32
     CALLBACK=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
@@ -50,7 +103,8 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 return True
             user.EnumChildWindows(handle if parent is None else parent,child,0)
             return found
-        for step in (1,2):
+        steps=len(expected_titles) if expected_titles else 2
+        for step in range(1,steps+1):
             children=controls();texts=[text for _,text in children]
             if role=='client' and step==1:
                 for hwnd,text in children:
@@ -59,12 +113,18 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             if role=='client' and remove and step==2:
                 checkbox=next(hwnd for hwnd,text in children if text=='Διαγραφή και των δεδομένων του Client')
                 assert user.SendMessageW(checkbox,0x00F0,0,0)==0, 'Το purge δεν πρέπει να είναι προεπιλεγμένο'
+            if purge and step==2:
+                checkbox=next(hwnd for hwnd,text in children if text.startswith('Διαγραφή και όλων'))
+                user.SendMessageW(checkbox,0x00F5,0,0)
+                time.sleep(.2)
+                children=controls();texts=[text for _,text in children]
+                assert 'Απεγκατάσταση και διαγραφή' in texts, texts
             if expected_titles:
                 assert expected_titles[step-1] in texts, (expected_titles[step-1],texts,[[text for _,text in controls(window)] for window in windows()])
-            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or 'Απεγκατάσταση' == text for text in texts), texts
+            assert any('Επόμενο >' in text or 'Εγκατάσταση' == text or text.startswith('Απεγκατάσταση') for text in texts), texts
             if step==1:
                 assert any(text=='Επόμενο >' for text in texts), texts
-            if step==2:
+            if step>=2:
                 assert any('< Προηγούμενο' in text for text in texts), texts
             rect=wintypes.RECT();user.GetWindowRect(handle,ctypes.byref(rect))
             shot=ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True).convert('RGB')
@@ -76,17 +136,36 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                    if sum(shot.getpixel((x,y))==(136,136,136) for x in range(width))>width*.8]
             shot.save(folder/f'{role}-step-{step}.png')
             assert rows and len(lines)>=2, ('header pixels', rows,lines)
-            records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines})
-            if step==1:
-                if remove:
+            geometry=[]
+            for hwnd,text in children:
+                bounds=wintypes.RECT();user.GetWindowRect(hwnd,ctypes.byref(bounds))
+                cls=ctypes.create_unicode_buffer(128);user.GetClassNameW(hwnd,cls,128)
+                geometry.append({'text':text,'class':cls.value,
+                    'rect':[bounds.left-rect.left,bounds.top-rect.top,bounds.right-rect.left,bounds.bottom-rect.top]})
+            checks=check_layout(shot,geometry)
+            records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines,
+                            'controls':geometry,'layout_checks':checks})
+            if step<steps:
+                if remove and step==1:
                     radio=next(hwnd for hwnd,text in children if text=='Απεγκατάσταση')
                     user.SendMessageW(radio,0x00F5,0,0)
                     assert user.SendMessageW(radio,0x00F0,0,0)==1, 'Δεν επιλέχθηκε η αφαίρεση'
                 button=next(hwnd for hwnd,text in children if 'Επόμενο' in text)
                 user.PostMessageW(button,0x00F5,0,0)
                 time.sleep(1)
+        if role=='client' and any('Επιπλέον ενέργειες' in text for _,text in controls()):
+            def task(prefix):return next(hwnd for hwnd,text in controls() if text.startswith(prefix))
+            private=task('Ορισμός του δικτύου');defender=task('Εξαίρεση του φακέλου')
+            assert user.SendMessageW(private,0x00F0,0,0)==1
+            assert user.SendMessageW(defender,0x00F0,0,0)==0
+            user.SendMessageW(private,0x00F5,0,0);user.SendMessageW(defender,0x00F5,0,0)
+            back=task('< Προηγούμενο');user.PostMessageW(back,0x00F5,0,0);time.sleep(.4)
+            nxt=task('Επόμενο');user.PostMessageW(nxt,0x00F5,0,0);time.sleep(.4)
+            assert user.SendMessageW(task('Ορισμός του δικτύου'),0x00F0,0,0)==0
+            assert user.SendMessageW(task('Εξαίρεση του φακέλου'),0x00F0,0,0)==1
+            records[-1]['tasks_roundtrip']='PASS: ορατές επιλογές αποθηκεύονται στο native Tasks'
         (folder/'ui-checks.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
-        print(f'PASS: {role} UI {folder.name}: τίτλοι, πλοήγηση και χρώματα κεφαλίδας',flush=True)
+        print(f'PASS: {role} UI {folder.name}: τίτλοι, πλοήγηση, εσοχές, γκρι επεξηγήσεις και αποστάσεις',flush=True)
     finally:
         # Μόνο ο dummy οδηγός, πριν πατηθεί Εγκατάσταση· κανένας Manager δεν εκτελείται.
         try:children=psutil.Process(process.pid).children(recursive=True)

@@ -102,13 +102,13 @@ const
   { Χρώματα (BGR): error #c42b1c, ok #107c10, κείμενο text_muted, error_light #fff6f5 }
   COLOR_ERROR = $1C2BC4;
   COLOR_OK = $107C10;
-  COLOR_MUTED = $6B6B6B;
+  COLOR_MUTED = $555555;
   COLOR_ERROR_LIGHT = $F5F6FF;
 
 var
   ActionPage, RemovePage: TWizardPage;
   InstallRadio, UpdateRadio, RemoveRadio: TNewRadioButton;
-  PurgeBox: TNewCheckBox;
+  PurgeBox, PrivateTask, DefenderTask: TNewCheckBox;
   Existing, Removing: Boolean;
   InstalledHome, InstalledVersion: String;
   ManagerPage: TInputQueryWizardPage;
@@ -557,15 +557,17 @@ begin
  end;
 end;
 
-function ClientNote(Page: TWizardPage; Y: Integer; Text: String): TNewStaticText;
+procedure ClientTasksChanged(Sender: TObject);
+var Tasks: String;
 begin
- Result := TNewStaticText.Create(Page); Result.Parent := Page.Surface;
- Result.SetBounds(0,ScaleY(Y),Page.SurfaceWidth,ScaleY(44));
- Result.AutoSize := False; Result.WordWrap := True; Result.Caption := Text;
+ if Filling then exit;
+ if PrivateTask.Checked then Tasks := 'privatenet' else Tasks := '!privatenet';
+ if DefenderTask.Checked then Tasks := Tasks + ',defender' else Tasks := Tasks + ',!defender';
+ WizardSelectTasks(Tasks);
 end;
 
 procedure InitializeWizard;
-var N: TNewStaticText;
+var N, Value: TNewStaticText;
 begin
   InitializeInstallerStyle;
   NewIdentity := not FileExists(DataDir + '\client.json');
@@ -576,34 +578,37 @@ begin
   Existing := (InstalledHome <> '') and FileExists(InstalledHome + '\unins000.exe');
   ActionPage := CreateCustomPage(wpWelcome,'Βήμα 1: Επιλογή ενέργειας','Τι θέλετε να κάνετε με τον School Intercom Client;');
   if Existing then begin
-   N := ClientNote(ActionPage,0,'Βρέθηκε εγκατεστημένος Client. Έκδοση: ' + InstalledVersion);
+   N := WizardText(ActionPage.Surface,0,0,ActionPage.SurfaceWidth,'Εγκατεστημένη έκδοση: ',False);
+   N.WordWrap := False; N.AutoSize := True;
+   Value := WizardText(ActionPage.Surface,N.Width,0,ScaleX(100),InstalledVersion,False);
+   Value.Font.Style := [fsBold]; Value.AdjustHeight;
    UpdateRadio := TNewRadioButton.Create(ActionPage); UpdateRadio.Parent := ActionPage.Surface;
-   UpdateRadio.SetBounds(0,ScaleY(44),ActionPage.SurfaceWidth,ScaleY(23));
+   UpdateRadio.SetBounds(0,WizardAfter(N,12),ActionPage.SurfaceWidth,ScaleY(17));
    UpdateRadio.Caption := 'Ενημέρωση / επανεγκατάσταση'; UpdateRadio.Checked := True;
    UpdateRadio.Font.Style := [fsBold];
    if NewIdentity then
-    N := ClientNote(ActionPage,72,'Δεν βρέθηκαν αποθηκευμένες ρυθμίσεις. Θα ζητηθούν τα στοιχεία σύνδεσης με τον Manager.')
+    N := WizardExplanation(UpdateRadio,'Δεν βρέθηκαν αποθηκευμένες ρυθμίσεις. Θα ζητηθούν τα στοιχεία σύνδεσης με τον Manager.')
    else
-    N := ClientNote(ActionPage,72,'Η ταυτότητα, ο Manager, η αίθουσα και το όνομα του υπολογιστή διατηρούνται.');
+    N := WizardExplanation(UpdateRadio,'Η ταυτότητα, ο Manager, η αίθουσα και το όνομα του υπολογιστή διατηρούνται.');
    RemoveRadio := TNewRadioButton.Create(ActionPage); RemoveRadio.Parent := ActionPage.Surface;
-   RemoveRadio.SetBounds(0,ScaleY(126),ActionPage.SurfaceWidth,ScaleY(23));
+   RemoveRadio.SetBounds(0,WizardAfter(N,12),ActionPage.SurfaceWidth,ScaleY(17));
    RemoveRadio.Caption := 'Απεγκατάσταση'; RemoveRadio.Font.Style := [fsBold];
-   N := ClientNote(ActionPage,154,'Αφαιρείται το πρόγραμμα. Μπορείτε να διατηρήσετε τα δεδομένα για μελλοντική εγκατάσταση.');
+   N := WizardExplanation(RemoveRadio,'Αφαιρείται το πρόγραμμα. Μπορείτε να διατηρήσετε τα δεδομένα για μελλοντική εγκατάσταση.');
   end else begin
    InstallRadio := TNewRadioButton.Create(ActionPage); InstallRadio.Parent := ActionPage.Surface;
-   InstallRadio.SetBounds(0,ScaleY(8),ActionPage.SurfaceWidth,ScaleY(23));
+   InstallRadio.SetBounds(0,ScaleY(8),ActionPage.SurfaceWidth,ScaleY(17));
    InstallRadio.Caption := 'Εγκατάσταση'; InstallRadio.Checked := True; InstallRadio.Font.Style := [fsBold];
    if NewIdentity then
-    N := ClientNote(ActionPage,44,'Θα εγκατασταθεί ο School Intercom Client {#AppVersion} σε αυτόν τον υπολογιστή.')
+    N := WizardExplanation(InstallRadio,'Θα εγκατασταθεί ο School Intercom Client {#AppVersion} σε αυτόν τον υπολογιστή.')
    else
-    N := ClientNote(ActionPage,44,'Βρέθηκαν αποθηκευμένες ρυθμίσεις Client. Θα χρησιμοποιηθούν στην εγκατάσταση.');
+    N := WizardExplanation(InstallRadio,'Βρέθηκαν αποθηκευμένες ρυθμίσεις Client. Θα χρησιμοποιηθούν στην εγκατάσταση.');
   end;
   RemovePage := CreateCustomPage(ActionPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Client από αυτόν τον υπολογιστή.');
-  N := ClientNote(RemovePage,0,'Θα αφαιρεθούν το πρόγραμμα και η αυτόματη εκκίνηση με τα Windows.');
+  N := WizardText(RemovePage.Surface,0,0,RemovePage.SurfaceWidth,'Θα αφαιρεθούν το πρόγραμμα και η αυτόματη εκκίνηση με τα Windows.',False);
   PurgeBox := TNewCheckBox.Create(RemovePage); PurgeBox.Parent := RemovePage.Surface;
-  PurgeBox.SetBounds(0,ScaleY(64),RemovePage.SurfaceWidth,ScaleY(23));
+  PurgeBox.SetBounds(0,WizardAfter(N,12),RemovePage.SurfaceWidth,ScaleY(17));
   PurgeBox.Caption := 'Διαγραφή και των δεδομένων του Client'; PurgeBox.Checked := False; PurgeBox.Font.Style := [fsBold];
-  N := ClientNote(RemovePage,100,'Χωρίς αυτή την επιλογή, η ταυτότητα και οι ρυθμίσεις διατηρούνται. Αν διαγραφούν, η νέα εγκατάσταση θα χρειαστεί ξανά σύνδεση με τον Manager.');
+  N := WizardExplanation(PurgeBox,'Χωρίς αυτή την επιλογή, η ταυτότητα και οι ρυθμίσεις διατηρούνται. Αν διαγραφούν, η νέα εγκατάσταση θα χρειαστεί ξανά σύνδεση με τον Manager.');
   ManagerPage := CreateInputQueryPage(RemovePage.ID, 'Βήμα 2: Εντοπισμός Manager',
     'Πού βρίσκεται ο Manager του σχολείου;', '');
   ManagerPage.Add('Διεύθυνση IP του Manager', False);
@@ -629,6 +634,21 @@ begin
   InfoPage.Values[0] := ExpandConstant('{param:ROOM|}');
   InfoPage.Values[1] := ExpandConstant('{param:PC|}');
   AddStatus(2, InfoPage);
+
+  { Native Tasks κρατά την αποθήκευση/σιωπηλές επιλογές. Τα ορατά controls
+    χρησιμοποιούν το ίδιο μοτίβο επιλογής + εσοχής με τον Manager. }
+  WizardForm.TasksList.Visible := False;
+  PrivateTask := TNewCheckBox.Create(WizardForm); PrivateTask.Parent := WizardForm.SelectTasksPage;
+  PrivateTask.SetBounds(0,ScaleY(8),WizardForm.SelectTasksPage.ClientWidth,ScaleY(17));
+  PrivateTask.Caption := 'Ορισμός του δικτύου του σχολείου ως ιδιωτικού'; PrivateTask.Font.Style := [fsBold];
+  N := WizardExplanation(PrivateTask,'Σε δημόσιο δίκτυο οι αίθουσες δεν συνδέονται.');
+  DefenderTask := TNewCheckBox.Create(WizardForm); DefenderTask.Parent := WizardForm.SelectTasksPage;
+  DefenderTask.SetBounds(0,WizardAfter(N,12),PrivateTask.Width,ScaleY(17));
+  DefenderTask.Caption := 'Εξαίρεση του φακέλου στο Windows Defender'; DefenderTask.Font.Style := [fsBold];
+  N := WizardExplanation(DefenderTask,'Ζητά κωδικό διαχειριστή, μία φορά.');
+  N := WizardText(WizardForm.SelectTasksPage,ScaleX(24),WizardAfter(N,12),PrivateTask.Width-ScaleX(24),
+   'Αν δεν δοθεί κωδικός διαχειριστή, η εγκατάσταση ολοκληρώνεται κανονικά.',True);
+  PrivateTask.OnClick := @ClientTasksChanged; DefenderTask.OnClick := @ClientTasksChanged;
 end;
 
 function NeedsDetails: Boolean;
@@ -655,7 +675,12 @@ begin
     else WizardForm.PageNameLabel.Caption := 'Βήμα 2: Επιπλέον ενέργειες';
     WizardForm.PageDescriptionLabel.Caption := 'Τι θα γίνει επιπλέον κατά την εγκατάσταση;';
     WizardForm.SelectTasksLabel.Caption := '';
+    WizardForm.TasksList.Visible := False;
     if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');
+    Filling := True;
+    PrivateTask.Checked := WizardIsTaskSelected('privatenet');
+    DefenderTask.Checked := WizardIsTaskSelected('defender');
+    Filling := False;
   end;
   if CurPageID = CodePage.ID then
   begin
@@ -670,6 +695,11 @@ var
   Code: Integer;
 begin
   Result := True;
+#ifdef TestBuild
+  { Μόνο το UI fixture: εμφανίζει τις πραγματικές σελίδες χωρίς αναζήτηση/εγγραφή. }
+  if (ExpandConstant('{param:UIPREVIEW|}') = '1') and
+    ((CurPageID = ManagerPage.ID) or (CurPageID = CodePage.ID)) then exit;
+#endif
   if CurPageID = ActionPage.ID then begin
     Removing := False;
     if Existing then Removing := RemoveRadio.Checked;

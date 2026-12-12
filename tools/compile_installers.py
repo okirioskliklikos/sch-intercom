@@ -24,6 +24,8 @@ def capture_client(setup, folder, work):
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager'])
     capture(setup,folder/'saved',role='client',args=[f'/DATADIR={saved}'],
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Επιπλέον ενέργειες'])
+    capture(setup,folder/'enrollment',role='client',args=[f'/DATADIR={empty}','/UIPREVIEW=1','/CODE=AAAA-BBBB-CCCC'],
+            expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager','Βήμα 3: Κωδικός εγκατάστασης','Βήμα 4: Στοιχεία υπολογιστή'])
     fake=work/'existing-client';fake.mkdir();(fake/'unins000.exe').write_bytes(b'compile-only')
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key_name) as key:
@@ -82,7 +84,7 @@ def main():
         write_assets(tree)
         failures = []
         for role in ('client','manager'):
-            result = subprocess.run([str(compiler),'/DAppVersion=1.0.0',f'/DSourceDir={tree}',f'/O{work}',
+            result = subprocess.run([str(compiler),'/DAppVersion=1.0.0','/DTestBuild',f'/DSourceDir={tree}',f'/O{work}',
                             str(ROOT/f'installer/sch-intercom-{role}.iss')])
             if result.returncode:
                 failures.append(role)
@@ -109,6 +111,10 @@ def main():
                             winreg.SetValueEx(key, 'Inno Setup: App Path', 0, winreg.REG_SZ, str(fake))
                             winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '1.0.0')
                         capture(setup, shots/'existing')
+                        capture(setup,shots/'remove',remove=True,
+                                expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
+                        capture(setup,shots/'purge',remove=True,purge=True,
+                                expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
                         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
                             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
                         capture(setup,shots/'newer-remove',remove=True,
