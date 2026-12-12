@@ -567,7 +567,7 @@ begin
 end;
 
 procedure InitializeWizard;
-var N, Value: TNewStaticText;
+var N, Value: TNewStaticText; InfoMark: TBitmapImage;
 begin
   InitializeInstallerStyle;
   NewIdentity := not FileExists(DataDir + '\client.json');
@@ -648,6 +648,10 @@ begin
   N := WizardExplanation(DefenderTask,'Ζητά κωδικό διαχειριστή, μία φορά.');
   N := WizardText(WizardForm.SelectTasksPage,ScaleX(24),WizardAfter(N,12),PrivateTask.Width-ScaleX(24),
    'Αν δεν δοθεί κωδικός διαχειριστή, η εγκατάσταση ολοκληρώνεται κανονικά.',True);
+  ExtractTemporaryFile('manager-status-info.bmp');
+  InfoMark := TBitmapImage.Create(WizardForm); InfoMark.Parent := WizardForm.SelectTasksPage;
+  InfoMark.SetBounds(0,N.Top + ScaleY(2),ScaleX(16),ScaleY(16)); InfoMark.Stretch := True;
+  InfoMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-info.bmp'));
   PrivateTask.OnClick := @ClientTasksChanged; DefenderTask.OnClick := @ClientTasksChanged;
 end;
 
@@ -674,6 +678,7 @@ begin
     if NeedsDetails then WizardForm.PageNameLabel.Caption := 'Βήμα 5: Επιπλέον ενέργειες'
     else WizardForm.PageNameLabel.Caption := 'Βήμα 2: Επιπλέον ενέργειες';
     WizardForm.PageDescriptionLabel.Caption := 'Τι θα γίνει επιπλέον κατά την εγκατάσταση;';
+    WizardForm.NextButton.Caption := 'Εγκατάσταση';
     WizardForm.SelectTasksLabel.Caption := '';
     WizardForm.TasksList.Visible := False;
     if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');

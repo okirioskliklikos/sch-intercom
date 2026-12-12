@@ -127,6 +127,10 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             if step>=2:
                 assert any('< Προηγούμενο' in text for text in texts), texts
             rect=wintypes.RECT();user.GetWindowRect(handle,ctypes.byref(rect))
+            # GetWindowRect includes invisible resize borders; capture the visible frame only.
+            visible=wintypes.RECT()
+            if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(handle),9,ctypes.byref(visible),ctypes.sizeof(visible))==0:
+                rect=visible
             shot=ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True).convert('RGB')
             # Πραγματικά pixels και όχι απλώς έλεγχος του πηγαίου κώδικα.
             width,height=shot.size
@@ -148,6 +152,11 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
                 hint=next(c for c in geometry if c['text'].startswith('Τον βρίσκετε πάντα'))
                 launch=next(c for c in geometry if 'CheckListBox' in c['class'])
                 assert code['rect'][3]<hint['rect'][1]<hint['rect'][3]<launch['rect'][1], ('finish overlap',geometry)
+                heading=next(c for c in geometry if c['text'].startswith('Η εγκατάσταση του School'))
+                assert code['rect'][0]>=heading['rect'][0] and code['rect'][2]<=heading['rect'][2], ('finish body',code,heading)
+                box=shot.crop((code['rect'][0]-15,code['rect'][1]-15,code['rect'][2]+15,code['rect'][3]+15))
+                assert (201,216,236) in box.getdata(), 'Δεν αποδόθηκε το μπλε περίγραμμα κωδικού'
+                assert (243,247,252) in box.getdata(), 'Δεν αποδόθηκε το απαλό φόντο κωδικού'
                 checks.append('finish code/hint/launch do not overlap')
             records.append({'step':step,'texts':texts,'header_rows':rows,'border_rows':lines,
                             'controls':geometry,'layout_checks':checks})

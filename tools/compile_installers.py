@@ -112,12 +112,15 @@ def main():
                     try:
                         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_name) as key:
                             winreg.SetValueEx(key, 'Inno Setup: App Path', 0, winreg.REG_SZ, str(fake))
-                            winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '1.0.0')
+                            winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '0.9.9')
                         capture(setup, shots/'existing')
                         capture(setup,shots/'remove',remove=True,
                                 expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
                         capture(setup,shots/'purge',remove=True,purge=True,
                                 expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
+                        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
+                            winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'1.0.0')
+                        capture(setup,shots/'reinstall')
                         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
                             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
                         capture(setup,shots/'newer-remove',remove=True,
