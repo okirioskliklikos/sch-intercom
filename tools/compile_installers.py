@@ -5,6 +5,8 @@ import tempfile
 import sys
 import os
 
+CLIENT_UI_ID='D810CF47-3881-4D47-AC46-0A42B0EB34B2'
+MANAGER_UI_ID='2EE68D3C-929F-46E4-94B7-1DB94D668B78'
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 
@@ -12,34 +14,35 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 def capture_client(setup, folder, work):
     import winreg
     from tools.installer_screenshots import capture
-    key_name=r'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E7C55-2F3D-4C41-9E0B-5C1D2A7E9F10}_is1'
+    key_name=rf'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{{CLIENT_UI_ID}}}_is1'
+    ui_args=[f'/DIR={work / "ui-client"}']
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name): pass
-        print('SKIP: υπάρχει πραγματική καταχώριση Client, δεν αλλάζει για το UI smoke')
+        print('SKIP: υπάρχει καταχώριση προηγούμενης δοκιμής UI Client')
         return
     except FileNotFoundError: pass
     empty=work/'client-empty';empty.mkdir()
     saved=work/'client-saved';saved.mkdir();(saved/'client.json').write_text('{}')
-    capture(setup,folder/'new',role='client',args=[f'/DATADIR={empty}'],
+    capture(setup,folder/'new',role='client',args=[*ui_args,f'/DATADIR={empty}'],
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager'])
-    capture(setup,folder/'saved',role='client',args=[f'/DATADIR={saved}'],
+    capture(setup,folder/'saved',role='client',args=[*ui_args,f'/DATADIR={saved}'],
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Επιπλέον ενέργειες'])
-    capture(setup,folder/'enrollment',role='client',args=[f'/DATADIR={empty}','/UIPREVIEW=1','/CODE=AAAA-BBBB-CCCC'],
+    capture(setup,folder/'enrollment',role='client',args=[*ui_args,f'/DATADIR={empty}','/UIPREVIEW=1','/CODE=AAAA-BBBB-CCCC'],
             expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager','Βήμα 3: Κωδικός εγκατάστασης','Βήμα 4: Στοιχεία υπολογιστή'])
     fake=work/'existing-client';fake.mkdir();(fake/'unins000.exe').write_bytes(b'compile-only')
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key_name) as key:
             winreg.SetValueEx(key,'Inno Setup: App Path',0,winreg.REG_SZ,str(fake))
             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'1.0.0')
-        capture(setup,folder/'update',role='client',args=[f'/DATADIR={saved}'],
+        capture(setup,folder/'update',role='client',args=[*ui_args,f'/DATADIR={saved}'],
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Επιπλέον ενέργειες'])
-        capture(setup,folder/'missing-data',role='client',args=[f'/DATADIR={empty}'],
+        capture(setup,folder/'missing-data',role='client',args=[*ui_args,f'/DATADIR={empty}'],
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Εντοπισμός Manager'])
-        capture(setup,folder/'remove',role='client',args=[f'/DATADIR={saved}'],remove=True,
+        capture(setup,folder/'remove',role='client',args=[*ui_args,f'/DATADIR={saved}'],remove=True,
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
-        capture(setup,folder/'newer-remove',role='client',args=[f'/DATADIR={saved}'],remove=True,
+        capture(setup,folder/'newer-remove',role='client',args=[*ui_args,f'/DATADIR={saved}'],remove=True,
                 expected_titles=['Βήμα 1: Επιλογή ενέργειας','Βήμα 2: Απεγκατάσταση'])
     finally: winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key_name)
 
@@ -84,7 +87,7 @@ def main():
         write_assets(tree)
         failures = []
         for role in ('client','manager'):
-            result = subprocess.run([str(compiler),'/DAppVersion=1.0.0','/DTestBuild',f'/DSourceDir={tree}',f'/O{work}',
+            result = subprocess.run([str(compiler),'/DAppVersion=1.0.0','/DTestBuild',f'/DClientAppId={CLIENT_UI_ID}',f'/DManagerAppId={MANAGER_UI_ID}',f'/DSourceDir={tree}',f'/O{work}',
                             str(ROOT/f'installer/sch-intercom-{role}.iss')])
             if result.returncode:
                 failures.append(role)
@@ -96,14 +99,15 @@ def main():
                 from tools.installer_screenshots import capture
                 setup = Path(work)/'sch-intercom-manager-1.0.0.exe'
                 shots = Path(os.environ['SCH_CAPTURE_INSTALLER'])
-                capture(setup, shots)
-                capture(setup,shots/'progress',args=['/UIPREVIEW=progress'],progress=True,
+                ui_args=[f'/DIR={Path(work) / "ui-manager"}']
+                capture(setup, shots,args=ui_args)
+                capture(setup,shots/'progress',args=[*ui_args,'/UIPREVIEW=progress'],progress=True,
                         expected_titles=['Εγκατάσταση'])
                 for state in ('finish','finish-error'):
-                    capture(setup,shots/state,args=[f'/UIPREVIEW={state}'],finish=True,
+                    capture(setup,shots/state,args=[*ui_args,f'/UIPREVIEW={state}'],finish=True,
                             expected_titles=['Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε'])
                 import winreg
-                key_name = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A7318339-CB37-40AF-B710-D87D40B3500A}_is1'
+                key_name = rf'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{{MANAGER_UI_ID}}}_is1'
                 try:
                     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name): pass
                     has_existing = True
@@ -115,17 +119,17 @@ def main():
                         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_name) as key:
                             winreg.SetValueEx(key, 'Inno Setup: App Path', 0, winreg.REG_SZ, str(fake))
                             winreg.SetValueEx(key, 'DisplayVersion', 0, winreg.REG_SZ, '0.9.9')
-                        capture(setup, shots/'existing')
-                        capture(setup,shots/'remove',remove=True,
+                        capture(setup, shots/'existing',args=ui_args)
+                        capture(setup,shots/'remove',args=ui_args,remove=True,
                                 expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
-                        capture(setup,shots/'purge',remove=True,purge=True,
+                        capture(setup,shots/'purge',args=ui_args,remove=True,purge=True,
                                 expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
                         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
                             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'1.0.0')
-                        capture(setup,shots/'reinstall')
+                        capture(setup,shots/'reinstall',args=ui_args)
                         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key_name,0,winreg.KEY_SET_VALUE) as key:
                             winreg.SetValueEx(key,'DisplayVersion',0,winreg.REG_SZ,'2.0.0')
-                        capture(setup,shots/'newer-remove',remove=True,
+                        capture(setup,shots/'newer-remove',args=ui_args,remove=True,
                                 expected_titles=['Βήμα 1: Εγκατάσταση','Βήμα 2: Απεγκατάσταση'])
                     finally:
                         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_name)
