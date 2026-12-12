@@ -109,6 +109,7 @@ var
   ActionPage, RemovePage: TWizardPage;
   InstallRadio, UpdateRadio, RemoveRadio: TNewRadioButton;
   PurgeBox, PrivateTask, DefenderTask: TNewCheckBox;
+  TasksNotice: TNewStaticText; TasksNoticeIcon: TBitmapImage;
   Existing, Removing: Boolean;
   InstalledHome, InstalledVersion: String;
   ManagerPage: TInputQueryWizardPage;
@@ -567,7 +568,7 @@ begin
 end;
 
 procedure InitializeWizard;
-var N, Value: TNewStaticText; InfoMark: TBitmapImage;
+var N, Value: TNewStaticText;
 begin
   InitializeInstallerStyle;
   NewIdentity := not FileExists(DataDir + '\client.json');
@@ -646,13 +647,13 @@ begin
   DefenderTask.SetBounds(0,WizardAfter(N,12),PrivateTask.Width,ScaleY(17));
   DefenderTask.Caption := 'Εξαίρεση του φακέλου στο Windows Defender'; DefenderTask.Font.Style := [fsBold];
   N := WizardExplanation(DefenderTask,'Ζητά κωδικό διαχειριστή, μία φορά.');
-  N := WizardText(WizardForm.SelectTasksPage,ScaleX(24),WizardAfter(N,12),PrivateTask.Width-ScaleX(24),
+  TasksNotice := WizardText(WizardForm.SelectTasksPage,ScaleX(24),WizardAfter(N,12),PrivateTask.Width-ScaleX(24),
    'Αν δεν δοθεί κωδικός διαχειριστή, η εγκατάσταση ολοκληρώνεται κανονικά.',True);
   ExtractTemporaryFile('manager-status-info.bmp');
-  InfoMark := TBitmapImage.Create(WizardForm); InfoMark.Parent := WizardForm.SelectTasksPage;
-  InfoMark.SetBounds(0,N.Top + ScaleY(2),ScaleX(16),ScaleY(16)); InfoMark.Stretch := True;
-  InfoMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-info.bmp'));
-  PlaceWizardNotice(N,InfoMark);
+  TasksNoticeIcon := TBitmapImage.Create(WizardForm); TasksNoticeIcon.Parent := WizardForm.SelectTasksPage;
+  TasksNoticeIcon.SetBounds(0,TasksNotice.Top + ScaleY(2),ScaleX(16),ScaleY(16)); TasksNoticeIcon.Stretch := True;
+  TasksNoticeIcon.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-info.bmp'));
+  PlaceWizardNotice(TasksNotice,TasksNoticeIcon);
   PrivateTask.OnClick := @ClientTasksChanged; DefenderTask.OnClick := @ClientTasksChanged;
 end;
 
@@ -682,6 +683,8 @@ begin
     WizardForm.NextButton.Caption := 'Εγκατάσταση';
     WizardForm.SelectTasksLabel.Caption := '';
     WizardForm.TasksList.Visible := False;
+    PlaceWizardNotice(TasksNotice,TasksNoticeIcon);
+    TasksNoticeIcon.BringToFront;
     if HasSwitch('NOPRIVATENET') then WizardSelectTasks('!privatenet');
     Filling := True;
     PrivateTask.Checked := WizardIsTaskSelected('privatenet');

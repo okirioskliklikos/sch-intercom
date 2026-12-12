@@ -67,6 +67,8 @@ def check_layout(shot, controls):
         assert abs(r-pr)<=1, ('notice available width',notice)
         assert 10<=pb-b<=30, ('notice bottom padding',notice)
         assert y>=py+(pb-py)*.7, ('notice must be at page bottom',notice)
+        icon=shot.crop((px,y,min(x,pr),min(pb,y+30)))
+        assert (0,120,215) in icon.getdata(), ('notice info icon',notice)
         results.append({'notice':notice['text'],'bottom_padding':pb-b,'uses_full_width':True})
     return results
 
