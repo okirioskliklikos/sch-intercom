@@ -429,9 +429,15 @@
         "class": "TNewStaticText",
         "rect": [
           65,
-          205,
+          382,
           557,
-          221
+          398
+        ],
+        "parent_rect": [
+          41,
+          103,
+          557,
+          412
         ]
       },
       {
@@ -531,6 +537,11 @@
         "indent": 17,
         "gap": 2,
         "gray": "#555555"
+      },
+      {
+        "notice": "Αν δεν δοθεί κωδικός διαχειριστή, η εγκατάσταση ολοκληρώνεται κανονικά.",
+        "bottom_padding": 14,
+        "uses_full_width": true
       }
     ],
     "tasks_roundtrip": "PASS: ορατές επιλογές αποθηκεύονται στο native Tasks"
