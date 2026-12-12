@@ -65,6 +65,148 @@
     "border_rows": [
       31,
       88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 1: Επιλογή ενέργειας",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ]
+      },
+      {
+        "text": "Τι θέλετε να κάνετε με τον School Intercom Client;",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "Θα εγκατασταθεί ο School Intercom Client 1.0.0 σε αυτόν τον υπολογιστή.",
+        "class": "TNewStaticText",
+        "rect": [
+          58,
+          130,
+          557,
+          146
+        ]
+      },
+      {
+        "text": "Εγκατάσταση",
+        "class": "TNewRadioButton",
+        "rect": [
+          41,
+          111,
+          557,
+          128
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "header aligned",
+      {
+        "choice": "Εγκατάσταση",
+        "hint": "Θα εγκατασταθεί ο School Intercom Client 1.0.0 σε αυτόν τον υπολογιστή.",
+        "indent": 17,
+        "gap": 2,
+        "gray": "#555555"
+      }
     ]
   },
   {
@@ -138,6 +280,191 @@
     "border_rows": [
       31,
       88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Βήμα 2: Εντοπισμός Manager",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ]
+      },
+      {
+        "text": "Πού βρίσκεται ο Manager του σχολείου;",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          392,
+          75,
+          408
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          71,
+          372,
+          75,
+          388
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          370,
+          47,
+          396
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          103,
+          557,
+          119
+        ]
+      },
+      {
+        "text": "Διεύθυνση IP του Manager",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          129,
+          557,
+          145
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPasswordEdit",
+        "rect": [
+          41,
+          147,
+          557,
+          170
+        ]
+      },
+      {
+        "text": "< Προηγούμενο",
+        "class": "TNewButton",
+        "rect": [
+          252,
+          430,
+          372,
+          453
+        ]
+      },
+      {
+        "text": "Επόμενο >",
+        "class": "TNewButton",
+        "rect": [
+          382,
+          430,
+          482,
+          453
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "header aligned"
     ]
   }
 ]

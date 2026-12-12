@@ -1,0 +1,157 @@
+[
+  {
+    "step": 1,
+    "texts": [
+      "",
+      "",
+      "Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.",
+      "",
+      "",
+      "AAAA-BBBB-CCCC",
+      "Κωδικός εγκατάστασης για τους Clients",
+      "Δεν δόθηκε κωδικός διαχειριστή. Οι αίθουσες δεν θα συνδέονται μέχρι να τρέξετε ξανά τον εγκαταστάτη.",
+      "Δεν ρυθμίστηκε το Windows Firewall.",
+      "Το πρόγραμμα εγκαταστάθηκε.",
+      "Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε",
+      "",
+      "Τέλος"
+    ],
+    "header_rows": [],
+    "border_rows": [],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "Τον βρίσκετε πάντα στον Manager: Ασφάλεια → Πιστοποιητικά.",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          275,
+          577,
+          291
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          261,
+          225,
+          531,
+          269
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          263,
+          227,
+          529,
+          267
+        ]
+      },
+      {
+        "text": "AAAA-BBBB-CCCC",
+        "class": "TNewEdit",
+        "rect": [
+          267,
+          235,
+          525,
+          258
+        ]
+      },
+      {
+        "text": "Κωδικός εγκατάστασης για τους Clients",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          203,
+          577,
+          219
+        ]
+      },
+      {
+        "text": "Δεν δόθηκε κωδικός διαχειριστή. Οι αίθουσες δεν θα συνδέονται μέχρι να τρέξετε ξανά τον εγκαταστάτη.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          154,
+          577,
+          185
+        ]
+      },
+      {
+        "text": "Δεν ρυθμίστηκε το Windows Firewall.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          136,
+          577,
+          152
+        ]
+      },
+      {
+        "text": "Το πρόγραμμα εγκαταστάθηκε.",
+        "class": "TNewStaticText",
+        "rect": [
+          239,
+          112,
+          577,
+          128
+        ]
+      },
+      {
+        "text": "Η εγκατάσταση του School Intercom Manager ολοκληρώθηκε",
+        "class": "TNewStaticText",
+        "rect": [
+          215,
+          47,
+          577,
+          98
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewCheckListBox",
+        "rect": [
+          215,
+          382,
+          577,
+          603
+        ]
+      },
+      {
+        "text": "Τέλος",
+        "class": "TNewButton",
+        "rect": [
+          401,
+          430,
+          476,
+          453
+        ]
+      }
+    ],
+    "layout_checks": [
+      "finish code/hint/launch do not overlap"
+    ]
+  }
+]

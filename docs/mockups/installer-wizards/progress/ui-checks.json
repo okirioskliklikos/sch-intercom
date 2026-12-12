@@ -1,0 +1,209 @@
+[
+  {
+    "step": 1,
+    "texts": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Εγκατάσταση",
+      "Παρακαλώ περιμένετε όσο εγκαθίσταται ο School Intercom Manager.",
+      "",
+      "",
+      "",
+      "Ρύθμιση Windows Firewall…",
+      "",
+      "Ακύρωση"
+    ],
+    "header_rows": [
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "border_rows": [
+      31,
+      88
+    ],
+    "controls": [
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          1,
+          31,
+          597,
+          417
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          88,
+          597,
+          89
+        ]
+      },
+      {
+        "text": "",
+        "class": "TPanel",
+        "rect": [
+          1,
+          31,
+          597,
+          32
+        ]
+      },
+      {
+        "text": "Εγκατάσταση",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          39,
+          529,
+          55
+        ]
+      },
+      {
+        "text": "Παρακαλώ περιμένετε όσο εγκαθίσταται ο School Intercom Manager.",
+        "class": "TNewStaticText",
+        "rect": [
+          25,
+          57,
+          529,
+          73
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebook",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewNotebookPage",
+        "rect": [
+          41,
+          103,
+          557,
+          412
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewProgressBar",
+        "rect": [
+          41,
+          145,
+          557,
+          166
+        ]
+      },
+      {
+        "text": "Ρύθμιση Windows Firewall…",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          103,
+          557,
+          119
+        ]
+      },
+      {
+        "text": "",
+        "class": "TNewStaticText",
+        "rect": [
+          41,
+          119,
+          557,
+          135
+        ]
+      },
+      {
+        "text": "Ακύρωση",
+        "class": "TNewButton",
+        "rect": [
+          492,
+          430,
+          587,
+          453
+        ]
+      }
+    ],
+    "layout_checks": []
+  }
+]
