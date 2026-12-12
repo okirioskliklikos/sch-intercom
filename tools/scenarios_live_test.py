@@ -26,6 +26,8 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from tests.test_sounds import long_mp3  # noqa: E402
 from tools.scenario_window_demo import _demo_image  # noqa: E402
 from tools.chime_live_test import ChimeDevice, now_us  # noqa: E402
@@ -438,9 +440,9 @@ class LiveTest:
               flush=True)
         self.scenario("run Δοκιμή εκτέλεσης", "Ξεκίνησε")
         time.sleep(START_SECONDS + 2 * ALARM_SECONDS + 1)
-        answer = input("\nΑκούσατε ντιν-ντον και μετά τη σειρήνα (δύο φορές, χωρίς κενά "
-                       "ή διπλό ήχο); [ν/ο]: ").strip().lower()
-        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+        answer = ask_yes_no("\nΑκούσατε ντιν-ντον και μετά τη σειρήνα (δύο φορές, χωρίς κενά "
+                            "ή διπλό ήχο);")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     def run(self) -> int:
         steps = [

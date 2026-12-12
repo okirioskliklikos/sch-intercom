@@ -43,6 +43,8 @@ import uuid
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from shared.audio import Frame, receive_message  # noqa: E402
 from shared.client_registry import SignedClientRegistry  # noqa: E402
 from shared.control import heartbeat_sender  # noqa: E402
@@ -947,9 +949,8 @@ class NetworkTest:
               flush=True)
         time.sleep(9)
         self.command("none")
-        answer = input(">>> Ακούστηκε καθαρά, χωρίς κοψίματα και κλικ, σε όλα τα PC; [ν/ο]: ")
-        yes = answer.strip().lower() in ("y", "yes", "ν", "ναι")
-        return yes, f"απάντηση: {answer.strip() or '—'}"
+        answer = ask_yes_no(">>> Ακούστηκε καθαρά, χωρίς κοψίματα και κλικ, σε όλα τα PC;")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     # ------------------------------------------------------------ εκτέλεση
     def run(self) -> int:

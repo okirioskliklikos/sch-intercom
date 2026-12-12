@@ -24,6 +24,8 @@ import tempfile
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 SCREENS = Path.home() / "sch-intercom-test-screens"
 TOTAL = 13
 TEXT = ("Λόγω της βροχής, το διάλειμμα των 11:00 θα γίνει μέσα στις αίθουσες.\n\n"
@@ -276,9 +278,9 @@ class LiveTest:
         print("Στιγμιότυπα:", *[f"  {path}" for path in self.shots], sep="\n", flush=True)
         if not self.ask:
             return True, "χωρίς ερώτηση (--no-ask)"
-        answer = input("Ανοίξτε τα στιγμιότυπα. Φαίνονται σωστά (τίτλος «Ανακοίνωση», "
-                       "σελίδες «Πληροφορίες»); [ν/ο]: ").strip().lower()
-        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+        answer = ask_yes_no("Ανοίξτε τα στιγμιότυπα. Φαίνονται σωστά (τίτλος «Ανακοίνωση», "
+                            "σελίδες «Πληροφορίες»);")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     def run(self) -> int:
         steps = [
