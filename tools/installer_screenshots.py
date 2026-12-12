@@ -59,6 +59,15 @@ def check_layout(shot, controls):
             gap=following['rect'][1]-hint['rect'][3]
             assert 8<=gap<=28, ('choice group gap',hint,following,gap)
             check['next_group_gap']=gap
+    for prefix in ('Θα ζητηθεί κωδικός διαχειριστή μία φορά', 'Αν δεν δοθεί κωδικός διαχειριστή,'):
+        notice=find(prefix)
+        if not notice:continue
+        assert '\n' not in notice['text'] and '\r' not in notice['text'], ('forced line break',notice)
+        x,y,r,b=notice['rect'];px,py,pr,pb=notice['parent_rect']
+        assert abs(r-pr)<=1, ('notice available width',notice)
+        assert 10<=pb-b<=30, ('notice bottom padding',notice)
+        assert y>=py+(pb-py)*.7, ('notice must be at page bottom',notice)
+        results.append({'notice':notice['text'],'bottom_padding':pb-b,'uses_full_width':True})
     return results
 
 
@@ -70,6 +79,7 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
     user.SendMessageW.restype=ctypes.c_ssize_t
     user.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
     user.PostMessageW.restype=wintypes.BOOL
+    user.GetParent.argtypes=[wintypes.HWND];user.GetParent.restype=wintypes.HWND
     process=subprocess.Popen([str(setup),'/NORESTART',*args])
     def windows():
         found=[]
@@ -144,8 +154,12 @@ def capture(setup: Path, folder: Path, *, role='manager', args=(), expected_titl
             for hwnd,text in children:
                 bounds=wintypes.RECT();user.GetWindowRect(hwnd,ctypes.byref(bounds))
                 cls=ctypes.create_unicode_buffer(128);user.GetClassNameW(hwnd,cls,128)
-                geometry.append({'text':text,'class':cls.value,
-                    'rect':[bounds.left-rect.left,bounds.top-rect.top,bounds.right-rect.left,bounds.bottom-rect.top]})
+                control={'text':text,'class':cls.value,
+                    'rect':[bounds.left-rect.left,bounds.top-rect.top,bounds.right-rect.left,bounds.bottom-rect.top]}
+                if text.startswith(('Θα ζητηθεί κωδικός διαχειριστή μία φορά','Αν δεν δοθεί κωδικός διαχειριστή,')):
+                    parent=wintypes.RECT();user.GetWindowRect(user.GetParent(hwnd),ctypes.byref(parent))
+                    control['parent_rect']=[parent.left-rect.left,parent.top-rect.top,parent.right-rect.left,parent.bottom-rect.top]
+                geometry.append(control)
             checks=check_layout(shot,geometry)
             if finish:
                 code=next(c for c in geometry if c['text']=='AAAA-BBBB-CCCC')

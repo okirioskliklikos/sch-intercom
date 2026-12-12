@@ -31,6 +31,19 @@ begin
 end;
 function WizardAfter(Control: TControl; Gap: Integer): Integer;
 begin Result := Control.Top + Control.Height + ScaleY(Gap); end;
+{ Γενική ειδοποίηση: όλο το διαθέσιμο πλάτος και 12 μονάδες από το κάτω όριο
+  της λευκής σελίδας. Η αναδίπλωση υπολογίζεται πριν από την τοποθέτηση. }
+procedure PlaceWizardNotice(Text: TNewStaticText; Icon: TBitmapImage);
+var GroupHeight: Integer;
+begin
+ Text.Left := ScaleX(24); Text.Width := Text.Parent.ClientWidth - Text.Left;
+ Text.AdjustHeight;
+ GroupHeight := Text.Height;
+ if GroupHeight < Icon.Height + ScaleY(2) then GroupHeight := Icon.Height + ScaleY(2);
+ Text.Top := Text.Parent.ClientHeight - ScaleY(12) - GroupHeight;
+ Icon.Left := 0; Icon.Top := Text.Top + ScaleY(2);
+ Text.Anchors := [akLeft,akRight,akBottom]; Icon.Anchors := [akLeft,akBottom];
+end;
 procedure AlignInstallerSubtitle(Title, Subtitle: TNewStaticText);
 begin
  Title.AdjustHeight;

@@ -276,11 +276,10 @@ begin
  if HasSwitch('NODESKTOP') then DesktopBox.Checked := False;
  if HasSwitch('NOAUTOSTART') then AutoBox.Checked := False;
  if HasSwitch('NOPRIVATENET') then PrivateBox.Checked := False;
- OptionsStatus := Note(OptionsPage.Surface,0,'Θα ζητηθεί κωδικός διαχειριστή μία φορά,' + #13#10 + 'για το Windows Firewall και τη ρύθμιση δικτύου.',False);
+ OptionsStatus := Note(OptionsPage.Surface,0,'Θα ζητηθεί κωδικός διαχειριστή μία φορά για το Windows Firewall και τη ρύθμιση δικτύου.',False);
  OptionsStatus.Font.Color := $444444;
- OptionsStatus.Left := ScaleX(24); OptionsStatus.Width := OptionsPage.SurfaceWidth - ScaleX(24);
- OptionsStatus.Top := WizardAfter(PrivateHint,12); OptionsStatus.AdjustHeight;
- Mark := StatusImage(OptionsPage.Surface,0,0,'info'); Mark.Top := OptionsStatus.Top + ScaleY(2);
+ Mark := StatusImage(OptionsPage.Surface,0,0,'info');
+ PlaceWizardNotice(OptionsStatus,Mark);
  RemovePage := CreateCustomPage(OptionsPage.ID,'Βήμα 2: Απεγκατάσταση','Αφαίρεση του School Intercom Manager από αυτόν τον υπολογιστή.');
  N := WizardText(RemovePage.Surface,0,0,RemovePage.SurfaceWidth,'Θα αφαιρεθούν το πρόγραμμα, οι συντομεύσεις, η αυτόματη εκκίνηση και οι κανόνες του Windows Firewall.',False);
  PurgeBox := TNewCheckBox.Create(WizardForm); PurgeBox.Parent := RemovePage.Surface;

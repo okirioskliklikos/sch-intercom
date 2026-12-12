@@ -652,6 +652,7 @@ begin
   InfoMark := TBitmapImage.Create(WizardForm); InfoMark.Parent := WizardForm.SelectTasksPage;
   InfoMark.SetBounds(0,N.Top + ScaleY(2),ScaleX(16),ScaleY(16)); InfoMark.Stretch := True;
   InfoMark.Bitmap.LoadFromFile(ExpandConstant('{tmp}\manager-status-info.bmp'));
+  PlaceWizardNotice(N,InfoMark);
   PrivateTask.OnClick := @ClientTasksChanged; DefenderTask.OnClick := @ClientTasksChanged;
 end;
 
