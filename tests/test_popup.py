@@ -159,6 +159,19 @@ class SimpleAnimationTests(TestCase):
 
 
 class SpectrumTests(TestCase):
+    def test_particle_buffer_matches_html(self):
+        from client import spectrum_particles as rain
+
+        raw = rain.particle_data()
+        self.assertIs(raw, rain.particle_data())
+        data = np.frombuffer(raw, np.float32).reshape(239, 91, 7)
+        # Πρώτη τελεία και ανεξάρτητες ταχύτητες στην ίδια ακτίνα.
+        np.testing.assert_allclose(data[0, 0, [4, 6]], [.826473856, 2.658910816])
+        self.assertTrue(np.all(np.ptp(data[:, :, 5], axis=1) > 0))
+        self.assertTrue(np.all((data[:, :, 4] >= 0) & (data[:, :, 4] < 1)))
+        np.testing.assert_allclose(np.linalg.norm(data[:, :, :2], axis=2), 1, atol=1e-6)
+        self.assertEqual((rain.SPEED, rain.GAIN, rain.CENTER), (1.2, 1.5, .31))
+
     def test_tone_raises_its_band(self):
         spectrum = pp.Spectrum()
         samples = np.frombuffer(tone(1000), np.int16).astype(np.float32) / 32768
