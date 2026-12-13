@@ -24,6 +24,8 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from shared import default_sounds as ds  # noqa: E402
 from tests.test_sounds import long_mp3  # noqa: E402
 from tools.client_tray_live_test import ToneMachine  # noqa: E402
@@ -278,9 +280,8 @@ class LiveTest:
             while player.progress is not None:
                 time.sleep(0.1)
             time.sleep(0.5)
-        answer = input("\nΑκούσατε καθαρά τρεις ήχους (ντιν-ντον, ντον-ντιν, σειρήνα); "
-                       "[ν/ο]: ").strip().lower()
-        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+        answer = ask_yes_no("\nΑκούσατε καθαρά τρεις ήχους (ντιν-ντον, ντον-ντιν, σειρήνα);")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     def run(self) -> int:
         steps = [

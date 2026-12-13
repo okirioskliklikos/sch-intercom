@@ -23,6 +23,8 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from shared import default_sounds as ds  # noqa: E402
 from tools.manager_role_live_test import ROOM  # noqa: E402
 from tools.install_code_support import wait_approved  # noqa: E402
@@ -242,9 +244,8 @@ class LiveTest:
               flush=True)
         self.announce(ROOM)
         time.sleep(4)
-        answer = input("\nΑκούσατε με τη σειρά ντιν-ντον, τόνο και ντον-ντιν, καθαρά; "
-                       "[ν/ο]: ").strip().lower()
-        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+        answer = ask_yes_no("\nΑκούσατε με τη σειρά ντιν-ντον, τόνο και ντον-ντιν, καθαρά;")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     def run(self) -> int:
         steps = [

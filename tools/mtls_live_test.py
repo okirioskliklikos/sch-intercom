@@ -30,6 +30,8 @@ import uuid
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from tools.install_code_support import (TEST_CODE, client_id, install,  # noqa: E402
                                         manager_args, wait_approved)
 
@@ -552,8 +554,7 @@ class ClientRun:
                         self.stop_client()
                         channel.send(ok=True)
                     elif cmd == "ask":
-                        answer = input(f"\n>>> {message['text']} [y/n]: ").strip().lower()
-                        channel.send(yes=answer in ("y", "yes", "ν", "ναι"))
+                        channel.send(yes=ask_yes_no(f"\n>>> {message['text']}") == "ναι")
                     elif cmd == "report":
                         print(f"\n=== {message['text']}\n", flush=True)
                     elif cmd == "done":

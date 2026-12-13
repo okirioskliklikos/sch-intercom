@@ -30,6 +30,8 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from client import popup as pp  # noqa: E402
 from client import status as st  # noqa: E402
 from shared.ui.offscreen import windows_fonts_dir  # noqa: E402
@@ -481,9 +483,9 @@ class LiveTest:
         self.start_client()
         self.announce(talk=3.0)
         time.sleep(3)
-        answer = input("\nΆνοιξε το παράθυρο με τον ήχο έναρξης, κινήθηκαν η μωβ κορδέλα και μετά "
-                       "τα κόκκινα κύματα με τον ήχο και έκλεισε μόνο του; [ν/ο]: ").strip().lower()
-        return answer in ("ν", "n", "y", "ναι", "yes"), f"απάντηση: {answer or '—'}"
+        answer = ask_yes_no("\nΆνοιξε το παράθυρο με τον ήχο έναρξης, κινήθηκαν η μωβ κορδέλα και μετά "
+                            "τα κόκκινα κύματα με τον ήχο και έκλεισε μόνο του;")
+        return answer == "ναι", f"απάντηση: {answer}"
 
     def run(self) -> int:
         steps = [

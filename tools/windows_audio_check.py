@@ -41,6 +41,8 @@ if __package__ in (None, ""):
     # Εκτέλεση ως «py tools\\windows_audio_check.py»: πρόσβαση στο shared/.
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tools.live_prompt import ask_yes_no  # noqa: E402
+
 from shared.windows_audio import (  # noqa: E402
     DEFAULT_RAMP_MS,
     RAMP_STEP_MS,
@@ -573,11 +575,10 @@ def make_waiter(interactive: bool, hold_seconds: float, report: Report) -> Calla
     def wait(question: str) -> None:
         if interactive:
             try:
-                answer = input(f">>> {question} [ν/ο, Enter = δεν ξέρω]: ").strip().lower()
+                answer = ask_yes_no(f">>> {question}", allow_unknown=True)
             except EOFError:
-                answer = ""
-            mapping = {"ν": "ναι", "n": "ναι", "y": "ναι", "ο": "όχι", "o": "όχι"}
-            report.add(f"Απάντηση χρήστη: «{question}» → {mapping.get(answer, answer or 'δεν απαντήθηκε')}")
+                answer = "δεν απαντήθηκε"
+            report.add(f"Απάντηση χρήστη: «{question}» → {answer}")
         else:
             print(f"... αναμονή {hold_seconds:g} s ({question})", flush=True)
             time.sleep(hold_seconds)
@@ -716,7 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--ramp-ms", type=float, default=DEFAULT_RAMP_MS,
         help=f"σταδιακή αλλαγή έντασης/σίγασης σε ms, 0 = απότομα (προεπιλογή {DEFAULT_RAMP_MS})",
     )
-    parser.add_argument("--no-questions", action="store_true", help="χωρίς ερωτήσεις ν/ο")
+    parser.add_argument("--no-questions", action="store_true", help="χωρίς ερωτήσεις y/n")
     parser.add_argument("--report", default=None, help="αρχείο αναφοράς (προεπιλογή με ημερομηνία)")
     return parser
 
