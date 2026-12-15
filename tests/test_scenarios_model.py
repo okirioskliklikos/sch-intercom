@@ -1,5 +1,4 @@
 """Σενάρια κομμάτι 1: μοντέλο, χρονοδιάγραμμα, αρχεία, αποθήκευση, εξαγωγή/εισαγωγή."""
-import io
 import json
 from pathlib import Path
 import shutil
@@ -130,16 +129,70 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(sc.in_day_month_range(date(2026, 10, 29), "28/10", ""))
 
 
+def _chunk(tag: bytes, body: bytes) -> bytes:
+    import struct
+    import zlib
+    return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+
+
+def _qt_bytes(size, mode, fmt):
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+    image = QImage(size[0], size[1], QImage.Format.Format_ARGB32 if mode == "RGBA"
+                   else QImage.Format.Format_RGB32)
+    image.fill(QColor(60, 0, 0, 255))
+    array = QByteArray()
+    buffer = QBuffer(array)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "JPG" if fmt == "JPEG" else fmt)
+    buffer.close()
+    return bytes(array.data())
+
+
+def apng_bytes(size=(40, 30), frames=3) -> bytes:
+    """PNG με chunk ``acTL`` (κινούμενο PNG· το Qt το διαβάζει ως το πρώτο καρέ)."""
+    import struct
+    data = _qt_bytes(size, "RGBA", "PNG")
+    at = data.index(b"IDAT") - 4
+    return data[:at] + _chunk(b"acTL", struct.pack(">II", frames, 0)) + data[at:]
+
+
+def gif_bytes(size=(40, 30), frames=1) -> bytes:
+    from shared.anim_selftest import make_gif
+    folder = Path(tempfile.mkdtemp())
+    try:
+        return make_gif(folder / "a.gif", [10] * frames, *size).read_bytes()
+    finally:
+        shutil.rmtree(folder)
+
+
+def webm_bytes(size=(64, 48), frames=4) -> bytes:
+    from shared.anim_selftest import make_webm
+    folder = Path(tempfile.mkdtemp())
+    try:
+        return make_webm(folder / "a.webm", size[0], size[1], frames).read_bytes()
+    finally:
+        shutil.rmtree(folder)
+
+
+def jpeg_with_orientation(size=(60, 20), orientation=6) -> bytes:
+    """JPEG με EXIF Orientation (το Qt δεν γράφει EXIF, οπότε προστίθεται εδώ)."""
+    import struct
+    tiff = b"MM\x00*" + struct.pack(">I", 8) + struct.pack(">H", 1) + struct.pack(
+        ">HHIHH", 0x0112, 3, 1, orientation, 0) + struct.pack(">I", 0)
+    body = b"Exif\x00\x00" + tiff
+    app1 = b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body
+    data = _qt_bytes(size, "RGB", "JPEG")
+    return data[:2] + app1 + data[2:]
+
+
 def png_bytes(size=(40, 30), frames=1, mode="RGBA", fmt="PNG"):
-    from PIL import Image
-    images = [Image.new(mode, size, (i * 60 % 255, 0, 0, 255) if mode == "RGBA" else
-                        (i * 60 % 255, 0, 0)) for i in range(frames)]
-    out = io.BytesIO()
+    """Εικόνα δοκιμής χωρίς Pillow: PNG/JPEG με Qt, GIF με FFmpeg, ``frames > 1`` PNG = APNG."""
+    if fmt == "GIF":
+        return gif_bytes(size, frames)
     if frames > 1:
-        images[0].save(out, fmt, save_all=True, append_images=images[1:], duration=100, loop=0)
-    else:
-        images[0].save(out, fmt)
-    return out.getvalue()
+        return apng_bytes(size, frames)
+    return _qt_bytes(size, mode, fmt)
 
 
 class MediaTests(unittest.TestCase):
@@ -154,6 +207,13 @@ class MediaTests(unittest.TestCase):
         path.write_bytes(data)
         return path
 
+    def assertRejected(self, name, data, kind, *words):
+        with self.assertRaises(media.MediaError) as ctx:
+            media.prepare(self.write(name, data), kind)
+        for word in words:
+            self.assertIn(word, str(ctx.exception))
+        return str(ctx.exception)
+
     def test_audio(self):
         prepared = media.prepare(default_path("start"), "audio")
         self.assertEqual(prepared.kind, "audio")
@@ -163,16 +223,72 @@ class MediaTests(unittest.TestCase):
         with self.assertRaises(media.MediaError):
             media.prepare(self.write("x.mp3", b"not mp3 at all" * 10), "audio")
 
-    def test_single_frame_anim_is_image(self):
-        prepared = media.prepare(self.write("one.gif", png_bytes(fmt="GIF", mode="RGB")), "anim")
-        self.assertEqual(prepared.kind, "image")
+    def test_limits(self):
+        """Όρια 15/12/2026: MP3 15 MB, εικόνα 10 MB, κινούμενη 80 MB (μέγεθος αρχείου)."""
+        self.assertEqual((media.MAX_AUDIO_BYTES, media.MAX_IMAGE_BYTES, media.MAX_ANIM_BYTES),
+                         (15 * media.MB, 10 * media.MB, 80 * media.MB))
+        self.assertEqual((media.MAX_SIDE, media.MAX_ANIM_SIDE), (1250, 1920))
+        big = self.write("big.mp3", b"")
+        with open(big, "wb") as out:
+            out.truncate(15 * media.MB + 1)
+        with self.assertRaises(media.MediaError) as ctx:
+            media.prepare(big, "audio")
+        self.assertIn("όριο 15 MB", str(ctx.exception))
+        photo = self.write("big.jpg", b"")
+        with open(photo, "wb") as out:
+            out.truncate(10 * media.MB + 1)
+        with self.assertRaises(media.MediaError) as ctx:
+            media.prepare(photo, "image")
+        self.assertIn("όριο 10 MB", str(ctx.exception))
+        film = self.write("big.webm", b"")
+        with open(film, "wb") as out:
+            out.truncate(80 * media.MB + 1)
+        with self.assertRaises(media.MediaError) as ctx:
+            media.prepare(film, "anim")
+        self.assertIn("όριο 80 MB", str(ctx.exception))
 
-    def test_animated_formats(self):
-        for fmt, name in (("PNG", "a.png"), ("GIF", "a.gif"), ("WEBP", "a.webp")):
-            mode = "RGB" if fmt == "GIF" else "RGBA"
-            prepared = media.prepare(self.write(name, png_bytes(frames=3, fmt=fmt, mode=mode)),
-                                     "anim")
-            self.assertEqual((prepared.kind, prepared.frames), ("anim", 3), fmt)
+    def test_single_frame_gif_is_image(self):
+        prepared = media.prepare(self.write("one.gif", gif_bytes()), "anim")
+        self.assertEqual((prepared.kind, prepared.ext), ("image", "png"))
+
+    def test_animated_gif_kept_byte_for_byte(self):
+        data = gif_bytes((64, 48), frames=3)
+        prepared = media.prepare(self.write("a.gif", data), "image")
+        self.assertEqual((prepared.kind, prepared.ext, prepared.frames), ("anim", "gif", 3))
+        self.assertEqual(prepared.data, data)
+        self.assertEqual((prepared.width, prepared.height), (64, 48))
+
+    def test_webm_kept_byte_for_byte(self):
+        data = webm_bytes((96, 64), frames=5)
+        prepared = media.prepare(self.write("κίνηση.webm", data), "anim")
+        self.assertEqual((prepared.kind, prepared.ext, prepared.frames), ("anim", "webm", 5))
+        self.assertEqual(prepared.data, data)
+        self.assertEqual(prepared.entry("κίνηση")["frames"], 5)
+
+    def test_animation_wider_than_1920_rejected(self):
+        """Απόφαση 15/12: δεν ξαναγράφεται· απορρίπτεται ώστε να το μικρύνει ο χρήστης."""
+        message = self.assertRejected("big.gif", gif_bytes((1921, 20), frames=2), "anim",
+                                      "1921×20", "1920")
+        self.assertIn("μικρύνετέ", message)
+        prepared = media.prepare(self.write("ok.gif", gif_bytes((1920, 20), frames=2)), "anim")
+        self.assertEqual(prepared.width, 1920)
+
+    def test_webp_rejected(self):
+        self.assertRejected("a.webp", b"RIFF....WEBPVP8 ", "image", "WebP")
+        self.assertRejected("a.webp", b"RIFF....WEBPVP8 ", "anim", "WebP", "GIF, WebM")
+
+    def test_animated_png_rejected(self):
+        self.assertRejected("κίνηση.png", apng_bytes(), "anim", media.APNG_MESSAGE)
+        self.assertRejected("κίνηση.png", apng_bytes(), "image", media.APNG_MESSAGE)
+        self.assertRejected("κίνηση.apng", apng_bytes(), "anim", media.APNG_MESSAGE)
+        self.assertTrue(media.is_apng(apng_bytes()))
+        self.assertFalse(media.is_apng(png_bytes()))
+        self.assertFalse(media.is_apng(apng_bytes(frames=1)))   # ένα καρέ = απλή εικόνα
+
+    def test_broken_animation_rejected(self):
+        data = webm_bytes(frames=8)
+        self.assertRejected("χαλασμένο.webm", data[:len(data) // 3], "anim", "χαλασμένο.webm")
+        self.assertRejected("σκέτο.webm", b"not a webm" * 20, "anim", "σκέτο.webm")
 
     def test_large_image_downscaled(self):
         prepared = media.prepare(self.write("big.jpg", png_bytes((3000, 2000), mode="RGB",
@@ -180,29 +296,37 @@ class MediaTests(unittest.TestCase):
         self.assertEqual((prepared.width, prepared.height), (1250, 833))
         self.assertEqual(prepared.ext, "jpg")
         self.assertIn("1250", prepared.note)
+        self.assertTrue(prepared.data.startswith(b"\xff\xd8"))
 
-    def test_large_animation_reencoded(self):
-        prepared = media.prepare(self.write("big.gif", png_bytes((1600, 400), frames=2,
-                                                                 mode="RGB", fmt="GIF")), "anim")
-        self.assertEqual((prepared.ext, prepared.kind, prepared.width), ("png", "anim", 1250))
-        from PIL import Image
-        self.assertEqual(Image.open(io.BytesIO(prepared.data)).n_frames, 2)
+    def test_large_png_keeps_transparency(self):
+        prepared = media.prepare(self.write("big.png", png_bytes((2500, 100))), "image")
+        self.assertEqual((prepared.ext, prepared.width, prepared.height), ("png", 1250, 50))
+        from PySide6.QtGui import QImage
+        self.assertTrue(QImage.fromData(prepared.data).hasAlphaChannel())
+
+    def test_small_image_unchanged(self):
+        data = png_bytes((300, 200))
+        prepared = media.prepare(self.write("μικρή.png", data), "image")
+        self.assertEqual((prepared.data, prepared.note), (data, ""))
 
     def test_exif_rotation(self):
-        from PIL import Image
-        image = Image.new("RGB", (60, 20), (10, 20, 30))
-        exif = image.getexif()
-        exif[0x0112] = 6        # 90° → όρθια
-        out = io.BytesIO()
-        image.save(out, "JPEG", exif=exif.tobytes())
-        prepared = media.prepare(self.write("phone.jpg", out.getvalue()), "image")
+        prepared = media.prepare(self.write("phone.jpg", jpeg_with_orientation()), "image")
         self.assertEqual((prepared.width, prepared.height), (20, 60))
+        from PySide6.QtGui import QImage
+        image = QImage.fromData(prepared.data)
+        self.assertEqual((image.width(), image.height()), (20, 60))
+
+    def test_wrong_extension_detected_by_content(self):
+        prepared = media.prepare(self.write("photo.png", png_bytes(mode="RGB", fmt="JPEG")),
+                                 "image")
+        self.assertEqual(prepared.ext, "jpg")
 
     def test_rejected_types(self):
-        for name in ("p.heic", "p.bmp", "p.tiff"):
+        for name in ("p.heic", "p.bmp", "p.tiff", "p.mp4"):
             with self.assertRaises(media.MediaError) as ctx:
                 media.prepare(self.write(name, b"xx"), "image")
             self.assertIn("δεν υποστηρίζεται", str(ctx.exception))
+        self.assertRejected("x.png", b"garbage" * 10, "image", "x.png")
 
     def test_svg(self):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
@@ -210,6 +334,40 @@ class MediaTests(unittest.TestCase):
         with self.assertRaises(media.MediaError):
             media.prepare(self.write("bad.svg", b"<!DOCTYPE x [<!ENTITY a 'b'>]><svg/>"),
                           "image")
+
+    def test_validate_stored(self):
+        """Εισαγωγή .sics / backup: ίδιοι κανόνες, χωρίς μετατροπή."""
+        webm = webm_bytes()
+        gif = gif_bytes(frames=2)
+        png = png_bytes()
+        cases_ok = [(webm, {"kind": "anim", "ext": "webm"}), (gif, {"kind": "anim", "ext": "gif"}),
+                    (png, {"kind": "image", "ext": "png"})]
+        for data, entry in cases_ok:
+            entry = dict(entry, size=len(data), name="x")
+            media.check_stored(data, entry)
+            media.validate(data, entry)
+        bad = [(apng_bytes(), {"kind": "image", "ext": "png"}),
+               (gif, {"kind": "image", "ext": "gif"}),
+               (png, {"kind": "anim", "ext": "png"}),
+               (webm, {"kind": "image", "ext": "webm"}),
+               (b"RIFF", {"kind": "image", "ext": "webp"}),
+               (gif_bytes((2000, 10), frames=2), {"kind": "anim", "ext": "gif"})]
+        for data, entry in bad:
+            entry = dict(entry, size=len(data), name="x")
+            with self.assertRaises(media.MediaError, msg=entry):
+                media.check_stored(data, entry)
+                media.validate(data, entry)
+
+    def test_no_pillow_in_app(self):
+        """Η Pillow έφυγε από την εφαρμογή (15/12/2026)· μένει μόνο σε εργαλείο συντήρησης."""
+        for folder in ("director", "client", "shared"):
+            for path in (ROOT / folder).rglob("*.py"):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("from PIL", text, path)
+                self.assertNotIn("import PIL", text, path)
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        dependencies = pyproject.split("dependencies = [", 1)[1].split("]", 1)[0]
+        self.assertNotIn("Pillow", dependencies)
 
 
 class StoreTests(unittest.TestCase):

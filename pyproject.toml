@@ -9,12 +9,13 @@ description = "Experimental LAN school intercom audio prototype"
 requires-python = ">=3.10"
 # av = PyAV/FFmpeg: κινούμενες εικόνες σεναρίων GIF/WebM (docs/scenarios.md §3.2). Στους
 # εγκαταστάτες θα μπει ελάχιστο LGPL build σε επόμενο βήμα (όχι το GPL wheel του PyPI).
-dependencies = ["sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "Pillow>=10",
-                "av>=19"]
+dependencies = ["sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "av>=19"]
 
 [project.optional-dependencies]
 # Γραφικό περιβάλλον: Director (`director.main --gui`) και tray/παράθυρο Client (5C1).
 gui = ["PySide6-Essentials>=6.6,<7"]
+# Μόνο για το εργαλείο συντήρησης tools/installer_screenshots.py (δεν μπαίνει στα πακέτα).
+screenshots = ["Pillow>=10"]
 
 [tool.setuptools.packages.find]
 include = ["director*", "client*", "shared*"]

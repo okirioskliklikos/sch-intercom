@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import argparse
-import io
 import os
 from pathlib import Path
 import sys
@@ -18,19 +17,29 @@ if __package__ in (None, ""):
 
 
 def _demo_image(folder: Path) -> Path:
-    from PIL import Image, ImageDraw
-    image = Image.new("RGBA", (400, 260), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((30, 236, 370, 256), fill=(229, 231, 235, 255))
-    draw.rounded_rectangle((40, 58, 360, 80), 5, fill=(183, 121, 61, 255))
-    draw.rectangle((62, 82, 78, 242), fill=(154, 99, 49, 255))
-    draw.rectangle((322, 82, 338, 242), fill=(154, 99, 49, 255))
-    draw.ellipse((144, 116, 192, 164), fill=(242, 201, 160, 255))
-    draw.pieslice((130, 164, 232, 308), 180, 360, fill=(29, 90, 153, 255))
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    image = QImage(400, 260, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(229, 231, 235))
+        painter.drawEllipse(QRectF(30, 236, 340, 20))
+        painter.setBrush(QColor(183, 121, 61))
+        painter.drawRoundedRect(QRectF(40, 58, 320, 22), 5, 5)
+        painter.setBrush(QColor(154, 99, 49))
+        painter.drawRect(QRectF(62, 82, 16, 160))
+        painter.drawRect(QRectF(322, 82, 16, 160))
+        painter.setBrush(QColor(242, 201, 160))
+        painter.drawEllipse(QRectF(144, 116, 48, 48))
+        painter.setBrush(QColor(29, 90, 153))
+        painter.drawPie(QRectF(130, 164, 102, 144), 0, 180 * 16)
+    finally:
+        painter.end()
     out = folder / "θρανίο.png"
-    buffer = io.BytesIO()
-    image.save(buffer, "PNG")
-    out.write_bytes(buffer.getvalue())
+    image.save(str(out), "PNG")
     return out
 
 

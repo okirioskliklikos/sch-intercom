@@ -56,8 +56,8 @@ def check_file_entry(sha: str, entry) -> dict:
     if not sc.is_hash(sha) or not isinstance(entry, dict):
         raise ScenarioError("Μη έγκυρο αρχείο σεναρίου.")
     kind, ext = entry.get("kind"), entry.get("ext")
-    if kind not in media.KINDS or not isinstance(ext, str) or ext not in (
-            "mp3", "png", "jpg", "webp", "gif", "svg"):
+    if kind not in media.KINDS or not isinstance(ext, str) or kind not in (
+            media.EXTENSIONS.get(ext, ())):
         raise ScenarioError("Μη έγκυρο αρχείο σεναρίου.")
     if type(entry.get("size")) is not int or entry["size"] <= 0:
         raise ScenarioError("Μη έγκυρο αρχείο σεναρίου.")

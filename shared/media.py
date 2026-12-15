@@ -1,39 +1,51 @@
-"""Αρχεία σεναρίων: έλεγχος και προετοιμασία κατά την προσθήκη (docs/scenarios.md §3.1).
+"""Αρχεία σεναρίων: έλεγχος και προετοιμασία κατά την προσθήκη (docs/scenarios.md §3.1, §3.5).
 
-Αποφάσεις χρήστη 9/12/2026: «Κινούμενη εικόνα» = APNG, animated GIF, animated WebP (Pillow)·
-αρχείο με ένα καρέ θεωρείται εικόνα. Εικόνα = PNG, JPG/JPEG, WebP, GIF ενός καρέ, SVG· όχι
-HEIC/BMP/TIFF. Οι φωτογραφίες γυρίζουν όρθιες (EXIF) και μικραίνουν ώστε η μεγάλη πλευρά να
-είναι ≤ 1250 px. Ήχος = MP3.
+Αποφάσεις χρήστη (9/12 και 15/12/2026):
+
+- Εικόνα = PNG, JPG/JPEG, GIF ενός καρέ, SVG· όχι WebP/HEIC/BMP/TIFF. Διαβάζεται με Qt
+  (``QImageReader``). Οι φωτογραφίες γυρίζουν όρθιες (EXIF) και μικραίνουν ώστε η μεγάλη
+  πλευρά να είναι ≤ 1250 px. Όριο αρχείου 10 MB.
+- Κινούμενη εικόνα = GIF και WebM (VP9/VP8, και με διαφάνεια), έλεγχος με FFmpeg
+  (``shared.anim_decode.scan``). **Το αρχείο δεν ξαναγράφεται ποτέ**· μεγάλη πλευρά έως
+  1920 px (αλλιώς απορρίπτεται, για να το μικρύνει ο χρήστης), αρχείο έως 80 MB. Όχι WebP,
+  όχι κινούμενα PNG (APNG). GIF με ένα καρέ = εικόνα.
+- Ήχος = MP3, έως 15 MB και 30 λεπτά.
 
 Το αποτέλεσμα (``Prepared``) είναι τα bytes που αποθηκεύονται με όνομα το SHA-256 τους και
-στέλνονται αυτούσια στους Clients.
+στέλνονται αυτούσια στους Clients. Η Pillow δεν χρησιμοποιείται πια.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import io
+import os
 from pathlib import Path
-import warnings
+import struct
+import tempfile
 from xml.etree import ElementTree
 
 KINDS = ("audio", "image", "anim")
 KIND_LABELS = {"audio": "Αρχείο ήχου", "image": "Εικόνα", "anim": "Κινούμενη εικόνα"}
-MAX_AUDIO_BYTES = 50 * 1024 * 1024
+MB = 1024 * 1024
+MAX_AUDIO_BYTES = 15 * MB
 MAX_AUDIO_SECONDS = 30 * 60
-MAX_IMAGE_BYTES = 30 * 1024 * 1024
-MAX_SVG_BYTES = 2 * 1024 * 1024
-MAX_SIDE = 1250
+MAX_IMAGE_BYTES = 10 * MB
+MAX_ANIM_BYTES = 80 * MB
+MAX_SVG_BYTES = 2 * MB
+MAX_SIDE = 1250                 # εικόνες: μικραίνουν σε αυτό
+MAX_ANIM_SIDE = 1920            # κινούμενες: πάνω από αυτό απορρίπτονται
 MAX_PIXELS = 60_000_000
-#: Κατάληξη αποθηκευμένου αρχείου → είδος (και τι δέχεται ο Client).
-EXTENSIONS = {"mp3": "audio", "png": "image", "jpg": "image", "webp": "image", "svg": "image",
-              "gif": "image"}
+PASSTHROUGH_BYTES = 8 * MB      # μικρότερο PNG/JPG χωρίς αλλαγή μένει όπως είναι
+#: Κατάληξη αποθηκευμένου αρχείου → είδη που επιτρέπονται.
+EXTENSIONS = {"mp3": ("audio",), "png": ("image",), "jpg": ("image",), "svg": ("image",),
+              "gif": ("image", "anim"), "webm": ("anim",)}
 ACCEPTED = {
     "audio": "MP3",
-    "image": "PNG, JPG, WebP, GIF, SVG",
-    "anim": "PNG (animated), GIF, WebP",
+    "image": "PNG, JPG, GIF, SVG",
+    "anim": "GIF, WebM",
 }
-_PIL_EXT = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp", "GIF": "gif"}
+APNG_MESSAGE = "Τα κινούμενα PNG δεν υποστηρίζονται. Χρησιμοποιήστε GIF ή WebM."
+_QT_EXT = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "gif": "gif"}
 
 
 class MediaError(ValueError):
@@ -68,7 +80,11 @@ class Prepared:
 
 
 def _mb(size: int) -> str:
-    return f"{size / (1024 * 1024):.1f}".replace(".", ",")
+    return f"{size / MB:.1f}".replace(".", ",")
+
+
+def _too_big(name: str, size: int, limit: int) -> MediaError:
+    return MediaError(f"«{name}» είναι {_mb(size)} MB (όριο {limit // MB} MB).")
 
 
 def _read(path: Path, limit: int) -> bytes:
@@ -77,7 +93,7 @@ def _read(path: Path, limit: int) -> bytes:
     except OSError as exc:
         raise MediaError(f"«{path.name}» δεν ανοίγει: {exc.strerror or exc}") from exc
     if size > limit:
-        raise MediaError(f"«{path.name}» είναι {_mb(size)} MB (όριο {limit // (1024 * 1024)} MB).")
+        raise _too_big(path.name, size, limit)
     try:
         return path.read_bytes()
     except OSError as exc:
@@ -126,19 +142,68 @@ def _check_svg(path: Path, data: bytes) -> Prepared:
     return Prepared(data, "svg", "image")
 
 
-def _open_image(path: Path, data: bytes):
-    from PIL import Image
-    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+# -- εικόνες (Qt) ------------------------------------------------------------------------------
+def is_apng(data: bytes) -> bool:
+    """PNG με κινούμενη εικόνα (chunk ``acTL`` με > 1 καρέ πριν από τα δεδομένα εικόνας).
+    Το Qt διαβάζει ένα τέτοιο αρχείο σιωπηλά ως το πρώτο του καρέ, γι' αυτό ελέγχεται εδώ."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    pos = 8
+    while pos + 8 <= len(data):
+        length, tag = struct.unpack(">I4s", data[pos:pos + 8])
+        if tag == b"acTL":
+            frames = struct.unpack(">I", data[pos + 8:pos + 12])[0] if length >= 4 else 0
+            return frames > 1
+        if tag in (b"IDAT", b"IEND"):
+            return False
+        pos += 12 + length
+    return False
+
+
+@dataclass
+class _Read:
+    image: object       # QImage, ήδη όρθια (EXIF)
+    ext: str            # png / jpg / gif
+    frames: int         # για GIF· αλλιώς 1
+    rotated: bool
+
+
+def _qt():
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            image = Image.open(io.BytesIO(data))
-            image.load()
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise MediaError(f"«{path.name}» είναι υπερβολικά μεγάλη εικόνα.") from exc
-    except Exception as exc:  # noqa: BLE001 — κάθε σφάλμα του Pillow = άκυρο αρχείο
-        raise MediaError(f"«{path.name}» δεν διαβάζεται ως εικόνα.") from exc
-    return image
+        from PySide6 import QtCore, QtGui  # noqa: PLC0415
+    except Exception as exc:  # noqa: BLE001
+        raise MediaError(f"Δεν φορτώνεται το Qt για τις εικόνες: {exc}") from exc
+    return QtCore, QtGui
+
+
+def _read_image(name: str, data: bytes) -> _Read:
+    if is_apng(data):
+        raise MediaError(f"«{name}»: {APNG_MESSAGE}")
+    QtCore, QtGui = _qt()
+    buffer = QtCore.QBuffer()
+    buffer.setData(QtCore.QByteArray(data))
+    buffer.open(QtCore.QIODevice.OpenModeFlag.ReadOnly)
+    reader = QtGui.QImageReader(buffer)
+    reader.setDecideFormatFromContent(True)
+    fmt = bytes(reader.format().data()).decode("ascii", "replace").lower()
+    if fmt == "webp":
+        raise MediaError(f"«{name}»: τα αρχεία WebP δεν υποστηρίζονται. "
+                         "Χρησιμοποιήστε PNG ή JPG (κινούμενη εικόνα: GIF ή WebM).")
+    if fmt not in _QT_EXT:
+        raise MediaError(f"«{name}» δεν διαβάζεται ως εικόνα PNG, JPG ή GIF.")
+    size = reader.size()
+    if not size.isValid() or size.width() <= 0 or size.height() <= 0:
+        raise MediaError(f"«{name}» δεν διαβάζεται ως εικόνα.")
+    if size.width() * size.height() > MAX_PIXELS:
+        raise MediaError(f"«{name}» είναι υπερβολικά μεγάλη εικόνα "
+                         f"({size.width()}×{size.height()} px).")
+    frames = max(1, reader.imageCount()) if fmt == "gif" else 1
+    reader.setAutoTransform(True)
+    image = reader.read()
+    if image.isNull():
+        raise MediaError(f"«{name}» δεν διαβάζεται ως εικόνα.")
+    rotated = reader.transformation() != QtGui.QImageIOHandler.Transformation.TransformationNone
+    return _Read(image, _QT_EXT[fmt], frames, bool(rotated))
 
 
 def _fit(width: int, height: int) -> tuple[int, int] | None:
@@ -149,76 +214,95 @@ def _fit(width: int, height: int) -> tuple[int, int] | None:
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def _has_alpha(image) -> bool:
-    return image.mode in ("RGBA", "LA", "PA") or (
-        image.mode == "P" and "transparency" in image.info)
+def _encode(image, fmt: str) -> bytes:
+    QtCore, _QtGui = _qt()
+    array = QtCore.QByteArray()
+    buffer = QtCore.QBuffer(array)
+    buffer.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+    ok = image.save(buffer, fmt, 90 if fmt == "JPG" else -1)
+    buffer.close()
+    if not ok:
+        raise MediaError("Η εικόνα δεν αποθηκεύτηκε.")
+    return bytes(array.data())
 
 
-def _still(path: Path, image, data: bytes) -> Prepared:
-    from PIL import ImageOps
-    ext = _PIL_EXT[image.format]
-    rotated = image.getexif().get(0x0112, 1) not in (1, None)
-    oriented = ImageOps.exif_transpose(image) if rotated else image
-    size = _fit(*oriented.size)
-    if size is None and not rotated and ext in ("png", "jpg", "webp") and len(data) <= 8 * 1024 * 1024:
-        return Prepared(data, ext, "image", width=image.width, height=image.height)
-    from PIL import Image
-    work = oriented
+def _still(path: Path, read: _Read, data: bytes) -> Prepared:
+    image, ext = read.image, read.ext
+    size = _fit(image.width(), image.height())
+    if size is None and not read.rotated and ext in ("png", "jpg") \
+            and len(data) <= PASSTHROUGH_BYTES:
+        return Prepared(data, ext, "image", width=image.width(), height=image.height())
+    QtCore, _QtGui = _qt()
     if size is not None:
-        work = work.resize(size, Image.LANCZOS)
-    out = io.BytesIO()
-    if _has_alpha(work) or ext in ("png", "gif"):
-        if work.mode not in ("RGBA", "RGB", "LA", "L"):
-            work = work.convert("RGBA")
-        work.save(out, "PNG", optimize=True)
-        ext = "png"
+        image = image.scaled(QtCore.QSize(*size), QtCore.Qt.AspectRatioMode.IgnoreAspectRatio,
+                             QtCore.Qt.TransformationMode.SmoothTransformation)
+    if image.hasAlphaChannel() or ext in ("png", "gif"):
+        out, ext = _encode(image, "PNG"), "png"
     else:
-        work.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
-        ext = "jpg"
-    note = f"Μικρύνθηκε σε {work.width}×{work.height} px." if size is not None else ""
-    return Prepared(out.getvalue(), ext, "image", width=work.width, height=work.height,
-                    note=note)
+        out, ext = _encode(image, "JPG"), "jpg"
+    note = f"Μικρύνθηκε σε {image.width()}×{image.height()} px." if size is not None else ""
+    return Prepared(out, ext, "image", width=image.width(), height=image.height(), note=note)
 
 
-def _animated(path: Path, image, data: bytes) -> Prepared:
-    from PIL import Image, ImageSequence
-    frames = getattr(image, "n_frames", 1)
-    ext = _PIL_EXT[image.format]
-    size = _fit(image.width, image.height)
-    if size is None:
-        return Prepared(data, ext, "anim", width=image.width, height=image.height,
-                        frames=frames)
-    # Μεγάλη κινούμενη: ξανά ως APNG μικρότερου μεγέθους (κρατά διάρκειες και επανάληψη).
-    rendered, durations = [], []
-    for frame in ImageSequence.Iterator(image):
-        durations.append(max(10, int(frame.info.get("duration", 100) or 100)))
-        rendered.append(frame.convert("RGBA").resize(size, Image.LANCZOS))
-    out = io.BytesIO()
-    rendered[0].save(out, "PNG", save_all=True, append_images=rendered[1:],
-                     duration=durations, loop=image.info.get("loop", 0), disposal=1, blend=0)
-    return Prepared(out.getvalue(), "png", "anim", width=size[0], height=size[1],
-                    frames=frames, note=f"Μικρύνθηκε σε {size[0]}×{size[1]} px.")
+# -- κινούμενες (FFmpeg) -----------------------------------------------------------------------
+def _scan(path: Path, name: str):
+    from shared.anim_decode import AnimError, scan  # noqa: PLC0415
+    try:
+        return scan(path)
+    except AnimError as exc:
+        text = str(exc).replace(f"«{path.name}»", f"«{name}»")
+        raise MediaError(text) from exc
+
+
+def _check_anim_size(name: str, width: int, height: int) -> None:
+    if max(width, height) > MAX_ANIM_SIDE:
+        raise MediaError(
+            f"«{name}» είναι {width}×{height} px. Οι κινούμενες εικόνες επιτρέπονται έως "
+            f"{MAX_ANIM_SIDE} px στη μεγάλη πλευρά· μικρύνετέ την και δοκιμάστε ξανά.")
+
+
+def _animated(path: Path, data: bytes, name: str | None = None) -> Prepared | None:
+    """Κινούμενη εικόνα όπως είναι (χωρίς καμία αλλαγή). ``None`` = GIF με ένα καρέ."""
+    name = name or path.name
+    info = _scan(path, name)
+    if info.fmt == "gif" and (info.frames or 0) <= 1:
+        return None
+    _check_anim_size(name, info.width, info.height)
+    return Prepared(data, info.fmt, "anim", width=info.width, height=info.height,
+                    frames=info.frames or 1)
 
 
 def prepare_visual(path: Path, kind: str) -> Prepared:
-    """Εικόνα ή κινούμενη εικόνα. Επιστρέφει το πραγματικό είδος (ένα καρέ = εικόνα,
-    πολλά καρέ = κινούμενη, ανεξάρτητα από το βήμα όπου προστέθηκε)."""
+    """Εικόνα ή κινούμενη εικόνα. Επιστρέφει το πραγματικό είδος (GIF ενός καρέ = εικόνα,
+    GIF πολλών καρέ ή WebM = κινούμενη, ανεξάρτητα από το βήμα όπου προστέθηκε)."""
     path = Path(path)
     suffix = path.suffix.lower().lstrip(".")
     if suffix == "svg":
         if kind == "anim":
             raise unsupported(path.name, kind)
         return _check_svg(path, _read(path, MAX_SVG_BYTES))
-    if suffix not in ("png", "apng", "jpg", "jpeg", "webp", "gif"):
+    if suffix == "webp":
+        raise MediaError(f"«{path.name}»: τα αρχεία WebP δεν υποστηρίζονται. "
+                         f"{KIND_LABELS[kind]}: {ACCEPTED[kind]}.")
+    if suffix == "apng":
+        raise MediaError(f"«{path.name}»: {APNG_MESSAGE}")
+    if suffix == "webm":
+        data = _read(path, MAX_ANIM_BYTES)
+        result = _animated(path, data)
+        assert result is not None
+        return result
+    if suffix == "gif":
+        data = _read(path, MAX_ANIM_BYTES)
+        result = _animated(path, data)
+        if result is not None:
+            return result
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _too_big(path.name, len(data), MAX_IMAGE_BYTES)
+        return _still(path, _read_image(path.name, data), data)
+    if suffix not in ("png", "jpg", "jpeg"):
         raise unsupported(path.name, kind)
     data = _read(path, MAX_IMAGE_BYTES)
-    image = _open_image(path, data)
-    if image.format not in _PIL_EXT:
-        raise unsupported(path.name, kind)
-    if getattr(image, "n_frames", 1) > 1:
-        return _animated(path, image, data)
-    image.seek(0)
-    return _still(path, image, data)
+    return _still(path, _read_image(path.name, data), data)
 
 
 def prepare(path: Path, kind: str) -> Prepared:
@@ -230,9 +314,9 @@ def prepare(path: Path, kind: str) -> Prepared:
 
 
 def check_stored(data: bytes, entry: dict) -> None:
-    """Έλεγχος αρχείου από εισαγωγή .sics / backup: ίδιο είδος, μέγεθος και κατάληξη."""
-    ext = entry.get("ext")
-    if ext not in EXTENSIONS and not (ext in ("png", "gif", "webp") and entry.get("kind") == "anim"):
+    """Έλεγχος αρχείου από εισαγωγή .sics / backup: γνωστό είδος, κατάληξη και μέγεθος."""
+    ext, kind = entry.get("ext"), entry.get("kind")
+    if kind not in EXTENSIONS.get(ext, ()):
         raise MediaError("Άγνωστο είδος αρχείου.")
     if len(data) != entry.get("size"):
         raise MediaError("Λάθος μέγεθος αρχείου.")
@@ -245,6 +329,8 @@ def validate(data: bytes, entry: dict) -> None:
     if kind == "audio":
         if ext != "mp3":
             raise unsupported(name, kind)
+        if len(data) > MAX_AUDIO_BYTES:
+            raise _too_big(name, len(data), MAX_AUDIO_BYTES)
         audio_seconds(data)
         return
     if ext == "svg":
@@ -252,9 +338,28 @@ def validate(data: bytes, entry: dict) -> None:
             raise unsupported(name, kind)
         _check_svg(path, data)
         return
-    image = _open_image(path, data)
-    if image.format not in _PIL_EXT:
+    if kind == "anim":
+        if ext not in ("gif", "webm"):
+            raise unsupported(name, kind)
+        if len(data) > MAX_ANIM_BYTES:
+            raise _too_big(name, len(data), MAX_ANIM_BYTES)
+        handle, temp = tempfile.mkstemp(suffix="." + ext)
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            result = _animated(Path(temp), data, name)
+        finally:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+        if result is None or result.ext != ext:
+            raise MediaError(f"«{name}»: λάθος είδος εικόνας.")
+        return
+    if ext not in ("png", "jpg", "gif"):
         raise unsupported(name, kind)
-    frames = getattr(image, "n_frames", 1)
-    if (kind == "anim") != (frames > 1):
+    if len(data) > MAX_IMAGE_BYTES:
+        raise _too_big(name, len(data), MAX_IMAGE_BYTES)
+    read = _read_image(name, data)
+    if read.ext != ext or read.frames > 1:
         raise MediaError(f"«{name}»: λάθος είδος εικόνας.")

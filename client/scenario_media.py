@@ -32,8 +32,8 @@ CATALOG_FILE = "catalog.json"
 FILES_DIR = "files"
 CONNECT_TIMEOUT = 5.0
 RETRY_SECONDS = 30.0
-_NAME = re.compile(r"^([0-9a-f]{64})\.(mp3|png|jpg|webp|gif|svg)$")
-EXTS = ("mp3", "png", "jpg", "webp", "gif", "svg")
+_NAME = re.compile(r"^([0-9a-f]{64})\.(mp3|png|jpg|gif|svg|webm)$")
+EXTS = ("mp3", "png", "jpg", "gif", "svg", "webm")
 
 
 def check_catalog(data) -> dict:
