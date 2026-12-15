@@ -230,7 +230,18 @@ class ChoiceTests(TestCase):
         self.assertEqual((choice.mode, choice.manual, choice.graphics), (pp.SPECTRUM, None, None))
         self.assertTrue(choice.needs_check)
         self.assertIsNone(choice.suggestion)
-        self.assertIsNone(st.clean_graphics({"result": "ok", "percent": True})["percent"])
+        self.assertIsNone(st.clean_graphics({"result": "ok", "percent": True}))
+
+    def test_profile_without_percent_rejected_and_rechecked(self):
+        """Ανασκόπηση PR 133 #2: «ok»/«cpu» χωρίς έγκυρο ποσοστό → άκυρο, νέος έλεγχος."""
+        for bad in ({"result": "ok"}, {"result": "cpu"}, {"result": "ok", "percent": "9"},
+                    {"result": "cpu", "percent": None}, {"result": "ok", "percent": -1}):
+            self.assertIsNone(st.clean_graphics(bad), bad)
+            choice = self.make({"graphics": bad})
+            self.assertIsNone(choice.graphics)
+            self.assertTrue(choice.needs_check)
+            self.assertEqual(st.animation_row(choice.snapshot())[0], "Φάσμα")
+        self.assertIsNotNone(st.clean_graphics({"result": "nogl"}))   # χωρίς ποσοστό: σωστό
 
     def test_suggestion_from_profile(self):
         self.assertEqual(self.make({"graphics": OK_PROFILE}).mode, pp.SPECTRUM)
@@ -806,6 +817,72 @@ class TrayPopupTests(TestCase):
         tray.dialog_hook = hook
         self.assertIsNone(tray.animation_dialog())
         self.assertEqual(parts["choice"].manual, pp.SPECTRUM)  # δεν σβήνεται
+
+    def test_recheck_without_click_follows_new_result(self):
+        """Ανασκόπηση PR 133 #1α: αυτόματο «Φάσμα», ο επανέλεγχος δίνει 32% → «Απλό»· χωρίς
+        πάτημα κάρτας το «Εφαρμογή» δεν αποθηκεύει χειροκίνητο «Φάσμα»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            dialog.show()
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(CPU_PROFILE, percent=32.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)       # ακολουθεί το νέο αποτέλεσμα
+            self.assertFalse(dialog.user_chosen)
+            self.assertTrue(dialog.note.isHidden())
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertIsNone(tray.animation_dialog())
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SIMPLE, None))
+        self.assertFalse(any("animation_manual" in f and f["animation_manual"]
+                             for f in self.saved))
+
+    def test_recheck_restores_opengl_keeps_manual_spectrum(self):
+        """Ανασκόπηση PR 133 #1β: χειροκίνητο «Φάσμα» + Απουσία OpenGL, ο επανέλεγχος βρίσκει
+        OpenGL (12%)· χωρίς πάτημα κάρτας δεν αποθηκεύεται χειροκίνητο «Απλό»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"animation_manual": "spectrum",
+                                         "graphics": NOGL_PROFILE})
+
+        def hook(dialog):
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            dialog.show()
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=12.0))
+            self.flush()
+            self.assertTrue(dialog.cards[pp.SPECTRUM].available)
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertIsNone(tray.animation_dialog())
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
+
+    def test_click_then_recheck_keeps_user_click(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SIMPLE], Qt.MouseButton.LeftButton)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=5.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertEqual(tray.animation_dialog(), pp.SIMPLE)
+        self.assertEqual(parts["choice"].manual, pp.SIMPLE)
 
     def test_stopped_check_keeps_previous_result(self):
         status, tray, parts = self.make({"graphics": OK_PROFILE})

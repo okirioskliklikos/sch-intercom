@@ -854,7 +854,7 @@ class AnimationDialog(_Dialog):
         self.text(pp.DIALOG_INTRO)
         row = QHBoxLayout()
         row.setSpacing(px(12))
-        self.cards = {mode: _ChoiceCard(mode, self._choose) for mode in pp.MODES}
+        self.cards = {mode: _ChoiceCard(mode, self._pick) for mode in pp.MODES}
         for card in self.cards.values():
             row.addWidget(card, 1)
         self.body.addLayout(row)
@@ -901,6 +901,9 @@ class AnimationDialog(_Dialog):
         self.snapshot = dict(snapshot)
         self.chosen = snapshot.get("mode") if snapshot.get("mode") in pp.MODES \
             else pp.SPECTRUM
+        #: True μόνο όταν ο χρήστης πάτησε κάρτα· αλλιώς ο διάλογος ακολουθεί την τρέχουσα
+        #: κατάσταση (π.χ. μετά από «Επανέλεγχος») και το «Εφαρμογή» δεν αποθηκεύει τίποτα.
+        self.user_chosen = False
         self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY)
         self.accept_button.setDefault(True)
         self.accept_button.clicked.connect(self.accept)
@@ -919,6 +922,8 @@ class AnimationDialog(_Dialog):
         check = snapshot.get("check")
         missing = st.gl_missing(profile)
         self.cards[pp.SPECTRUM].set_available(not missing, st.NO_GL_TEXT)
+        if not self.user_chosen and snapshot.get("mode") in pp.MODES:
+            self.chosen = snapshot["mode"]
         if missing and self.chosen == pp.SPECTRUM:
             self.chosen = pp.SIMPLE
         result = profile["result"] if profile else None
@@ -944,6 +949,11 @@ class AnimationDialog(_Dialog):
                                         size=px(theme.ICON)))
         self._choose(self.chosen)
 
+    def _pick(self, mode: str) -> None:
+        """Πάτημα κάρτας από τον χρήστη."""
+        self.user_chosen = True
+        self._choose(mode)
+
     def _choose(self, mode: str) -> None:
         from client import popup as pp
         self.chosen = mode
@@ -958,7 +968,8 @@ class AnimationDialog(_Dialog):
         self.note.setVisible(differs)
 
     def dump(self) -> dict:
-        return {"chosen": self.chosen, "spectrum_available": self.cards["spectrum"].available,
+        return {"chosen": self.chosen, "user_chosen": self.user_chosen,
+                "spectrum_available": self.cards["spectrum"].available,
                 "title": self.check_title.text(), "text": self.check_text.text(),
                 "recheck_enabled": self.recheck.isEnabled(),
                 "note": self.note_text.text() if not self.note.isHidden() else ""}
@@ -1459,8 +1470,12 @@ class ClientTray(QObject):
             self.animation_dialog_open = None
         if answer != QDialog.DialogCode.Accepted:
             return None
-        # Η επιλογή αποθηκεύεται ως χειροκίνητη μόνο αν άλλαξε κάτι (αλλιώς ακολουθεί τον
-        # έλεγχο)· χωρίς OpenGL το αναγκαστικό «Απλό» δεν σβήνει μια επιλογή «Φάσμα».
+        # Αποθηκεύεται μόνο ό,τι πάτησε ο χρήστης· ένα αποτέλεσμα «Επανέλεγχου» όσο ο
+        # διάλογος είναι ανοιχτός δεν γίνεται χειροκίνητη επιλογή. Και τότε, αν η κάρτα
+        # συμπίπτει με την τρέχουσα αυτόματη κατάσταση (ή το αναγκαστικό «Απλό» χωρίς
+        # OpenGL), δεν αλλάζει τίποτα.
+        if not dialog.user_chosen:
+            return None
         if dialog.chosen == choice.mode and (choice.manual is None or choice.gl_missing):
             return None
         choice.choose(dialog.chosen)

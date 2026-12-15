@@ -55,6 +55,13 @@ class ProfileTests(TestCase):
         self.assertEqual(st.graphics_suggestion(gc.profile_from({"result": "timeout"},
                                                                 limit=25)), pp.SIMPLE)
         self.assertFalse(st.gl_missing(gc.profile_from({"result": "timeout"}, limit=25)))
+        # Ανασκόπηση PR 133 #2: «μέτρησε» χωρίς έγκυρο ποσοστό δεν γίνεται «ok 0%».
+        for bad in (None, "9", True, -3):
+            got = gc.profile_from({"result": "measured", "percent": bad, **base}, limit=25)
+            self.assertEqual((got["result"], got["percent"]), ("crash", None), bad)
+        got = gc.profile_from({"result": "measured", **base}, limit=25)
+        self.assertEqual(got["result"], "crash")
+        self.assertIn("ο οδηγός γραφικών σταμάτησε", gc.result_text(got, limit=25))
         self.assertTrue(st.gl_missing(gc.profile_from({"result": "crash"}, limit=25)))
 
     def test_texts_as_mockup(self):

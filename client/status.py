@@ -315,6 +315,8 @@ def clean_graphics(profile) -> dict | None:
     if isinstance(percent, bool) or not isinstance(percent, (int, float)) or \
             not 0 <= percent <= 1000:
         percent = None
+    if profile["result"] in (GRAPHICS_OK, GRAPHICS_CPU) and percent is None:
+        return None             # μέτρηση χωρίς έγκυρο ποσοστό: άκυρο, ξανά έλεγχος
     return {"result": profile["result"], "date": str(profile.get("date") or "")[:32],
             "renderer": str(profile.get("renderer") or "")[:200],
             "vendor": str(profile.get("vendor") or "")[:200],

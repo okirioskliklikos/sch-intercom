@@ -73,8 +73,13 @@ def profile_from(result: dict, *, limit: float, now: _dt.datetime | None = None)
                "renderer": str(result.get("renderer") or ""),
                "vendor": str(result.get("vendor") or ""), "percent": None,
                "software": bool(result.get("software"))}
+    percent = result.get("percent")
+    if kind == "measured" and (isinstance(percent, bool)
+                               or not isinstance(percent, (int, float))
+                               or not 0 <= percent <= 1000):
+        kind = st.GRAPHICS_CRASH        # «μέτρησε» χωρίς έγκυρο ποσοστό: όχι «ok 0%»
     if kind == "measured":
-        percent = float(result.get("percent") or 0.0)
+        percent = float(percent)
         profile["percent"] = round(percent, 1)
         profile["result"] = st.GRAPHICS_CPU if percent > limit else st.GRAPHICS_OK
     elif kind in (st.GRAPHICS_TIMEOUT, st.GRAPHICS_CRASH):
@@ -436,8 +441,8 @@ def run_hidden(scale: float, seconds: float) -> dict:
     loop.exec()
     fbo.release()
     context.doneCurrent()
-    wall, percent = result.get("measured") or (seconds, 0.0)
-    return {"result": "measured", **base, "percent": round(percent, 2),
+    wall, percent = result.get("measured") or (seconds, None)
+    return {"result": "measured", **base, "percent": None if percent is None else round(percent, 2),
             "fps": round(state["measured"] / max(wall, 0.1), 1), "frames": renderer.frames,
             "seconds": round(wall, 2), "size": f"{physical}×{physical}",
             "cpus": meter.cpus, "software": is_software(info), "mode": "hidden"}
@@ -484,9 +489,9 @@ def run_visible(scale: float, seconds: float) -> dict:
     QTimer.singleShot(int(WARMUP * 1000), begin_measure)
     QTimer.singleShot(int((WARMUP + seconds) * 1000), finish)
     loop.exec()
-    wall, percent = result.get("measured") or (seconds, 0.0)
+    wall, percent = result.get("measured") or (seconds, None)
     stage = popup.stage
-    return {"result": "measured", "percent": round(percent, 2), "mode": "visible",
+    return {"result": "measured", "percent": None if percent is None else round(percent, 2), "mode": "visible",
             "fps": round(result.get("frames", 0) / max(wall, 0.1), 1),
             "seconds": round(wall, 2), "cpus": meter.cpus,
             "size": f"{stage.width()}×{stage.height()}" if stage is not None else "?"}
