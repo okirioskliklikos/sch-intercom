@@ -1,4 +1,4 @@
-"""Καταγραφές του Director: ζωντανές ανακοινώσεις (Α4), χωρίς Qt.
+"""Ιστορικό του Director: ζωντανές ανακοινώσεις (Α4), χωρίς Qt.
 
 Αρχείο ``<δεδομένα Manager>/logs/announcements.jsonl``, μία γραμμή JSON ανά ανακοίνωση::
 
@@ -24,7 +24,7 @@
   ``event``: ``approved`` (``via`` code/clone/reset), ``change`` (``to_room``/``to_name``,
   ``state`` pending/approved/denied), ``revoked`` (``new_code``). ``ref`` = το id της κάρτας
   στις «Αιτήσεις» (αλλαγή: το client_id, αυτόματη έγκριση: το id της καταγραφής).
-- ``kind: "confirm"`` (επιβεβαίωση ακρόασης, docs/katagrafes.md §7.1)::
+- ``kind: "confirm"`` (επιβεβαίωση ακρόασης, docs/anafores.md §7.1)::
 
     {"v": 1, "id": "…", "kind": "confirm", "start": …, "end": …, "question": "…",
      "rooms": ["Α1", "Β2"], "undelivered": ["Γ1"], "answers": {"Α1": {"t": …, "pc": "Board1"}}}
@@ -136,7 +136,7 @@ class AnnouncementLog:
             temp.write_text(text, encoding="utf-8")
             os.replace(temp, self.path)
         except OSError as exc:
-            print(f"[Καταγραφές] Δεν αποθηκεύτηκαν: {exc}", flush=True)
+            print(f"[Ιστορικό] Δεν αποθηκεύτηκαν: {exc}", flush=True)
 
     def _append(self, entry: dict) -> None:
         try:
@@ -144,7 +144,7 @@ class AnnouncementLog:
             with open(self.path, "a", encoding="utf-8") as stream:
                 stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except OSError as exc:
-            print(f"[Καταγραφές] Δεν αποθηκεύτηκε η ανακοίνωση: {exc}", flush=True)
+            print(f"[Ιστορικό] Δεν αποθηκεύτηκε η ανακοίνωση: {exc}", flush=True)
 
     # --- ανακοίνωση ---------------------------------------------------------------------
     def begin(self, rooms, *, all_rooms: bool, text: str = "", mode: str = "") -> dict:
@@ -237,7 +237,7 @@ class AnnouncementLog:
         self._append(entry)
         return dict(entry)
 
-    # --- επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1) -----------------------------------
+    # --- επιβεβαίωση ακρόασης (docs/anafores.md §7.1) -----------------------------------
     def confirm_begin(self, ident: str, *, question: str, rooms, undelivered=(),
                       start: float | None = None) -> dict:
         entry = {"v": VERSION, "id": ident, "kind": KIND_CONFIRM,
@@ -447,7 +447,7 @@ def pc_row(entry: dict, *, pending: Callable[[str, float], bool] | None = None) 
 SCENARIO_SOURCES = {"schedule": "προγραμματισμένο", "quick": "γρήγορο κουμπί"}
 SCENARIO_ENDS = {"done": "ολοκληρώθηκε", "stopped": "διακόπηκε", "skipped": "δεν εκτελέστηκε"}
 #: Εκτέλεση που δεν έφτασε σε κανέναν υπολογιστή (εύρημα review 10/12/2026): αντί για
-#: «ολοκληρώθηκε» (κίτρινο εικονίδιο στις Καταγραφές).
+#: «ολοκληρώθηκε» (κίτρινο εικονίδιο στο Ιστορικό).
 UNREACHED = "δεν έφτασε σε κανέναν υπολογιστή"
 NOT_REACHED = "δεν έφτασε"
 
@@ -465,7 +465,7 @@ def scenario_missed(entry: dict) -> list[str]:
 
 
 def scenario_text(entry: dict) -> str:
-    """«Σενάριο: Άσκηση σεισμού · γρήγορο κουμπί · διακόπηκε» (μία γραμμή στις Καταγραφές)."""
+    """«Σενάριο: Άσκηση σεισμού · γρήγορο κουμπί · διακόπηκε» (μία γραμμή στο Ιστορικό)."""
     parts = [f"Σενάριο: {entry.get('name', '')}"]
     if entry.get("source") in SCENARIO_SOURCES:
         parts.append(SCENARIO_SOURCES[entry["source"]])

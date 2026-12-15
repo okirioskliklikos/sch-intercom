@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Καταγραφές υπολογιστών + κωδικός σε πλαίσιο: unit tests και 9 βήματα PASS/FAIL (loopback).
+# Ιστορικό υπολογιστών + κωδικός σε πλαίσιο: unit tests και 9 βήματα PASS/FAIL (loopback).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PYTHON=python3

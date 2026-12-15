@@ -1,4 +1,4 @@
-"""Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1) και κλικ στο κείμενο των Καταγραφών."""
+"""Επιβεβαίωση ακρόασης (docs/anafores.md §7.1) και κλικ στο κείμενο του Ιστορικού."""
 from __future__ import annotations
 
 import json

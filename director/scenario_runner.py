@@ -96,7 +96,7 @@ class ScenarioRunner:
                  thread: bool = True):
         self.store = store
         self.log = log
-        #: director.announcement_log.AnnouncementLog ή None: Καταγραφές.
+        #: director.announcement_log.AnnouncementLog ή None: Ιστορικό.
         self.history = history
         self.clock = clock
         self._lock = threading.RLock()
@@ -392,7 +392,7 @@ class ScenarioRunner:
         if self._thread is not None:
             self._thread.join(timeout=1)
 
-    # -- Καταγραφές --------------------------------------------------------------------
+    # -- Ιστορικό --------------------------------------------------------------------
     def _history_begin(self, run: _Run) -> None:
         if self.history is None:
             return
@@ -400,7 +400,7 @@ class ScenarioRunner:
             self.history.scenario_begin(run.id, run.scenario["name"], run.scenario["rooms"],
                                         run.source)
         except Exception as exc:  # noqa: BLE001 — η καταγραφή δεν σταματά το σενάριο
-            self.log(f"[Καταγραφές] {exc}")
+            self.log(f"[Ιστορικό] {exc}")
 
     def _history_end(self, run: _Run, how: str) -> None:
         if self.history is None:
@@ -410,4 +410,4 @@ class ScenarioRunner:
                 reached = sorted(run.reached)
             self.history.scenario_end(run.id, how, reached=reached)
         except Exception as exc:  # noqa: BLE001
-            self.log(f"[Καταγραφές] {exc}")
+            self.log(f"[Ιστορικό] {exc}")

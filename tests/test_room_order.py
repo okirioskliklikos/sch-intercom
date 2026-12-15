@@ -1,6 +1,6 @@
 """Σειρά αιθουσών (director/room_order.py + σελίδα «Αίθουσες», mockup seira-aithouson v1).
 
-Η σειρά ορίζεται μόνο στη σελίδα «Αίθουσες» και ισχύει σε Κεντρική, Καταγραφές, Σενάρια.
+Η σειρά ορίζεται μόνο στη σελίδα «Αίθουσες» και ισχύει σε Κεντρική, Ιστορικό, Σενάρια.
 """
 import json
 import tempfile
@@ -104,7 +104,7 @@ class StoreTests(unittest.TestCase):
 
 
 class OrderEverywhereTests(ActiveStoreMixin, unittest.TestCase):
-    """Η ίδια σειρά σε Κεντρική, Καταγραφές, Σενάρια, ειδοποιήσεις."""
+    """Η ίδια σειρά σε Κεντρική, Ιστορικό, Σενάρια, ειδοποιήσεις."""
 
     def setUp(self):
         self.use_store().save(["Γραμματεία", "C2627-Β1", "C2627-Α1"])

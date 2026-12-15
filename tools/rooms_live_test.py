@@ -45,7 +45,7 @@ def fake_stream(_gate, *, stop, ready_callback, level_callback, **_kwargs):
 
 
 class RoomsGui:
-    """Ο Manager με GUI, όπως το ``director.main --gui`` (και με Καταγραφές)."""
+    """Ο Manager με GUI, όπως το ``director.main --gui`` (και με Ιστορικό)."""
 
     def __init__(self, machine: TestMachine, app):
         from director import announcement_log as al
@@ -226,7 +226,7 @@ class LiveTest:
             f"μητρώο «{entry.get('room')}»"
 
     def s07(self):
-        # Καταγραφές: η κάρτα υπάρχει ακόμη → Ασφάλεια, τονισμένη.
+        # Ιστορικό: η κάρτα υπάρχει ακόμη → Ασφάλεια, τονισμένη.
         self.window.show_page("logs")
         logs = self.window.logs_page
         logs.refresh(force=True)
@@ -301,8 +301,8 @@ class LiveTest:
             ("Η Ασφάλεια δεν έχει πια λίστα υπολογιστών", self.s04),
             ("⋮ → Μετονομασία υπολογιστή από τις Αίθουσες", self.s05),
             ("⋮ → Μετονομασία αίθουσας από τις Αίθουσες", self.s06),
-            ("Καταγραφές → κάρτα στις «Αιτήσεις» όσο υπάρχει", self.s07),
-            ("Καταγραφές → υπολογιστής στις «Αίθουσες» μετά το «Εντάξει»", self.s08),
+            ("Ιστορικό → κάρτα στις «Αιτήσεις» όσο υπάρχει", self.s07),
+            ("Ιστορικό → υπολογιστής στις «Αίθουσες» μετά το «Εντάξει»", self.s08),
             ("Εφεδρικός: λουκέτο και χωρίς ⋮ στις Αίθουσες", self.s09),
             ("Πίσω σε Κύριο: τα ⋮ επιστρέφουν", self.s10),
         ]

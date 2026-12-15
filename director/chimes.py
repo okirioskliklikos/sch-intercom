@@ -9,7 +9,7 @@
 3. **Λήξη όσο παίζει ο ήχος έναρξης:** ακύρωση· ο ήχος σβήνει απαλά, χωρίς ήχο λήξης.
 
 Α4: προαιρετικό κείμενο ``{"text", "mode"}`` στέλνεται στους επιλεγμένους **πριν** από τον ήχο
-έναρξης (``MESSAGE_TEXT``), και κάθε ανακοίνωση γράφεται στις Καταγραφές
+έναρξης (``MESSAGE_TEXT``), και κάθε ανακοίνωση γράφεται στο Ιστορικό
 (``director.announcement_log``).
 """
 from __future__ import annotations
@@ -167,7 +167,7 @@ class AnnouncementSequence:
             self.log.begin(targets, all_rooms=rooms is None,
                            text=(text or {}).get("text", ""), mode=(text or {}).get("mode", ""))
         except Exception as exc:  # noqa: BLE001 — η καταγραφή δεν σταματά την ανακοίνωση
-            _console(f"[Καταγραφές] {exc}")
+            _console(f"[Ιστορικό] {exc}")
 
     def _log_end(self) -> None:
         if self.log is None:
@@ -175,7 +175,7 @@ class AnnouncementSequence:
         try:
             self.log.end()
         except Exception as exc:  # noqa: BLE001
-            _console(f"[Καταγραφές] {exc}")
+            _console(f"[Ιστορικό] {exc}")
 
     def _voice_on(self, timer) -> None:
         with self._lock:

@@ -426,7 +426,7 @@ class LiveTest:
         alive = all(device.process.proc.poll() is None for device in (self.one, self.two))
         ok = hows == expected and sources.get("Προγραμματισμένο") == "schedule" and good \
             and alive and self.m.director.seen("Traceback") is False
-        return ok, f"Καταγραφές: {hows}; χωρίς σφάλματα"
+        return ok, f"Ιστορικό: {hows}; χωρίς σφάλματα"
 
     def s13(self):
         rc, output = self.cli("export", "Δοκιμή εκτέλεσης", self.media / "δοκιμή.sics")
@@ -457,7 +457,7 @@ class LiveTest:
             ("Client που συνδέεται στη μέση μπαίνει στη σωστή θέση", self.s09),
             ("Διακοπή από τον Manager", self.s10),
             ("Προγραμματισμένο σενάριο ξεκινά μόνο του στην ώρα του", self.s11),
-            ("Καταγραφές σεναρίων και σταθερότητα", self.s12),
+            ("Ιστορικό σεναρίων και σταθερότητα", self.s12),
             ("Εξαγωγή και εισαγωγή .sics", self.s13),
         ]
         if self.ear:

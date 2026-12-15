@@ -61,7 +61,7 @@ NAV_ITEMS = [
     ("home", "Κεντρική"),
     ("rooms", "Αίθουσες"),
     ("scenarios", "Σενάρια"),
-    ("logs", "Καταγραφές"),
+    ("logs", "Ιστορικό"),
     ("security", "Ασφάλεια"),
     ("settings", "Ρυθμίσεις"),
 ]
@@ -70,7 +70,7 @@ SECURITY_REFRESH_SECONDS = 1.0
 #: Ρόλος/εξυπηρέτηση/άλλοι Managers (επάνω μπάρα και ειδοποιήσεις) το πολύ τόσο συχνά.
 ROLE_REFRESH_SECONDS = 0.5
 TEXT_CLEAR_ROOMS = "Καθαρισμός"
-#: Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1, mockup v6/v7, αποφάσεις 9–10/12/2026).
+#: Επιβεβαίωση ακρόασης (docs/anafores.md §7.1, mockup v6/v7, αποφάσεις 9–10/12/2026).
 TEXT_CONFIRM_ACTION = "Ζήτα επιβεβαίωση ακρόασης"
 TEXT_CONFIRM_SUMMARY = "Άκουσαν την ανακοίνωση"
 TEXT_CONFIRM_WAITING = "μετά το τέλος"
@@ -635,7 +635,7 @@ class DirectorWindow(QMainWindow):
         # Σενάρια: {"store", "runner", "missing", ...} (ScenariosPage)· None = χωρίς σελίδα.
         self.scenarios = scenarios
         self.scenarios_page = None
-        # Α4: Καταγραφές (director.announcement_log.AnnouncementLog)· None = χωρίς σελίδα.
+        # Α4: Ιστορικό (director.announcement_log.AnnouncementLog)· None = χωρίς σελίδα.
         self.announcement_log = announcement_log
         self.logs_page = None
         self._text_phase = None
@@ -1013,7 +1013,7 @@ class DirectorWindow(QMainWindow):
         self.settings_page.open_import()
 
     def open_computer(self, ref: str, client_id: str) -> str | None:
-        """Κλικ σε γραμμή υπολογιστή στις Καταγραφές: η κάρτα στις «Αιτήσεις» της
+        """Κλικ σε γραμμή υπολογιστή στο Ιστορικό: η κάρτα στις «Αιτήσεις» της
         Ασφάλειας αν υπάρχει ακόμη, αλλιώς ο υπολογιστής στις «Αίθουσες».
         Επιστρέφει "request" / "computer" / None."""
         if self.security_page is None:
@@ -1576,7 +1576,7 @@ class DirectorWindow(QMainWindow):
             not locked and (self.mode == MODE_ALL or bool(self.checked)))
         self._refresh_confirm()
 
-    # --- επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1) --------------------------------
+    # --- επιβεβαίωση ακρόασης (docs/anafores.md §7.1) --------------------------------
     def _announcement_busy(self) -> bool:
         """Ανακοίνωση σε εξέλιξη (ήχος έναρξης, ομιλία ή ήχος λήξης)."""
         if self.mic.live:
@@ -2107,7 +2107,7 @@ class GuiRuntime:
             self.chimes = AnnouncementChimes(self.updates.sounds.store, self.broadcaster,
                                              ChimePlayer(),
                                              local=lambda: self.sounds_local.value)
-        # Α4: Καταγραφές ανακοινώσεων δίπλα στο μητρώο (logs/announcements.jsonl).
+        # Α4: Ιστορικό ανακοινώσεων δίπλα στο μητρώο (logs/announcements.jsonl).
         # Το ``main`` δίνει το ίδιο αρχείο που γράφει και τα γεγονότα υπολογιστών.
         self.announcement_log = event_log
         registry_file = getattr(args, "registry_file", None)
@@ -2121,7 +2121,7 @@ class GuiRuntime:
         self.microphone = DirectorMicrophone(stream_microphone, self.broadcaster,
                                              device=args.device, latency=args.latency,
                                              chimes=self.chimes, log=self.announcement_log)
-        # Σενάρια: εκτέλεση (μόνο όσο εξυπηρετεί ο Κύριος) και Καταγραφές.
+        # Σενάρια: εκτέλεση (μόνο όσο εξυπηρετεί ο Κύριος) και Ιστορικό.
         self.runner = getattr(self.updates, "runner", None)
         if self.runner is not None:
             self.runner.history = self.announcement_log

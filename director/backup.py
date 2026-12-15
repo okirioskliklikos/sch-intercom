@@ -279,7 +279,7 @@ def _valid_scenarios(section: dict) -> bool:
 
 
 def _logs_section(base: Path) -> dict | None:
-    """Α4: οι Καταγραφές (logs/announcements.jsonl). Χωρίς αρχείο δεν γράφεται ενότητα."""
+    """Α4: το Ιστορικό (logs/announcements.jsonl). Χωρίς αρχείο δεν γράφεται ενότητα."""
     from director.announcement_log import FILE, log_path
     try:
         data = log_path(base).read_bytes()
@@ -857,7 +857,7 @@ def restore(path: Path, password: str, *, registry_file: Path, tls_cert: Path,
                               "stage": None if stage is None else str(stage.resolve()),
                               "previous": str((previous_dir / "sounds" / filename).resolve()),
                               "had_previous": target.exists()})
-            # Α4: Καταγραφές. Backup χωρίς ενότητα = καμία καταγραφή (το αρχείο φεύγει).
+            # Α4: Ιστορικό. Backup χωρίς ενότητα = καμία καταγραφή (το αρχείο φεύγει).
             from director.announcement_log import FILE as LOG_FILE, log_path
             log_target = log_path(base)
             log_stage = None

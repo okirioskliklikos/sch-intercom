@@ -33,7 +33,7 @@ PAGE_TITLE = "Ασφάλεια"
 TAB_REQUESTS = "Αιτήσεις"
 ROOMS_TITLE = "Αίθουσες"
 TAB_CERTIFICATES = "Πιστοποιητικά"
-#: Πόσο μένει τονισμένη η κάρτα μετά από κλικ στις Καταγραφές.
+#: Πόσο μένει τονισμένη η κάρτα μετά από κλικ στο Ιστορικό.
 FOCUS_MS = 4000
 NO_REQUESTS = "Δεν υπάρχουν αιτήσεις"
 NO_COMPUTERS = "Δεν υπάρχουν εγγεγραμμένοι υπολογιστές"
@@ -555,7 +555,7 @@ class RevokeDialog(_Dialog):
 
 
 class _ScrollPage(QWidget):
-    """Κοινά των σελίδων «Ασφάλεια» και «Αίθουσες»: τονισμός από τις Καταγραφές,
+    """Κοινά των σελίδων «Ασφάλεια» και «Αίθουσες»: τονισμός από το Ιστορικό,
     κείμενα για δοκιμές."""
 
     scroll: QScrollArea
@@ -686,7 +686,7 @@ class SecurityPage(_ScrollPage):
         layout.addWidget(self.tab_pages, 1)
 
     def focus_request(self, ref: str) -> bool:
-        """Από τις Καταγραφές: τονίζει την κάρτα ``ref`` στις «Αιτήσεις», αν υπάρχει ακόμη."""
+        """Από το Ιστορικό: τονίζει την κάρτα ``ref`` στις «Αιτήσεις», αν υπάρχει ακόμη."""
         self.show_tab(TAB_REQUESTS)
         widget = self.request_rows.get(ref)
         if widget is None:
@@ -978,7 +978,7 @@ class RoomsPage(_ScrollPage):
         self.refresh()
 
     def focus_computer(self, client_id: str) -> bool:
-        """Από τις Καταγραφές: τονίζει τον υπολογιστή στην κάρτα της αίθουσάς του."""
+        """Από το Ιστορικό: τονίζει τον υπολογιστή στην κάρτα της αίθουσάς του."""
         if self.ordering:
             # Η σειρά δεν έχει αποθηκευτεί· μένει ανοιχτή, ο τονισμός δεν γίνεται.
             return False

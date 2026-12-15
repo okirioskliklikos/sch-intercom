@@ -405,7 +405,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertFalse(window.nav_buttons["security"].isChecked())
         for key in ("scenarios", "logs", "settings"):
             self.assertFalse(window.nav_buttons[key].isEnabled())
-        # Χωρίς «Ανακοινώσεις» (απόφαση χρήστη 07/12/2026): Κεντρική, Καταγραφές, Ρυθμίσεις → Ήχοι.
+        # Χωρίς «Ανακοινώσεις» (απόφαση χρήστη 07/12/2026): Κεντρική, Ιστορικό, Ρυθμίσεις → Ήχοι.
         self.assertNotIn("announcements", window.nav_buttons)
         # Αίθουσες: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026).
         window.nav_buttons["rooms"].click()
@@ -674,7 +674,7 @@ class SecurityPageTests(SecurityFixture, unittest.TestCase):
         self.assertEqual(renamed, [("C2627-Γ1", "C2627-Γ9")])
 
     def test_logs_click_opens_rooms_when_request_gone(self):
-        # Καταγραφές → η κάρτα στις «Αιτήσεις» αν υπάρχει, αλλιώς ο υπολογιστής στις Αίθουσες.
+        # Ιστορικό → η κάρτα στις «Αιτήσεις» αν υπάρχει, αλλιώς ο υπολογιστής στις Αίθουσες.
         client_id = self.submit()
         self.page.refresh()
         [ref] = self.page.request_rows

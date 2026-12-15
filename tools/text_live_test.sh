@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ζωντανή ανακοίνωση Α4: κείμενο και «Καταγραφές»· ίδια βήματα με Windows (loopback).
+# Ζωντανή ανακοίνωση Α4: κείμενο και «Ιστορικό»· ίδια βήματα με Windows (loopback).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PYTHON=python3
