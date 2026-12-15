@@ -21,8 +21,8 @@ from shared.ui.tray import taskbar_is_dark, tray_svg
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QFontMetrics, QIcon,
                            QPainter, QPixmap)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame,
+                               QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
@@ -805,13 +805,33 @@ class _ChoiceCard(QFrame):
         row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addLayout(texts, 1)
 
+        self.available = True
+        self._description = self.text.text()
+
     def set_selected(self, selected: bool) -> None:
         _repolish(self, selected=selected)
         for label in (self.title, self.text):
             _repolish(label)
 
+    def set_available(self, available: bool, reason: str = "") -> None:
+        """#125: χωρίς OpenGL η κάρτα «Φάσμα» είναι γκρι και δεν πατιέται (mockup d4)."""
+        self.available = available
+        self.setCursor(Qt.CursorShape.PointingHandCursor if available
+                       else Qt.CursorShape.ArrowCursor)
+        self.text.setText(self._description if available else reason)
+        if available:
+            self.icon.setGraphicsEffect(None)
+        else:
+            effect = QGraphicsOpacityEffect(self.icon)
+            effect.setOpacity(0.35)
+            self.icon.setGraphicsEffect(effect)
+        _repolish(self, unavailable=not available)
+        for label in (self.title, self.text):
+            _repolish(label)
+
     def mousePressEvent(self, event) -> None:   # noqa: N802 (Qt)
-        self.on_click(self.mode)
+        if self.available:
+            self.on_click(self.mode)
         super().mousePressEvent(event)
 
 
@@ -820,11 +840,17 @@ CHOICE_ICON = 48
 
 
 class AnimationDialog(_Dialog):
-    """Α3: «Φάσμα» / «Απλό»· σημείωση όταν το «Απλό» μπήκε αυτόματα (mockup dialog-auto)."""
+    """Α3 + #125: «Φάσμα» / «Απλό» και η κάρτα «Έλεγχος γραφικών» με «Επανέλεγχος»
+    (mockup 5-grafika d1–d6). Η χειροκίνητη επιλογή κερδίζει πάντα την πρόταση· χωρίς
+    OpenGL η κάρτα «Φάσμα» δεν πατιέται."""
 
-    def __init__(self, current: str, auto: dict | None, parent=None):
+    def __init__(self, snapshot: dict, parent=None, *,
+                 on_recheck: Callable[[], None] | None = None,
+                 limit: float | None = None):
         from client import popup as pp
         super().__init__(pp.DIALOG_TITLE, parent)
+        self.limit = pp.CPU_LIMIT if limit is None else limit
+        self.on_recheck = on_recheck
         self.text(pp.DIALOG_INTRO)
         row = QHBoxLayout()
         row.setSpacing(px(12))
@@ -832,32 +858,118 @@ class AnimationDialog(_Dialog):
         for card in self.cards.values():
             row.addWidget(card, 1)
         self.body.addLayout(row)
-        self.note = None
-        if auto and current == pp.SIMPLE:
-            self.note = QFrame()
-            self.note.setObjectName("autoNote")
-            line = QHBoxLayout(self.note)
-            line.setContentsMargins(px(12), px(9), px(12), px(9))
-            line.setSpacing(px(10))
-            icon = QLabel()
-            icon.setPixmap(icons.pixmap("info", theme.PENDING_TEXT, px(theme.ICON), stroke_width=2))
-            text = QLabel(pp.auto_text(auto))
-            text.setWordWrap(True)
-            line.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
-            line.addWidget(text, 1)
-            self.note_text = text
-            self.body.addWidget(self.note)
+        # Κάρτα «Έλεγχος γραφικών»: εικονίδιο, τίτλος + ημερομηνία, αποτέλεσμα, «Επανέλεγχος».
+        self.check_card = QFrame()
+        self.check_card.setObjectName("graphicsCard")
+        line = QHBoxLayout(self.check_card)
+        line.setContentsMargins(px(12), px(10), px(12), px(10))
+        line.setSpacing(px(10))
+        self.check_icon = QLabel()
+        texts = QVBoxLayout()
+        texts.setSpacing(px(2))
+        self.check_title = QLabel()
+        self.check_title.setTextFormat(Qt.TextFormat.RichText)
+        self.check_text = QLabel()
+        self.check_text.setObjectName("graphicsResult")
+        self.check_text.setWordWrap(True)
+        texts.addWidget(self.check_title)
+        texts.addWidget(self.check_text)
+        self.recheck = QPushButton(GRAPHICS_RECHECK)
+        self.recheck.setObjectName("pillSmall")
+        self.recheck.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.recheck.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
+        self.recheck.clicked.connect(self._recheck)
+        line.addWidget(self.check_icon, 0, Qt.AlignmentFlag.AlignTop)
+        line.addLayout(texts, 1)
+        line.addWidget(self.recheck, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.body.addWidget(self.check_card)
+        # Κίτρινη σημείωση μόνο όταν η επιλογή διαφέρει από την πρόταση (mockup d3).
+        self.note = QFrame()
+        self.note.setObjectName("autoNote")
+        note_line = QHBoxLayout(self.note)
+        note_line.setContentsMargins(px(12), px(9), px(12), px(9))
+        note_line.setSpacing(px(10))
+        note_icon = QLabel()
+        note_icon.setPixmap(icons.pixmap("info", theme.PENDING_TEXT, px(theme.ICON),
+                                         stroke_width=2))
+        self.note_text = QLabel()
+        self.note_text.setWordWrap(True)
+        note_line.addWidget(note_icon, 0, Qt.AlignmentFlag.AlignTop)
+        note_line.addWidget(self.note_text, 1)
+        self.body.addWidget(self.note)
         self.text(pp.DIALOG_NOTE, "muted")
-        self.chosen = current if current in pp.MODES else pp.DEFAULT_MODE
-        self._choose(self.chosen)
+        self.snapshot = dict(snapshot)
+        self.chosen = snapshot.get("mode") if snapshot.get("mode") in pp.MODES \
+            else pp.SPECTRUM
         self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY)
         self.accept_button.setDefault(True)
         self.accept_button.clicked.connect(self.accept)
+        self.render(snapshot)
+
+    def _recheck(self) -> None:
+        if self.on_recheck is not None:
+            self.on_recheck()
+
+    def render(self, snapshot: dict) -> None:
+        """Νέα κατάσταση (αποτέλεσμα ελέγχου, έλεγχος σε εξέλιξη/διακοπή)."""
+        from client import graphics_check as gc
+        from client import popup as pp
+        self.snapshot = dict(snapshot)
+        profile = snapshot.get("graphics")
+        check = snapshot.get("check")
+        missing = st.gl_missing(profile)
+        self.cards[pp.SPECTRUM].set_available(not missing, st.NO_GL_TEXT)
+        if missing and self.chosen == pp.SPECTRUM:
+            self.chosen = pp.SIMPLE
+        result = profile["result"] if profile else None
+        if check == st.CHECK_RUNNING:
+            icon, color = "restart", theme.PRIMARY
+            date, text, tone = "", GRAPHICS_RUNNING.format(seconds=gc.TIMEOUT), ""
+        elif check == st.CHECK_STOPPED:
+            icon, color = "info", theme.PENDING_TEXT
+            date, text, tone = gc.date_text(profile), gc.stopped_text(profile), "wait"
+        else:
+            icon = "check_circle" if result == st.GRAPHICS_OK else "info"
+            color = theme.CONNECTED if result == st.GRAPHICS_OK else theme.TEXT_MUTED
+            date, text, tone = gc.date_text(profile), gc.result_text(profile,
+                                                                   limit=self.limit), ""
+        self.check_icon.setPixmap(icons.pixmap(icon, color, px(theme.ICON), stroke_width=2))
+        self.check_title.setText(f"<b>{GRAPHICS_TITLE}</b><span style=\"color:"
+                                 f"{theme.TEXT_MUTED}\">{_escape(date)}</span>")
+        self.check_text.setText(text)
+        _repolish(self.check_text, tone=tone)
+        running = check == st.CHECK_RUNNING
+        self.recheck.setEnabled(not running and self.on_recheck is not None)
+        self.recheck.setIcon(icons.icon("restart", theme.TEXT_MUTED if running else theme.TEXT,
+                                        size=px(theme.ICON)))
+        self._choose(self.chosen)
 
     def _choose(self, mode: str) -> None:
+        from client import popup as pp
         self.chosen = mode
         for key, card in self.cards.items():
             card.set_selected(key == mode)
+        profile = self.snapshot.get("graphics")
+        suggestion = st.graphics_suggestion(profile)
+        differs = bool(suggestion) and mode != suggestion and not st.gl_missing(profile) \
+            and self.snapshot.get("check") != st.CHECK_RUNNING
+        if differs:
+            self.note_text.setText(GRAPHICS_DIFFERS.format(label=pp.LABELS[suggestion]))
+        self.note.setVisible(differs)
+
+    def dump(self) -> dict:
+        return {"chosen": self.chosen, "spectrum_available": self.cards["spectrum"].available,
+                "title": self.check_title.text(), "text": self.check_text.text(),
+                "recheck_enabled": self.recheck.isEnabled(),
+                "note": self.note_text.text() if not self.note.isHidden() else ""}
+
+
+#: #125: κείμενα της κάρτας «Έλεγχος γραφικών» (mockup 5-grafika).
+GRAPHICS_TITLE = "Έλεγχος γραφικών"
+GRAPHICS_RECHECK = "Επανέλεγχος"
+GRAPHICS_RUNNING = "Έλεγχος σε εξέλιξη… (έως {seconds:.0f} s)"
+GRAPHICS_DIFFERS = ("Ο έλεγχος προτείνει «{label}». Κρατιέται η επιλογή σας· ο επανέλεγχος "
+                    "δεν την αλλάζει.")
 
 
 # --- Παράθυρο ------------------------------------------------------------------------------
@@ -1038,7 +1150,8 @@ class ClientWindow(QWidget):
             "tab": self.current_tab,
             "history": self.history.rows,
             "info_rows": [{"label": row["label"], "value": row["value"],
-                           "note": row["note"], "action": row["action"]}
+                           "note": row["note"], "note_tone": row.get("note_tone", ""),
+                           "action": row["action"]}
                           for row in self.info.rows],
             "about": self.about.dump(),
         }
@@ -1145,21 +1258,26 @@ class ClientTray(QObject):
         self.confirm_window = None
         self.popup = None
         self.popup_controller = None
-        self.toasts: list[tuple[str, str]] = []
         self.gl: dict | None = None
+        self.graphics = None
+        self.animation_dialog_open: AnimationDialog | None = None
         if self.popup_parts is not None:
             choice = self.popup_parts["choice"]
-            choice.on_auto = self._auto_simple
             choice.on_change = self._animation_changed
             self._make_popup()
-            # «Φάσμα» σε GPU: OpenGL ελέγχεται μία φορά στην εκκίνηση· χωρίς αυτό → «Απλό».
+            # Μόνο για το log/τις δοκιμές· την απόφαση την παίρνει ο έλεγχος γραφικών (#125).
             self.gl = self.popup.gl_probe()
             if self.gl is None:
                 print("[Client] OpenGL: δεν υπάρχει", flush=True)
-                choice.no_gl("χωρίς OpenGL")
             else:
                 print(f"[Client] OpenGL: {self.gl['renderer']} ({self.gl['vendor']}, "
                       f"{self.gl['version']})", flush=True)
+            # #125: έλεγχος γραφικών στην πρώτη εκκίνηση (χωρίς προφίλ) σε ξεχωριστή διεργασία.
+            self.graphics = self.popup_parts.get("graphics")
+            if self.graphics is not None:
+                self.graphics.scale = lambda: _metrics.scale
+                if choice.needs_check:
+                    self.graphics.start("first", delay=self.popup_parts.get("graphics_delay", 0))
         # Σενάρια: παράθυρο σεναρίου (το ScenarioPlayer στέλνει τα γεγονότα του με σήμα).
         if scenario is not None and scenario.get("player") is not None:
             from client.qt_scenario import QtScenarioListener, ScenarioWindow, connect
@@ -1211,23 +1329,13 @@ class ClientTray(QObject):
             self.write_dump()
 
     def _publish_animation(self) -> None:
+        """Από οποιοδήποτε thread (ο έλεγχος γραφικών τελειώνει σε δικό του): η κατάσταση
+        ειδοποιεί το GUI, που ανανεώνει Ρυθμίσεις και ανοιχτό διάλογο στο refresh."""
         choice = self.popup_parts["choice"]
-        self.status.update(animation={"mode": choice.mode, "auto": choice.auto})
+        self.status.update(animation=choice.snapshot())
 
     def _animation_changed(self) -> None:
         self._publish_animation()
-        self.write_dump()
-
-    def _auto_simple(self, _auto: dict | None) -> None:
-        """Το «Φάσμα» πέρασε το 15%: μόνιμα «Απλό» και ειδοποίηση **μία** φορά (χωρίς
-        ενεργοποίηση παραθύρου· ειδοποίηση των Windows από το εικονίδιο του tray)."""
-        from client import popup as pp
-        self._publish_animation()
-        self.toasts.append((pp.TOAST_TITLE, pp.TOAST_TEXT))
-        if self.tray.isVisible():
-            self.tray.showMessage(pp.TOAST_TITLE, pp.TOAST_TEXT, icons.app_icon(), 10_000)
-        self.refresh()          # Ρυθμίσεις «Απλό · αυτόματα…» μαζί με την ειδοποίηση
-        self.write_dump()
         self.write_dump()
 
     def notify(self) -> None:
@@ -1269,6 +1377,8 @@ class ClientTray(QObject):
             self.popup_controller.update(snap.get("live_since"), snap.get("live_text"))
         if self.confirm_window is not None:
             self.confirm_window.update(snap.get("confirm"))
+        if self.animation_dialog_open is not None and snap.get("animation"):
+            self.animation_dialog_open.render(snap["animation"])
         # Δ: ανάκληση / χωρίς εγγραφή· το παράθυρο ανοίγει μόνο του μία φορά στις
         # Ρυθμίσεις, με την κάρτα του κωδικού εγκατάστασης.
         if st.code_card(snap) is not None and self._opened_for != f"code-{snap['state']}":
@@ -1337,13 +1447,23 @@ class ClientTray(QObject):
         if self.popup_parts is None:
             return None
         choice = self.popup_parts["choice"]
-        dialog = AnimationDialog(choice.mode, choice.auto, self.window)
-        if self._run(dialog) != QDialog.DialogCode.Accepted:
+        graphics = self.graphics
+        dialog = AnimationDialog(choice.snapshot(), self.window,
+                                 on_recheck=(lambda: graphics.start("manual"))
+                                 if graphics is not None else None,
+                                 limit=graphics.limit if graphics is not None else None)
+        self.animation_dialog_open = dialog
+        try:
+            answer = self._run(dialog)
+        finally:
+            self.animation_dialog_open = None
+        if answer != QDialog.DialogCode.Accepted:
             return None
-        if dialog.chosen == choice.mode and not choice.auto:
+        # Η επιλογή αποθηκεύεται ως χειροκίνητη μόνο αν άλλαξε κάτι (αλλιώς ακολουθεί τον
+        # έλεγχο)· χωρίς OpenGL το αναγκαστικό «Απλό» δεν σβήνει μια επιλογή «Φάσμα».
+        if dialog.chosen == choice.mode and (choice.manual is None or choice.gl_missing):
             return None
         choice.choose(dialog.chosen)
-        self._publish_animation()
         return dialog.chosen
 
     def apply_scale(self, scale: int) -> None:
@@ -1388,9 +1508,11 @@ class ClientTray(QObject):
             else None,
             "animation": self.popup_parts["choice"].snapshot()
             if self.popup_parts is not None else None,
-            "toasts": [list(item) for item in self.toasts],
             "confirm": self.confirm_window.dump() if self.confirm_window is not None else None,
             "gl": self.gl,
+            "graphics_check": self.graphics.last if self.graphics is not None else None,
+            "animation_dialog": self.animation_dialog_open.dump()
+            if self.animation_dialog_open is not None else None,
         }
 
     def write_dump(self) -> None:
@@ -1455,6 +1577,8 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
         signal.signal(signal.SIGINT, previous)
         keepalive.stop()
         tray.tray.hide()
+        if tray.graphics is not None:
+            tray.graphics.cancel()          # #125: όχι ορφανή διεργασία ελέγχου γραφικών
         stop()
         worker.join(timeout=3)
     return code

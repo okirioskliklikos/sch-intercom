@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CERT = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 
 
-#: Α3: ρυθμίσεις animation που προσθέτει πάντα το load_settings.
-ANIMATION_DEFAULTS = {"animation": "spectrum", "animation_auto": None, "spectrum_checks": 0}
+#: Α3/#125: ρυθμίσεις animation που προσθέτει πάντα το load_settings.
+ANIMATION_DEFAULTS = {"animation_manual": None, "graphics": None}
 
 class FakeChild:
     count = 0

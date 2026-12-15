@@ -4,7 +4,8 @@
     python -m tools.client_demo --screenshot out.png [--tray tray.png]
     python -m tools.client_demo --screenshot out.png --dialog change|scale   (5C2)
     python -m tools.client_demo --state clone|clone-naming|new-identity   (5C3: όνομα κλώνου / αίτημα με σύσταση)
-    python -m tools.client_demo --animation spectrum|simple|auto [--dialog animation]   (Α3)
+    python -m tools.client_demo --animation spectrum|simple|auto|manual|nogl|running|stopped
+        [--dialog animation]   (Α3, έλεγχος γραφικών #125)
     python -m tools.client_demo --popup [--popup-wav φωνή.wav] [--animation simple]
         (Α3: παράθυρο ανακοίνωσης· με --screenshot στιγμιότυπο του παραθύρου μετά από 2 s)
     python -m tools.client_demo --popup --popup-text with|end|long [--popup-ended]
@@ -98,13 +99,32 @@ def build(folder: Path, scenario: str, now: float) -> tuple[st.ClientStatus, st.
     return status, history
 
 
+#: #125: καταστάσεις του ελέγχου γραφικών για το demo (mockup 5-grafika d1–d6, r1–r5).
+ANIMATION_STATES = ("spectrum", "simple", "auto", "manual", "nogl", "running", "stopped")
+DEMO_GPU = {"renderer": "Intel UHD Graphics 620", "vendor": "Intel",
+            "date": "2026-12-15T22:31", "software": False}
+
+
 def popup_parts(animation: str) -> dict:
     from client import popup as pp
-    settings = {"animation": pp.SIMPLE if animation in ("simple", "auto") else pp.SPECTRUM,
-                "spectrum_checks": pp.SPECTRUM_CHECKS}
-    if animation == "auto":
-        settings["animation_auto"] = {"percent": 17.0, "date": "2026-12-01"}
-    return {"taps": pp.Taps(), "presence": pp.Presence(), "choice": pp.AnimationChoice(settings)}
+    from client import status as st
+    profile = {"result": st.GRAPHICS_OK, "percent": 9.0, **DEMO_GPU}
+    manual = None
+    check = None
+    if animation == "simple":
+        manual = pp.SIMPLE
+    elif animation in ("auto", "manual"):
+        profile = {"result": st.GRAPHICS_CPU, "percent": 31.0, **DEMO_GPU,
+                   "renderer": "Intel HD Graphics 2500"}
+        manual = pp.SPECTRUM if animation == "manual" else None
+    elif animation == "nogl":
+        profile = {"result": st.GRAPHICS_NO_GL, "percent": None, **DEMO_GPU,
+                   "renderer": "llvmpipe (LLVM 15.0.7, 256 bits)", "software": True}
+    elif animation in ("running", "stopped"):
+        check = st.CHECK_RUNNING if animation == "running" else st.CHECK_STOPPED
+    choice = pp.AnimationChoice({"animation_manual": manual, "graphics": profile})
+    choice.check = check
+    return {"taps": pp.Taps(), "presence": pp.Presence(), "choice": choice}
 
 
 def demo_voice(seconds: float = 12.0):
@@ -225,9 +245,10 @@ def main() -> int:
     parser.add_argument("--dialog", choices=("change", "scale", "animation"), default=None,
                         help="με --screenshot: και ο διάλογος «Αλλαγή…», «Κλίμακα» ή "
                              "«Animation ανακοίνωσης»")
-    parser.add_argument("--animation", choices=("spectrum", "simple", "auto"),
-                        default="spectrum",
-                        help="Α3: ρύθμιση animation (auto = «Απλό» αυτόματα, 17%% CPU)")
+    parser.add_argument("--animation", choices=ANIMATION_STATES, default="spectrum",
+                        help="Α3/#125: animation και έλεγχος γραφικών (auto = «Απλό» από τον "
+                             "έλεγχο, manual = «Φάσμα» αντίθετα στην πρόταση, nogl, running, "
+                             "stopped)")
     parser.add_argument("--popup", action="store_true",
                         help="Α3: παράθυρο ανακοίνωσης με ήχο δοκιμής (χωρίς ηχεία)")
     parser.add_argument("--popup-wav", type=Path, default=None,
@@ -257,7 +278,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sch-intercom-client-demo-") as temp:
         status, history = build(Path(temp), args.state, time.time())
         parts = popup_parts(args.animation)
-        status.update(animation={"mode": parts["choice"].mode, "auto": parts["choice"].auto})
+        status.update(animation=parts["choice"].snapshot())
         tray = ClientTray(status, history, popup=parts)
         if args.popup:
             return run_popup(app, tray, parts, args)

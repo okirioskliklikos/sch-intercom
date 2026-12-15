@@ -83,20 +83,26 @@ def load_settings(folder: Path | None = None) -> dict:
             "device": device if type(device) is int and device >= 0 else None,
             # 5C2: κλίμακα παραθύρου Client (Πληροφορίες → Κλίμακα), None = προεπιλογή.
             "ui_scale": scale if type(scale) is int and scale in UI_SCALES else None,
-            # Α3: animation του παραθύρου ανακοίνωσης («Φάσμα»/«Απλό»), αν μπήκε αυτόματα
-            # (% CPU, ημερομηνία) και πόσες χρήσεις του «Φάσματος» μετρήθηκαν (έως 3).
+            # Α3/#125: χειροκίνητο animation («Φάσμα»/«Απλό» ή None) και προφίλ γραφικών.
             **_animation_settings(data)}
 
 
 def _animation_settings(data: dict) -> dict:
-    from client.status import ANIMATION_LABELS, ANIMATION_SPECTRUM, clean_animation_auto
-    mode = data.get("animation")
-    auto = data.get("animation_auto")
-    checks = data.get("spectrum_checks")
-    auto = clean_animation_auto(auto)
-    return {"animation": mode if mode in ANIMATION_LABELS else ANIMATION_SPECTRUM,
-            "animation_auto": auto,
-            "spectrum_checks": checks if type(checks) is int and 0 <= checks <= 3 else 0}
+    """Α3 + #125: χειροκίνητη επιλογή animation (ή None) και προφίλ του ελέγχου γραφικών.
+
+    Παλιά αρχεία (πριν από τον έλεγχο γραφικών: ``animation``/``animation_auto``/
+    ``spectrum_checks``): «Απλό» χωρίς ``animation_auto`` = επιλογή του χρήστη· οτιδήποτε
+    άλλο = χωρίς επιλογή, ώστε να γίνει ο έλεγχος. Τα παλιά κλειδιά φεύγουν στην επόμενη
+    αποθήκευση.
+    """
+    from client.status import ANIMATION_LABELS, ANIMATION_SIMPLE, clean_graphics
+    if "animation_manual" in data:
+        manual = data.get("animation_manual")
+        manual = manual if manual in ANIMATION_LABELS else None
+    else:
+        manual = ANIMATION_SIMPLE if data.get("animation") == ANIMATION_SIMPLE and \
+            not data.get("animation_auto") else None
+    return {"animation_manual": manual, "graphics": clean_graphics(data.get("graphics"))}
 
 
 def save_settings(folder: Path | None, **changes) -> dict:

@@ -1048,6 +1048,28 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     color: {TEXT_MUTED};
     font-size: {m.font_pt(FONT_SMALL)}pt;
 }}
+#choiceCard[unavailable="true"] {{
+    background: {WINDOW_BG};
+}}
+#choiceCard[unavailable="true"] #choiceTitle {{
+    color: {TEXT_MUTED};
+}}
+#graphicsCard {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#graphicsCard QLabel {{
+    background: transparent;
+    border: none;
+}}
+#graphicsResult {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#graphicsResult[tone="wait"] {{
+    color: {PENDING_TEXT};
+}}
 #autoNote {{
     background: {PENDING_LIGHT};
     border: 1px solid {PENDING};

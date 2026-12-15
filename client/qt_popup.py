@@ -59,8 +59,6 @@ def _pen(rgb, alpha: int, width: float) -> QPen:
 class AnnouncementPopup(QWidget):
     """Το παράθυρο· ``begin`` στην αρχή της ανακοίνωσης, κλείνει μόνο του (``Presence``)."""
 
-    #: (διάρκεια s, % CPU) στο τέλος μιας εμφάνισης με μέτρηση.
-    measured = Signal(float, float)
     closed = Signal()
 
     def __init__(self, taps: pp.Taps, choice: pp.AnimationChoice, presence: pp.Presence, *,
@@ -184,8 +182,8 @@ class AnnouncementPopup(QWidget):
         self._reset_models()
         self._started = self._last = self.clock()
         self.opened_t, self.closed_t = time.monotonic_ns() // 1000, None
-        # CPU κάθε εμφάνισης (και του «Απλού»), μόνο για αναφορά/δοκιμές· ο κανόνας 15%
-        # αφορά μόνο τη μέτρηση self.cpu του «Φάσματος».
+        # CPU κάθε εμφάνισης, μόνο για αναφορά/δοκιμές (η πρόταση animation βγαίνει από τον
+        # έλεγχο γραφικών, client.graphics_check).
         self._usage_meter = pp.CpuMeter(cpus=self.cpu.cpus)
         self._usage_meter.start()
         self.usage = None
@@ -193,8 +191,6 @@ class AnnouncementPopup(QWidget):
             self.mode = pp.SIMPLE
         if self.stage is not None:
             self.stage.setVisible(self.mode == pp.SPECTRUM)
-        if self.mode == pp.SPECTRUM and self.choice.should_measure:
-            self.cpu.start()
         if self.embedded:
             self._apply_layout()
             self.show()
@@ -267,9 +263,9 @@ class AnnouncementPopup(QWidget):
         return True
 
     def _gl_failed(self, error: str) -> None:
-        """Ο shader/οδηγός απέτυχε: αυτή η ανακοίνωση συνεχίζει με «Απλό», και μόνιμα."""
+        """Ο shader/οδηγός απέτυχε: αυτή η ανακοίνωση συνεχίζει με «Απλό», και οι επόμενες
+        μέχρι τον επόμενο έλεγχο γραφικών («Απουσία OpenGL»)."""
         print(f"[Client] «Φάσμα» σε OpenGL απέτυχε: {error.strip()[:300]}", flush=True)
-        self.cpu.stop()                      # η μέτρηση δεν αφορά το «Φάσμα»
         self._stage_failed = True
         self.choice.no_gl("σφάλμα OpenGL")
         self.mode = pp.SIMPLE
@@ -302,17 +298,12 @@ class AnnouncementPopup(QWidget):
                   area.y() + (area.height() - self.height()) // 2)
 
     def _stop_meters(self) -> None:
-        """Τέλος του animation: η μέτρηση CPU κλείνει εδώ (μία φορά ανά εμφάνιση)."""
+        """Τέλος του animation: η μέτρηση CPU (αναφορά) κλείνει εδώ, μία φορά ανά εμφάνιση."""
         self.timer.stop()
-        result = self.cpu.stop()
         meter = getattr(self, "_usage_meter", None)
         if meter is not None:
             self.usage = meter.stop()
             self._usage_meter = None
-        if result is not None:
-            seconds, percent = result
-            self.measured.emit(seconds, percent)
-            self.choice.measured(seconds, percent)
 
     def finish(self, reason: str = "auto") -> None:
         """Τέλος εμφάνισης (μόνο του, ✕ ή «Κλείσιμο»)."""
@@ -582,7 +573,7 @@ class AnnouncementPopup(QWidget):
 
     def dump(self) -> dict:
         return {"visible": self.isVisible(), "mode": self.mode, "frames": self.frames,
-                "dismissed": self.dismissed, "measuring": self.cpu.running,
+                "dismissed": self.dismissed, "measuring": False,
                 "active": self.isActiveWindow(), "close_blocked": self.close_blocked,
                 "opened_t": self.opened_t, "closed_t": self.closed_t,
                 "gl_frames": getattr(self.stage, "frames", None),

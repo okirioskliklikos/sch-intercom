@@ -242,14 +242,12 @@ def _vec(color) -> tuple[float, float, float]:
     return value.redF(), value.greenF(), value.blueF()
 
 
-class SpectrumGL(QOpenGLWidget):
-    """Η περιοχή του «Φάσματος»· ``set_shape`` σε κάθε καρέ, μετά ``update()``."""
+class SpectrumRenderer:
+    """Η σχεδίαση του «Φάσματος» σε τρέχον OpenGL context: την κάνει το :class:`SpectrumGL`
+    στην ανακοίνωση και ο έλεγχος γραφικών (``client.graphics_check``) σε κρυφή επιφάνεια,
+    με τον ίδιο κώδικα (#125)."""
 
-    #: Το OpenGL ή ο shader απέτυχε: ο Client περνά στο «Απλό».
-    failed = Signal(str)
-
-    def __init__(self, scale: float, parent=None):
-        super().__init__(parent)
+    def __init__(self, scale: float):
         self.scale = scale
         self.program: QOpenGLShaderProgram | None = None
         self.buffer: QOpenGLBuffer | None = None
@@ -271,63 +269,60 @@ class SpectrumGL(QOpenGLWidget):
             total += span
         self._bumps = total
 
-    def _fail(self, error: str) -> None:
-        self.ok = False
-        self.error = error
-        self.failed.emit(error)
-
-    def initializeGL(self) -> None:   # noqa: N802 (Qt)
+    def init(self, parent=None) -> str:
+        """Shaders και buffers στο τρέχον context· "" αν πέτυχε, αλλιώς το σφάλμα."""
         try:
-            program = QOpenGLShaderProgram(self)
+            program = QOpenGLShaderProgram(parent)
             source = FRAGMENT % {"points": pp.POINTS, "radius": pp.RADIUS,
                                  "ring": pp.RING_WIDTH}
             if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERTEX):
-                return self._fail(program.log())
+                return program.log() or "vertex shader"
             if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, source):
-                return self._fail(program.log())
+                return program.log() or "fragment shader"
             program.bindAttributeLocation("corner", 0)
             if not program.link():
-                return self._fail(program.log())
+                return program.log() or "link"
             buffer = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
             buffer.create()
             buffer.bind()
             data = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32).tobytes()
             buffer.allocate(data, len(data))
             buffer.release()
-            particles = QOpenGLShaderProgram(self)
+            particles = QOpenGLShaderProgram(parent)
             for kind, code in ((QOpenGLShader.ShaderTypeBit.Vertex, PARTICLE_VERTEX),
                                (QOpenGLShader.ShaderTypeBit.Fragment, PARTICLE_FRAGMENT)):
                 if not particles.addShaderFromSourceCode(kind, code):
-                    return self._fail(particles.log())
+                    return particles.log() or "particle shader"
             particles.bindAttributeLocation("ray", 0)
             particles.bindAttributeLocation("dotData", 1)
             if not particles.link():
-                return self._fail(particles.log())
+                return particles.log() or "particle link"
             dots = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
             if not dots.create() or not dots.bind():
-                return self._fail("Αποτυχία δημιουργίας buffer σωματιδίων")
+                return "Αποτυχία δημιουργίας buffer σωματιδίων"
             data = rain.particle_data()
             dots.allocate(data, len(data))
             dots.release()
             self.particle_program, self.particle_buffer = particles, dots
             self.program, self.buffer, self.ok = program, buffer, True
+            return ""
         except Exception as exc:  # noqa: BLE001
-            self._fail(f"{type(exc).__name__}: {exc}")
+            return f"{type(exc).__name__}: {exc}"
 
-    def paintGL(self) -> None:   # noqa: N802 (Qt)
+    def paint(self, context: QOpenGLContext, width: int, height: int, dpr: float) -> None:
+        """Ένα καρέ (``width``×``height`` λογικά px, ``dpr`` φυσικά px ανά λογικό)."""
         if not self.ok:
             return
-        functions = self.context().functions()
+        functions = context.functions()
         program = self.program
         program.bind()
         self.buffer.bind()
         program.enableAttributeArray(0)
         program.setAttributeBuffer(0, GL_FLOAT, 0, 2)
-        width, height = self.width(), self.height()
         program.setUniformValue("size", float(width), float(height))
         program.setUniformValue("center", width / 2.0, height / 2.0)
         program.setUniformValue1f("scale", float(self.scale))
-        program.setUniformValue1f("pixel", 1.0 / max(1.0, self.devicePixelRatioF()))
+        program.setUniformValue1f("pixel", 1.0 / max(1.0, dpr))
         program.setUniformValue1f("wave", 1.0 if self._wave else 0.0)
         for name, color in (("back", theme.CARD_BG), ("mainColor", theme.SPECTRUM),
                             ("glow", (176, 117, 242)), ("edge", (139, 72, 221)),
@@ -340,21 +335,20 @@ class SpectrumGL(QOpenGLWidget):
         program.disableAttributeArray(0)
         self.buffer.release()
         program.release()
-        self._draw_particles(functions)
+        self._draw_particles(context, functions, width, height, max(1.0, dpr))
         self.frames += 1
 
-    def _draw_particles(self, functions) -> None:
+    def _draw_particles(self, context, functions, width: int, height: int, dpr: float) -> None:
         program, buffer = self.particle_program, self.particle_buffer
-        dpr = max(1.0, self.devicePixelRatioF())
-        desktop = not self.context().isOpenGLES()
+        desktop = not context.isOpenGLES()
         program.bind()
         buffer.bind()
         program.enableAttributeArray(0)
         program.enableAttributeArray(1)
         program.setAttributeBuffer(0, GL_FLOAT, 0, 4, 28)
         program.setAttributeBuffer(1, GL_FLOAT, 16, 3, 28)
-        program.setUniformValue("viewport", float(round(self.width() * dpr)),
-                                float(round(self.height() * dpr)))
+        program.setUniformValue("viewport", float(round(width * dpr)),
+                                float(round(height * dpr)))
         program.setUniformValue1f("unit", pp.RADIUS * self.scale * dpr / 472.0)
         program.setUniformValue1f("dpr", dpr)
         program.setUniformValue1f("time", (time.monotonic() - self._rain_start) * rain.SPEED)
@@ -375,4 +369,57 @@ class SpectrumGL(QOpenGLWidget):
         program.release()
 
 
-__all__ = ["SpectrumGL", "gl_info"]
+class SpectrumGL(QOpenGLWidget):
+    """Η περιοχή του «Φάσματος»· ``set_shape`` σε κάθε καρέ, μετά ``update()``."""
+
+    #: Το OpenGL ή ο shader απέτυχε: ο Client περνά στο «Απλό».
+    failed = Signal(str)
+
+    def __init__(self, scale: float, parent=None):
+        super().__init__(parent)
+        self.renderer = SpectrumRenderer(scale)
+        self.error = ""
+
+    @property
+    def scale(self) -> float:
+        return self.renderer.scale
+
+    @scale.setter
+    def scale(self, value: float) -> None:
+        self.renderer.scale = value
+
+    @property
+    def ok(self) -> bool:
+        return self.renderer.ok
+
+    @ok.setter
+    def ok(self, value: bool) -> None:
+        self.renderer.ok = value
+
+    @property
+    def _rain_start(self) -> float:
+        return self.renderer._rain_start
+
+    @property
+    def frames(self) -> int:
+        return self.renderer.frames
+
+    def set_shape(self, ribbon: np.ndarray, bumps: list[np.ndarray]) -> None:
+        self.renderer.set_shape(ribbon, bumps)
+
+    def _fail(self, error: str) -> None:
+        self.renderer.ok = False
+        self.error = error
+        self.failed.emit(error)
+
+    def initializeGL(self) -> None:   # noqa: N802 (Qt)
+        error = self.renderer.init(self)
+        if error:
+            self._fail(error)
+
+    def paintGL(self) -> None:   # noqa: N802 (Qt)
+        self.renderer.paint(self.context(), self.width(), self.height(),
+                            self.devicePixelRatioF())
+
+
+__all__ = ["SpectrumGL", "SpectrumRenderer", "gl_info"]
