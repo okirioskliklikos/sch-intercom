@@ -325,3 +325,44 @@ class AnimDecodeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PositionTests(unittest.TestCase):
+    """Θέση έναρξης του AnimPlayer (μεγέθυνση στη μέση της αναπαραγωγής, review 15/12)."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.webm = make_webm(self.dir / "a.webm", 64, 48, 10, 25)     # 10 × 0,04 s = 0,4 s
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir)
+
+    def first(self, position, **kw):
+        with AnimPlayer(self.webm, position=position, **kw) as player:
+            self.assertTrue(_wait(player.ready))
+            return player.frame_at(position), player.decoded
+
+    def test_starts_at_position(self):
+        frame, _ = self.first(0.21)
+        self.assertEqual((frame.index, frame.loop), (5, 0))
+        self.assertAlmostEqual(frame.start, 0.20, places=3)
+
+    def test_whole_loops_skipped_without_decoding(self):
+        frame, decoded = self.first(100 * 0.4 + 0.13)        # λούπα 100, καρέ 3
+        self.assertEqual((frame.index, frame.loop), (3, 100))
+        self.assertLess(decoded, 30)                          # όχι 100 λούπες αποκωδικοποίηση
+
+    def test_skipped_frames_not_converted(self):
+        frames = list(iter_frames(self.webm, skip=0.21))
+        self.assertEqual([f.rgba is None for f in frames], [True] * 5 + [False] * 5)
+        self.assertAlmostEqual(sum(f.duration for f in frames), 0.4, places=3)
+
+    def test_position_with_limited_loops(self):
+        frame, _ = self.first(0.4 + 0.13, loops=2)             # 2η λούπα, καρέ 3
+        self.assertEqual((frame.index, frame.loop), (3, 1))
+        with AnimPlayer(self.webm, position=10.0, loops=2) as player:   # μετά το τέλος
+            self.assertTrue(_wait(lambda: player.finished or player.get(0.01) is None))
+            self.assertIsNone(player.frame_at(10.0))
+            self.assertEqual(player.decoded, 0)
+
