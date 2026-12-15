@@ -19,8 +19,12 @@ Mockup ``senaria/client/v3``: λευκή σκηνή 16:9, 3×3 περιοχές 
 - Μεταβάσεις (απόφαση 9/12): fade 600 ms· νέο οπτικό σε περιοχή που επικαλύπτει παλιό → το
   παλιό σβήνει ολόκληρο (crossfade)· χωρίς slide/zoom.
 
-Οι κινούμενες εικόνες αποκωδικοποιούνται **μία φορά** (``prepare``, σε νήμα) σε καρέ ήδη
-μικραμένα στο μέγεθος που θα φανούν, με όριο μνήμης· η εναλλαγή γίνεται με timer.
+Κινούμενες εικόνες (απόφαση 15/12/2026, docs/scenarios.md §3.2–3.3): κάθε βήμα έχει δικό
+του ``AnimPlayer`` (FFmpeg/PyAV, GIF/WebM με διαφάνεια), με κυλιόμενη ουρά λίγων καρέ σε νήμα,
+ήδη μικραμένων στο μέγεθος εμφάνισης· η σκηνή ζητά σε κάθε σχεδίαση το καρέ του χρόνου της.
+Ο player κλείνει (και τερματίζει το νήμα του) όταν το βήμα σβήσει, στο ``reset`` και όταν η
+σκηνή κρυφτεί. Αν το αρχείο δεν παίζει, φαίνεται το πρώτο καρέ (Qt ή FFmpeg). Στατικές
+εικόνες: Qt, όρθιες κατά EXIF.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
                            QPen)
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -56,9 +60,10 @@ BARS = 18
 BAR_TOP = theme.SCENARIO_BAR_LIGHT
 BAR_MID = theme.SCENARIO_BAR
 FPS = 30
-#: Όριο μνήμης για τα καρέ όλων των κινούμενων εικόνων ενός σεναρίου.
-ANIM_MEMORY = 192 * 1024 * 1024
-MIN_FRAME_MS = 20
+#: Καρέ στην ουρά κάθε κινούμενης εικόνας (shared/anim_decode.py).
+ANIM_DEPTH = 4
+#: Ο player ξεκινά ξανά σε μεγαλύτερο μέγεθος μόνο αν η εμφάνιση μεγάλωσε πάνω από 25 %.
+ANIM_REGROW = 1.25
 
 
 def area_rect(width: float, height: float, area) -> QRectF:
@@ -137,42 +142,29 @@ def text_font(stage_width: float, step: dict) -> QFont:
 
 # --- εικόνες ----------------------------------------------------------------------------
 class Media:
-    """Μία εικόνα ή κινούμενη εικόνα, έτοιμη για σχεδίαση."""
+    """Στατική εικόνα (QImage, ήδη στο μέγεθος εμφάνισης) ή SVG, έτοιμη για σχεδίαση.
 
-    def __init__(self, frames: list[QImage], durations: list[int], natural: QSize,
-                 svg=None):
-        self.frames = frames
-        self.durations = durations
+    Οι κινούμενες εικόνες δεν φορτώνονται εδώ: κάθε βήμα «Κινούμενη εικόνα» έχει δικό του
+    ``AnimPlayer`` (shared/anim_decode.py, κυλιόμενη ουρά λίγων καρέ σε νήμα)."""
+
+    def __init__(self, image: QImage | None, natural: QSize, svg=None):
+        self.image = image
         self.natural = natural
         self.svg = svg                       # QSvgRenderer (διανυσματικό: σε κάθε μέγεθος)
-        self.total = sum(durations) or 1
-
-    @property
-    def animated(self) -> bool:
-        return len(self.frames) > 1
-
-    def frame_at(self, elapsed: float) -> QImage | None:
-        if not self.frames:
-            return None
-        if len(self.frames) == 1:
-            return self.frames[0]
-        ms = int(elapsed * 1000) % self.total
-        for frame, duration in zip(self.frames, self.durations):
-            if ms < duration:
-                return frame
-            ms -= duration
-        return self.frames[-1]
 
 
-def _pil_to_qimage(image) -> QImage:
-    rgba = image.convert("RGBA")
-    data = rgba.tobytes("raw", "RGBA")
-    result = QImage(data, rgba.width, rgba.height, 4 * rgba.width, QImage.Format.Format_RGBA8888)
-    return result.copy()                      # τα bytes της Python δεν μένουν δεμένα
+def _read_qimage(path: Path) -> tuple[QImage, QSize]:
+    """Πρώτο (ή μόνο) καρέ με Qt, όρθιο κατά EXIF· (εικόνα, φυσικό μέγεθος)."""
+    reader = QImageReader(str(path))
+    reader.setAutoTransform(True)
+    image = reader.read()
+    if image.isNull():
+        raise ValueError(reader.errorString() or "Δεν διαβάζεται η εικόνα")
+    return image, image.size()
 
 
-def load_media(path: Path, box: QSize | None = None, *, budget: int = ANIM_MEMORY) -> Media:
-    """Φορτώνει εικόνα/κινούμενη εικόνα· ``box`` = μέγιστο μέγεθος εμφάνισης (px)."""
+def load_media(path: Path, box: QSize | None = None) -> Media:
+    """Φορτώνει στατική εικόνα ή SVG· ``box`` = μέγιστο μέγεθος εμφάνισης (px)."""
     path = Path(path)
     if path.suffix.lower() == ".svg":
         from PySide6.QtSvg import QSvgRenderer
@@ -180,58 +172,72 @@ def load_media(path: Path, box: QSize | None = None, *, budget: int = ANIM_MEMOR
         if not renderer.isValid():
             raise ValueError("Άκυρο SVG")
         size = renderer.defaultSize()
-        return Media([], [], size if size.isValid() else QSize(400, 400), svg=renderer)
-    from PIL import Image, ImageSequence
-    with Image.open(path) as image:
-        natural = QSize(image.width, image.height)
-        count = getattr(image, "n_frames", 1)
-        scale = 1.0
-        if box is not None and box.width() > 0 and box.height() > 0:
-            scale = min(1.0, box.width() / image.width, box.height() / image.height)
-        if count > 1:
-            # Όριο μνήμης: μικρότερα καρέ αν όλα μαζί ξεπερνούν το budget.
-            needed = count * image.width * image.height * 4 * scale * scale
-            if needed > budget:
-                scale *= math.sqrt(budget / needed)
-        target = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-        frames, durations = [], []
-        for frame in ImageSequence.Iterator(image):
-            durations.append(max(MIN_FRAME_MS, int(frame.info.get("duration") or 100)))
-            rgba = frame.convert("RGBA")
-            if rgba.size != target:
-                rgba = rgba.resize(target, Image.Resampling.LANCZOS)
-            frames.append(_pil_to_qimage(rgba))
-            if count == 1:
-                break
-    return Media(frames, durations if len(frames) > 1 else [1], natural)
+        return Media(None, size if size.isValid() else QSize(400, 400), svg=renderer)
+    image, natural = _read_qimage(path)
+    if box is not None and box.width() > 0 and box.height() > 0 and (
+            image.width() > box.width() or image.height() > box.height()):
+        image = image.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    return Media(image, natural)
+
+
+def first_frame(path: Path) -> Media:
+    """Εφεδρεία κινούμενης εικόνας που δεν παίζει: μόνο το πρώτο καρέ (Qt ή FFmpeg)."""
+    try:
+        return load_media(path)
+    except Exception:  # noqa: BLE001 — π.χ. WebM, που το Qt δεν διαβάζει
+        from shared.anim_decode import iter_frames
+        frame = next(iter(iter_frames(path)))
+        return Media(_frame_image(frame), QSize(frame.width, frame.height))
+
+
+def _frame_image(frame) -> QImage:
+    image = QImage(frame.rgba.data, frame.width, frame.height, 4 * frame.width,
+                   QImage.Format.Format_RGBA8888)
+    return image.copy()                      # δεν μένει δεμένη με τον buffer του numpy
+
+
+def anim_natural(path: Path) -> QSize:
+    """Φυσικό μέγεθος κινούμενης εικόνας (αποκωδικοποιεί μόνο το πρώτο καρέ)."""
+    from shared.anim_decode import probe
+    info = probe(Path(path))
+    return QSize(info.width, info.height)
 
 
 class MediaCache:
-    """Προφόρτωση σε νήμα (``prepare``) και ανάκτηση στη σχεδίαση (``get``)."""
+    """Προφόρτωση σε νήμα (``prepare``) και ανάκτηση στη σχεδίαση (``get``).
+
+    Κρατά στατικές εικόνες έτοιμες στο μέγεθος εμφάνισης και, για τις κινούμενες, μόνο το
+    φυσικό τους μέγεθος (``natural``)· τα καρέ τους δεν αποθηκεύονται ποτέ όλα μαζί."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._items: dict[str, Media | None] = {}
+        self._naturals: dict[str, QSize | None] = {}
         self._threads: list[threading.Thread] = []
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+            self._naturals.clear()
 
-    def prepare(self, jobs: list[tuple[Path, QSize | None]], on_ready: Callable[[], None]) -> None:
+    def prepare(self, jobs: list[tuple[Path, QSize | None]], on_ready: Callable[[], None],
+                anims: list[Path] | None = None) -> None:
         jobs = [(Path(p), box) for p, box in jobs if p is not None]
-        if not jobs:
+        anims = [Path(p) for p in (anims or []) if p is not None]
+        if not jobs and not anims:
             return
-        budget = ANIM_MEMORY // max(1, len(jobs))
 
         def work():
+            for path in anims:
+                self.natural(path)
             for path, box in jobs:
                 key = str(path)
                 with self._lock:
                     if key in self._items:
                         continue
                 try:
-                    media = load_media(path, box, budget=budget)
+                    media = load_media(path, box)
                 except Exception as exc:  # noqa: BLE001 — αρχείο που δεν ανοίγει: παράλειψη
                     print(f"[Σενάρια] Δεν ανοίγει η εικόνα {path.name}: {exc}", flush=True)
                     media = None
@@ -258,6 +264,39 @@ class MediaCache:
             self._items[key] = media
         return media
 
+    def natural(self, path: Path) -> QSize | None:
+        """Φυσικό μέγεθος κινούμενης εικόνας (None αν δεν ανοίγει)."""
+        key = str(path)
+        with self._lock:
+            if key in self._naturals:
+                return self._naturals[key]
+        try:
+            size = anim_natural(Path(path))
+        except Exception as exc:  # noqa: BLE001 — π.χ. παλιό APNG/WebP: πρώτο καρέ με Qt
+            try:
+                size = first_frame(Path(path)).natural
+            except Exception:  # noqa: BLE001
+                print(f"[Σενάρια] Δεν ανοίγει η κινούμενη εικόνα {Path(path).name}: {exc}",
+                      flush=True)
+                size = None
+        with self._lock:
+            self._naturals.setdefault(key, size)
+            return self._naturals[key]
+
+    def fallback(self, path: Path) -> Media | None:
+        """Πρώτο καρέ (cache) όταν η κινούμενη εικόνα δεν παίζει."""
+        key = "first:" + str(path)
+        with self._lock:
+            if key in self._items:
+                return self._items[key]
+        try:
+            media = first_frame(Path(path))
+        except Exception:  # noqa: BLE001
+            media = None
+        with self._lock:
+            self._items.setdefault(key, media)
+            return self._items[key]
+
 
 # --- σκηνή ------------------------------------------------------------------------------
 class _Item:
@@ -268,6 +307,18 @@ class _Item:
         self.born = born - 2 * FADE if instant else born
         self.dying: float | None = None
         self.levels = [0.0] * BARS
+        self.player = None                  # AnimPlayer (κινούμενη εικόνα)
+        self.player_size: tuple[int, int] | None = None
+        self.player_offset = 0.0            # χρόνος βήματος όταν ξεκίνησε ο τρέχων player
+        self.frame = None                   # τελευταίο Frame και η QImage του
+        self.frame_image: QImage | None = None
+        self.failed = False                 # δεν παίζει: μόνο πρώτο καρέ
+
+    def close_player(self) -> None:
+        if self.player is not None:
+            self.player.close()
+        self.player = None
+        self.frame = self.frame_image = None
 
     def opacity(self, now: float) -> float:
         value = min(1.0, max(0.0, (now - self.born) / FADE))
@@ -315,13 +366,16 @@ class ScenarioStage(QWidget):
     def prepare(self, items: list[tuple[dict, object]], size: QSize | None = None) -> None:
         """Προφόρτωση εικόνων στο μέγεθος που θα φανούν (σε σκηνή ``size``)."""
         size = size or self.size()
-        jobs = []
+        jobs, anims = [], []
         for step, path in items:
             if path is None or step["type"] not in ("image", "anim"):
                 continue
+            if step["type"] == "anim":
+                anims.append(Path(path))
+                continue
             box = fit_box(area_rect(size.width(), size.height(), step["area"]), step, None)
             jobs.append((Path(path), QSize(max(1, int(box.width())), max(1, int(box.height())))))
-        self.media.prepare(jobs, lambda: None)
+        self.media.prepare(jobs, lambda: None, anims)
 
     def show_step(self, key, step: dict, path=None, *, instant: bool = False) -> None:
         now = self.now()
@@ -347,9 +401,19 @@ class ScenarioStage(QWidget):
         self._changed()
 
     def reset(self) -> None:
+        self.release()
         self.items = []
         self.media.clear()
         self._changed()
+
+    def release(self) -> None:
+        """Κλείνει όλους τους players κινούμενων εικόνων (ξαναρχίζουν αν ξαναφανούν)."""
+        for item in self.items:
+            item.close_player()
+
+    def players(self) -> list:
+        """Οι ενεργοί players (για tests και διαγνωστικά)."""
+        return [item.player for item in self.items if item.player is not None]
 
     def visible_keys(self) -> list:
         return [item.key for item in self.items if item.dying is None]
@@ -412,7 +476,13 @@ class ScenarioStage(QWidget):
 
     def _tick(self) -> None:
         now = self.now()
-        self.items = [item for item in self.items if not item.gone(now)]
+        kept = []
+        for item in self.items:
+            if item.gone(now):
+                item.close_player()
+            else:
+                kept.append(item)
+        self.items = kept
         fading = time.monotonic() - self._spectrum[2] < SPECTRUM_FADE
         if not fading and (self._frozen_at is not None or not self._busy(now)):
             self.timer.stop()
@@ -425,6 +495,7 @@ class ScenarioStage(QWidget):
     def hideEvent(self, event) -> None:   # noqa: N802 (Qt)
         super().hideEvent(event)
         self.timer.stop()
+        self.release()
 
     # -- σχεδίαση -------------------------------------------------------------------------
     def paintEvent(self, _event) -> None:   # noqa: N802 (Qt)
@@ -432,8 +503,10 @@ class ScenarioStage(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), QColor(theme.CARD_BG))
-        self.render_into(painter, QRectF(self.rect()))
-        painter.end()
+        try:
+            self.render_into(painter, QRectF(self.rect()))
+        finally:                            # ποτέ ανοιχτός QPainter μετά από σφάλμα (crash)
+            painter.end()
 
     def render_into(self, painter: QPainter, target: QRectF) -> None:
         """Σχεδιάζει τη σκηνή στο ``target`` (και για μικρογραφίες/στιγμιότυπα)."""
@@ -469,7 +542,10 @@ class ScenarioStage(QWidget):
                 basis = self.text_basis if target == QRectF(self.rect()) else None
                 self._paint_text(painter, area, item.step, width, basis)
             elif kind in ("image", "anim"):
-                self._paint_media(painter, area, item, now)
+                scale = 1.0
+                if target == QRectF(self.rect()) and self.text_basis and self.text_basis > width:
+                    scale = self.text_basis / width
+                self._paint_media(painter, area, item, now, scale)
             elif kind == "spectrum":
                 self._paint_spectrum(painter, area, item, now)
         painter.setOpacity(1.0)
@@ -498,7 +574,11 @@ class ScenarioStage(QWidget):
                  | Qt.TextFlag.TextWordWrap)
         painter.drawText(area, int(flags), step.get("text", ""))
 
-    def _paint_media(self, painter: QPainter, area: QRectF, item: _Item, now: float) -> None:
+    def _paint_media(self, painter: QPainter, area: QRectF, item: _Item, now: float,
+                     scale: float = 1.0) -> None:
+        if item.step["type"] == "anim":
+            self._paint_anim(painter, area, item, now, scale)
+            return
         box = fit_box(area, item.step, None)
         media = self.media.get(item.path, QSize(int(box.width()), int(box.height())))
         if media is None:
@@ -506,10 +586,58 @@ class ScenarioStage(QWidget):
         rect = fit_box(area, item.step, media.natural)
         if media.svg is not None:
             media.svg.render(painter, rect)
+        elif media.image is not None:
+            painter.drawImage(rect, media.image)
+
+    def _paint_anim(self, painter: QPainter, area: QRectF, item: _Item, now: float,
+                    scale: float) -> None:
+        if item.path is None:
             return
-        frame = media.frame_at(now - item.born - FADE if item.step["type"] == "anim" else 0)
-        if frame is not None:
-            painter.drawImage(rect, frame)
+        natural = self.media.natural(Path(item.path))
+        if natural is None:
+            return
+        rect = fit_box(area, item.step, natural)
+        image = None
+        if not item.failed:
+            try:
+                image = self._anim_image(item, now, rect, scale)
+            except Exception as exc:  # noqa: BLE001 — ένα αρχείο δεν ρίχνει τη σκηνή
+                print(f"[Σενάρια] Η κινούμενη εικόνα {Path(item.path).name} δεν παίζει: {exc}",
+                      flush=True)
+                item.failed = True
+                item.close_player()
+        if image is None and item.failed:
+            media = self.media.fallback(Path(item.path))
+            image = media.image if media is not None else None
+        if image is not None:
+            painter.drawImage(rect, image)
+
+    def _anim_image(self, item: _Item, now: float, rect: QRectF, scale: float) -> QImage | None:
+        """Καρέ του χρόνου ``now`` από τον player του βήματος (τον δημιουργεί αν χρειάζεται)."""
+        from shared.anim_decode import AnimPlayer
+        # Μέγεθος αποκωδικοποίησης: όπως θα φανεί στην πλήρη σκηνή (και όταν στενεύει για
+        # ανακοίνωση), ώστε να μη θολώνει όταν ξαναπλατύνει.
+        want = (max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)))
+        elapsed = max(0.0, now - item.born - FADE)
+        if item.player is not None and item.player_size is not None \
+                and want[0] > item.player_size[0] * ANIM_REGROW:
+            item.close_player()
+        if item.player is None:
+            item.player = AnimPlayer(Path(item.path), want, depth=ANIM_DEPTH, loops=0)
+            item.player_size = want
+            item.player_offset = elapsed
+        frame = item.player.frame_at(elapsed - item.player_offset)
+        if frame is None:
+            if item.player.error is not None:
+                print(f"[Σενάρια] Η κινούμενη εικόνα {Path(item.path).name} δεν παίζει: "
+                      f"{item.player.error}", flush=True)
+                item.failed = True
+                item.close_player()
+            return item.frame_image             # μέχρι να έρθει το πρώτο καρέ: το προηγούμενο
+        if frame is not item.frame:
+            item.frame = frame
+            item.frame_image = _frame_image(frame)
+        return item.frame_image
 
     def _paint_spectrum(self, painter: QPainter, area: QRectF, item: _Item, now: float) -> None:
         rect = fit_box(area, item.step, QSize(300, 200))
@@ -582,5 +710,5 @@ class QtScenarioListener(QObject):
         self.event.emit("finished", (stopped,))
 
 
-__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "load_media", "split_text_px", "text_font", "text_px",
-           "window_size"]
+__all__ = ["QtScenarioListener", "ScenarioStage", "MediaCache", "area_rect", "fit_box", "first_frame",
+           "load_media", "split_text_px", "text_font", "text_px", "window_size"]

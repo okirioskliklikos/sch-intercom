@@ -316,6 +316,12 @@ class AnimDecodeTests(unittest.TestCase):
         self.assertFalse(realtime_verdict(True, 0, 0, 0, None))
         self.assertTrue(realtime_verdict(True, 145, 150, 2, None))
 
+    def test_frames_are_contiguous_for_qimage(self):
+        for size in (None, (49, 31)):
+            frame = next(iter(iter_frames(self.webm, size)))
+            self.assertTrue(frame.rgba.flags["C_CONTIGUOUS"])
+            self.assertEqual(frame.rgba.strides[0], 4 * frame.width)
+
 
 if __name__ == "__main__":
     unittest.main()
