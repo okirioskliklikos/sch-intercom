@@ -50,9 +50,11 @@ CODE_BOX_BORDER = "#c9d8ec"
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
 SPECTRUM_PARTICLES = "#7429db"
-#: Σενάρια: μπάρες του «Εφέ φάσματος» (mockup client/v3), πλέγμα περιοχών, «Βήμα 2/5».
-SCENARIO_BAR = "#6d28d9"
-SCENARIO_BAR_LIGHT = "#a78bfa"
+#: Σενάρια: παλέτα «Κόκκινο-πορτοκαλί» του «Εφέ φάσματος» (βίντεο του Manager, PR 124),
+#: πλέγμα περιοχών, «Βήμα 2/5».
+SPECTRUM_ALARM_RED = "#dc2626"
+SPECTRUM_ALARM_ORANGE = "#f97316"
+SPECTRUM_ALARM_GOLD = "#fbbf24"
 SCENARIO_GRID = "#c7d2e0"
 SCENARIO_STEP = "#9aa3ad"
 #: Πορτοκαλί γρήγορου κουμπιού σεναρίου και «Συνέχιση» σεναρίου σε παύση.
@@ -91,8 +93,9 @@ TOKENS: dict[str, str] = {
     "pending_light": PENDING_LIGHT,
     "spectrum": SPECTRUM,
     "spectrum_particles": SPECTRUM_PARTICLES,
-    "scenario_bar": SCENARIO_BAR,
-    "scenario_bar_light": SCENARIO_BAR_LIGHT,
+    "spectrum_alarm_red": SPECTRUM_ALARM_RED,
+    "spectrum_alarm_orange": SPECTRUM_ALARM_ORANGE,
+    "spectrum_alarm_gold": SPECTRUM_ALARM_GOLD,
     "scenario_grid": SCENARIO_GRID,
     "scenario_step": SCENARIO_STEP,
     "tray_orange_on_dark": TRAY_ORANGE_ON_DARK,

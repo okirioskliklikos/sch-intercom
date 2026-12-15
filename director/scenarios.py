@@ -6,6 +6,10 @@
 
 Αρχείο που δεν χρησιμοποιεί κανένα σενάριο σβήνεται αυτόματα στην επόμενη αποθήκευση.
 
+Εφέ φάσματος (PR 124): τα βίντεο που φτιάχνει ο Manager (director.spectrum_video) είναι
+αρχεία ``anim`` με ``"gen": <κλειδί>``· κάθε βήμα «spectrum» παίρνει αυτόματα το ``file`` του
+κλειδιού του (``sc.spectrum_key``) μόλις υπάρξει. ``on_spectra`` καλείται όταν λείπουν.
+
 Γραμμή εντολών: ``python -m director.scenarios list | show <όνομα> | put <σενάριο.json> |
 delete <όνομα> | export <όνομα> <αρχείο.sics> | import <αρχείο.sics>``.
 Στο ``put`` τα βήματα με αρχείο μπορούν να έχουν ``"path"`` (τοπικό αρχείο) αντί για ``"file"``.
@@ -18,6 +22,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 import zipfile
@@ -33,6 +38,7 @@ EXPORT_EXTENSION = ".sics"
 EXPORT_FORMAT = 1
 MAX_IMPORT_BYTES = 512 * 1024 * 1024
 CATALOG_VERSION = 1
+_GEN = re.compile(r"^s\d{1,3}-[a-z0-9-]{1,40}$")
 
 
 def scenarios_dir(base: Path) -> Path:
@@ -65,6 +71,11 @@ def check_file_entry(sha: str, entry) -> dict:
     if not isinstance(name, str) or not name or len(name) > 200:
         raise ScenarioError("Μη έγκυρο όνομα αρχείου σεναρίου.")
     out = {"name": name, "kind": kind, "ext": ext, "size": entry["size"]}
+    gen = entry.get("gen")
+    if gen is not None:
+        if kind != "anim" or not isinstance(gen, str) or not _GEN.fullmatch(gen):
+            raise ScenarioError("Μη έγκυρο αρχείο σεναρίου.")
+        out["gen"] = gen
     for key in ("seconds",):
         if isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool):
             out[key] = float(entry[key])
@@ -99,6 +110,33 @@ def used_files(doc: dict) -> set[str]:
     return {step["file"] for s in doc["scenarios"] for step in s["steps"] if "file" in step}
 
 
+def spectrum_files(files: dict) -> dict[str, str]:
+    """κλειδί εφέ φάσματος → sha256 του βίντεό του (όσα υπάρχουν)."""
+    return {entry["gen"]: sha for sha, entry in sorted(files.items()) if entry.get("gen")}
+
+
+def attach_spectra(scenario: dict, files: dict) -> bool:
+    """Βάζει σε κάθε βήμα «spectrum» το βίντεο του κλειδιού του (ή το αφαιρεί αν δεν υπάρχει
+    ακόμη/άλλαξαν οι ρυθμίσεις). Επιστρέφει αν άλλαξε κάτι. Άκυρες ρυθμίσεις μένουν για τον
+    έλεγχο του σεναρίου (μήνυμα στον χρήστη)."""
+    ready = spectrum_files(files)
+    changed = False
+    for step in scenario.get("steps", []):
+        if not isinstance(step, dict) or step.get("type") != "spectrum":
+            continue
+        try:
+            sha = ready.get(sc.spectrum_key(step))
+        except ScenarioError:
+            continue
+        if step.get("file") != sha:
+            changed = True
+            if sha is None:
+                step.pop("file", None)
+            else:
+                step["file"] = sha
+    return changed
+
+
 class ScenarioStore:
     """Ασφαλές για νήματα· ξαναδιαβάζει το scenarios.json όταν αλλάξει στον δίσκο (π.χ. από τη
     γραμμή εντολών όσο τρέχει ο Manager).
@@ -114,6 +152,8 @@ class ScenarioStore:
         self._stamp = None
         self._pending: set[str] = set()
         self.error: str | None = None
+        #: Καλείται (χωρίς ορίσματα) μετά από αποθήκευση όταν λείπουν βίντεο εφέ φάσματος.
+        self.on_spectra = None
 
     # -- αρχεία στον δίσκο ------------------------------------------------------------------
     @property
@@ -147,6 +187,8 @@ class ScenarioStore:
             return copy.deepcopy(self._doc)
 
     def _save(self, doc: dict) -> None:
+        for scenario in doc.get("scenarios", []):
+            attach_spectra(scenario, doc.get("files", {}))
         doc = check_doc(doc)
         keep = used_files(doc)
         doc["files"] = {sha: entry for sha, entry in doc["files"].items() if sha in keep
@@ -154,6 +196,8 @@ class ScenarioStore:
         _atomic_json(self.config_file, doc)
         self._doc, self._stamp = doc, self._file_stamp()
         self.remove_unused()
+        if self.on_spectra is not None and self._missing_spectra(doc):
+            self.on_spectra()
 
     def file_path(self, sha: str) -> Path | None:
         entry = self.doc()["files"].get(sha)
@@ -186,9 +230,13 @@ class ScenarioStore:
         prepared = media.prepare(Path(path), kind)
         return self.add_prepared(prepared, name or Path(path).name)
 
-    def add_prepared(self, prepared: media.Prepared, name: str) -> tuple[str, dict, str]:
+    def add_prepared(self, prepared: media.Prepared, name: str, *,
+                     gen: str | None = None) -> tuple[str, dict, str]:
         sha = prepared.sha256
-        entry = check_file_entry(sha, prepared.entry(name[:200]))
+        entry = prepared.entry(name[:200])
+        if gen is not None:
+            entry["gen"] = gen
+        entry = check_file_entry(sha, entry)
         with self._lock:
             self.files_dir.mkdir(parents=True, exist_ok=True)
             target = self.files_dir / f"{sha}.{prepared.ext}"
@@ -201,6 +249,8 @@ class ScenarioStore:
             if existing is None:
                 doc["files"][sha] = entry
             else:
+                if gen is not None and not existing.get("gen"):
+                    existing["gen"] = gen
                 entry = existing
             self._pending.add(sha)
             self._save(doc)
@@ -213,6 +263,44 @@ class ScenarioStore:
             if sha in doc["files"]:
                 doc["files"][sha]["name"] = name
                 self._save(doc)
+
+    # -- εφέ φάσματος -----------------------------------------------------------------------
+    @staticmethod
+    def _missing_spectra(doc: dict) -> set[str]:
+        ready = spectrum_files(doc["files"])
+        keys = set()
+        for scenario in doc["scenarios"]:
+            for step in scenario["steps"]:
+                if step["type"] == "spectrum":
+                    key = sc.spectrum_key(step)
+                    if key not in ready:
+                        keys.add(key)
+        return keys
+
+    def missing_spectra(self) -> set[str]:
+        """Κλειδιά εφέ φάσματος των αποθηκευμένων σεναρίων χωρίς βίντεο ακόμη."""
+        return self._missing_spectra(self.doc())
+
+    def spectrum_ready(self, step: dict) -> bool:
+        """Υπάρχει ήδη το βίντεο για αυτές τις ρυθμίσεις (και για μη αποθηκευμένο βήμα);"""
+        try:
+            return sc.spectrum_key(step) in spectrum_files(self.doc()["files"])
+        except ScenarioError:
+            return False
+
+    def add_spectrum(self, key: str, path: Path) -> str:
+        """Βίντεο που έφτιαξε το director.spectrum_video: μπαίνει στα αρχεία και σε όλα τα
+        βήματα με αυτό το κλειδί. Επιστρέφει το sha256."""
+        from director.spectrum_video import file_name
+        prepared = media.prepare(Path(path), "anim")
+        if prepared.kind != "anim":
+            raise ScenarioError("Το εφέ φάσματος δεν βγήκε κινούμενο.")
+        with self._lock:
+            sha, _entry, _note = self.add_prepared(prepared, file_name(key), gen=key)
+            doc = self.doc()
+            self._pending.discard(sha)
+            self._save(doc)              # το _save βάζει το αρχείο στα βήματα
+        return sha
 
     # -- σενάρια ----------------------------------------------------------------------------
     def scenarios(self) -> list[dict]:
@@ -234,6 +322,8 @@ class ScenarioStore:
     def save_scenario(self, scenario: dict) -> dict:
         with self._lock:
             doc = self.doc()
+            scenario = copy.deepcopy(scenario)
+            attach_spectra(scenario, doc["files"])
             checked = sc.check_scenario(scenario, doc["files"],
                                         {e["id"] for e in doc["exceptions"]})
             for other in doc["scenarios"]:
@@ -414,7 +504,8 @@ class ScenarioStore:
     def preview_item(self, scenario: dict) -> dict:
         """Εγγραφή καταλόγου για Προεπισκόπηση (και μη αποθηκευμένου σεναρίου του
         επεξεργαστή): ίδια μορφή με αυτή που παίζουν οι Clients."""
-        data = dict(scenario)
+        data = copy.deepcopy(scenario)
+        attach_spectra(data, self.doc()["files"])
         data.setdefault("id", "preview")
         data.setdefault("name", "")
         return self._resolve(data, self.doc(), self._sound_items())[0]
@@ -502,7 +593,7 @@ class ScenarioStore:
                                         seconds=entry.get("seconds"),
                                         width=entry.get("width"), height=entry.get("height"),
                                         frames=entry.get("frames", 1))
-                self.add_prepared(result, entry["name"])
+                self.add_prepared(result, entry["name"], gen=entry.get("gen"))
             scenario = dict(scenario)
             scenario["id"] = sc.new_id()
             scenario["name"] = self.unique_name(str(scenario.get("name", "Σενάριο")).strip()

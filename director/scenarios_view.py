@@ -30,7 +30,7 @@ def new_step(kind: str, *, first: bool = False) -> dict:
         step.update(area=[1, 0, 1, 2] if kind == "text" else [0, 0, 2, 2],
                     halign="center", valign="middle", size=default, hide=None)
         if kind == "spectrum":
-            step["size"] = 80
+            step.update(size=80, palette="violet", intensity="mid")
     if kind == "text":
         step["text"] = ""
     if kind in ("audio", "image", "anim"):
@@ -47,7 +47,9 @@ def new_step(kind: str, *, first: bool = False) -> dict:
 def step_detail(step: dict, files: dict) -> str:
     """Ό,τι ακολουθεί τον τίτλο σε γκρι: « · αρχείο · περιοχή»."""
     parts = []
-    if step.get("file"):
+    if step["type"] == "spectrum":
+        parts.append(sc.spectrum_label(step))      # το βίντεο το φτιάχνει ο Manager
+    elif step.get("file"):
         entry = files.get(step["file"])
         parts.append(entry["name"] if entry else "λείπει το αρχείο")
     if step["type"] in sc.VISUAL_STEPS and step["type"] != "text":
