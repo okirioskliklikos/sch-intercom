@@ -118,7 +118,12 @@ class StageTests(TestCase):
             if items and items[0].frame is not None:
                 return items[0]
             time.sleep(0.01)
-        self.fail("δεν ήρθε καρέ")
+        details = [(i.key, str(i.path), i.failed, i.player_size,
+                    None if i.player is None else (i.player.alive, i.player.decoded,
+                                                   i.player.error),
+                    stage.media.natural(Path(i.path)) if i.path else None)
+                   for i in stage.items]
+        self.fail(f"δεν ήρθε καρέ: {details}")
 
     def test_area_geometry_matches_mockup(self):
         from shared.ui.scenario_stage import area_rect, text_font
