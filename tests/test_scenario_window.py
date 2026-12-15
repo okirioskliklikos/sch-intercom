@@ -9,6 +9,8 @@ from unittest import TestCase, skipUnless
 
 import numpy as np
 
+from shared.anim_decode import THREAD_NAME
+from shared.anim_selftest import make_gif, make_webm
 from shared.mixer import SpectrumTap
 from tests.test_scenarios_model import png_bytes
 
@@ -70,16 +72,58 @@ class StageTests(TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.png = self.dir / "θρανίο.png"
         self.png.write_bytes(png_bytes((400, 260)))
-        self.apng = self.dir / "κίνηση.png"
+        self.apng = self.dir / "κίνηση.png"            # παλιό APNG: μόνο πρώτο καρέ
         self.apng.write_bytes(png_bytes((200, 100), frames=4))
+        self.gif = make_gif(self.dir / "κίνηση.gif", [10, 10, 10, 10], 200, 100)
+        self.webm = make_webm(self.dir / "αρκούδα.webm", 192, 108, 12, 25)
         self.clock = Clock()
+        self.addCleanup(self._no_decoder_threads)
+
+    def _no_decoder_threads(self):
+        import threading
+        import time
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and any(
+                t.name == THREAD_NAME and t.is_alive() for t in threading.enumerate()):
+            time.sleep(0.01)
+        self.assertFalse([t for t in threading.enumerate()
+                          if t.name == THREAD_NAME and t.is_alive()], "έμεινε νήμα αποκωδικοποίησης")
 
     def stage(self):
         from shared.ui.scenario_stage import ScenarioStage
         stage = ScenarioStage(clock=self.clock)
         stage.resize(1024, 576)
         self.addCleanup(stage.deleteLater)
+        self.addCleanup(stage.release)
         return stage
+
+    def paint(self, stage):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        image = QImage(stage.width(), stage.height(), QImage.Format.Format_ARGB32)
+        image.fill(0xFFFFFFFF)
+        painter = QPainter(image)
+        try:
+            stage.render_into(painter, QRectF(stage.rect()))
+        finally:
+            painter.end()
+        return image
+
+    def wait_frame(self, stage, item_type="anim"):
+        import time
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
+        while time.monotonic() < deadline:
+            self.paint(stage)
+            items = [i for i in stage.items if i.step["type"] == item_type]
+            if items and items[0].frame is not None:
+                return items[0]
+            time.sleep(0.01)
+        details = [(i.key, str(i.path), i.failed, i.player_size,
+                    None if i.player is None else (i.player.alive, i.player.decoded,
+                                                   i.player.error),
+                    stage.media.natural(Path(i.path)) if i.path else None)
+                   for i in stage.items]
+        self.fail(f"δεν ήρθε καρέ: {details}")
 
     def test_area_geometry_matches_mockup(self):
         from shared.ui.scenario_stage import area_rect, text_font
@@ -204,27 +248,126 @@ class StageTests(TestCase):
             painter.end()
         self.assertEqual(stage.visible_keys(), [1, 2])
 
-    def test_media_loading_frames_and_svg(self):
+    def test_media_loading_still_and_svg(self):
         from shared.ui.scenario_stage import load_media
-        media = load_media(self.apng, QSize(100, 100))
-        self.assertEqual(len(media.frames), 4)
-        self.assertEqual(media.frames[0].width(), 100)       # μικραίνει στο κουτί
-        self.assertIs(media.frame_at(0.15), media.frames[1])
-        still = load_media(self.png)
-        self.assertFalse(still.animated)
+        media = load_media(self.png, QSize(100, 100))
+        self.assertEqual(media.image.width(), 100)            # μικραίνει στο κουτί (Qt)
+        self.assertEqual(media.natural, QSize(400, 260))
         svg = self.dir / "a.svg"
         svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
                        '<rect width="10" height="10"/></svg>', encoding="utf-8")
         self.assertIsNotNone(load_media(svg).svg)
-        small = load_media(self.apng, QSize(200, 100), budget=4 * 50 * 25 * 4)
-        self.assertLessEqual(small.frames[0].width(), 51)    # όριο μνήμης
+
+    def test_still_photo_upright_by_exif(self):
+        import io
+        from PIL import Image
+        from shared.ui.scenario_stage import load_media
+        out = io.BytesIO()
+        image = Image.new("RGB", (60, 20), (10, 20, 30))
+        exif = image.getexif()
+        exif[0x0112] = 6                                      # γυρισμένη 90°
+        image.save(out, "JPEG", exif=exif.tobytes())
+        path = self.dir / "phone.jpg"
+        path.write_bytes(out.getvalue())
+        self.assertEqual(load_media(path).natural, QSize(20, 60))
+
+    def test_anim_webm_plays_with_player(self):
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 0, 0], "anim"), self.webm, instant=True)
+        item = self.wait_frame(stage)
+        self.assertEqual(len(stage.players()), 1)
+        first = item.frame.index
+        w, h = item.player_size
+        self.assertLessEqual(w, 300)                          # στο μέγεθος της περιοχής
+        self.assertAlmostEqual(w / h, 192 / 108, delta=0.05)
+        self.clock.now += 0.2                                 # 5 καρέ των 40 ms αργότερα
+        import time
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
+        while item.frame.index == first and time.monotonic() < deadline:
+            self.paint(stage)
+            time.sleep(0.01)
+        self.assertNotEqual(item.frame.index, first)
+
+    def test_anim_semi_transparency_blends(self):
+        stage = self.stage()
+        step = image_step([0, 0, 2, 2], "anim")
+        step["size"] = 100
+        stage.show_step(1, step, self.webm, instant=True)
+        self.wait_frame(stage)
+        image = self.paint(stage)
+        from shared.ui.scenario_stage import area_rect, fit_box
+        rect = fit_box(area_rect(1024, 576, [0, 0, 2, 2]), step, QSize(192, 108))
+        semi = image.pixelColor(int(rect.x() + rect.width() * 0.1), int(rect.y() + rect.height() * 0.4))
+        top = image.pixelColor(int(rect.center().x()), int(rect.y() + 2))
+        self.assertEqual(top.name(), "#ffffff")              # διάφανη λωρίδα: λευκό φόντο
+        self.assertTrue(110 < semi.red() < 150, semi.name())  # πράσινο 50 % πάνω σε λευκό
+        self.assertGreater(semi.green(), 200)
+
+    def test_anim_gif_and_player_closed_when_step_goes(self):
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 0, 0], "anim"), self.gif, instant=True)
+        self.wait_frame(stage)
+        player = stage.players()[0]
+        stage.hide_step(1)
+        self.clock.now += 1.0
+        stage._tick()
+        self.assertEqual(stage.items, [])
+        self.assertFalse(player.alive)
+
+    def test_reset_and_hide_close_players(self):
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 0, 0], "anim"), self.gif, instant=True)
+        stage.show_step(2, image_step([1, 1, 1, 1], "anim"), self.webm, instant=True)
+        self.wait_frame(stage)
+        players = stage.players()
+        self.assertEqual(len(players), 2)
+        stage.show()
+        stage.hide()                                          # hideEvent → release
+        self.assertEqual(stage.players(), [])
+        self.assertTrue(all(not p.alive for p in players))
+        self.wait_frame(stage)                                # ξαναφαίνεται: νέος player
+        stage.reset()
+        self.assertEqual(stage.players(), [])
+
+    def test_anim_never_decoded_larger_than_file(self):
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 2, 2], "anim"), self.webm, instant=True)
+        item = self.wait_frame(stage)
+        self.assertEqual(item.player_size, (192, 108))       # η περιοχή είναι πολύ μεγαλύτερη
+
+    def test_anim_regrows_for_wider_stage(self):
+        big = make_webm(self.dir / "μεγάλο.webm", 960, 540, 6, 25)
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 1, 1], "anim"), big, instant=True)
+        item = self.wait_frame(stage)
+        small = item.player_size
+        stage.text_basis = 1024 * 1.6                         # σκηνή στενεύει για ανακοίνωση
+        self.paint(stage)
+        self.assertGreater(item.player_size[0], small[0] * 1.25)
+        self.assertEqual(len(stage.players()), 1)
+
+    def test_legacy_or_broken_anim_shows_first_frame(self):
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 0, 0], "anim"), self.apng, instant=True)
+        import time
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
+        item = stage.items[0]
+        while not item.failed and time.monotonic() < deadline:
+            self.paint(stage)
+            time.sleep(0.01)
+        self.assertTrue(item.failed)
+        self.assertIsNone(item.player)
+        image = self.paint(stage)
+        colors = {image.pixelColor(x, y).name() for x in range(0, 340, 4) for y in range(0, 190, 4)}
+        self.assertGreater(len(colors), 1)                    # φάνηκε το πρώτο καρέ
 
     def test_paints_every_kind(self):
         stage = self.stage()
         stage.show_step(1, TEXT, instant=True)
         stage.show_step(2, image_step([1, 0, 2, 1]), self.png, instant=True)
         stage.show_step(3, SPECTRUM, instant=True)
-        stage.show_step(4, image_step([0, 0, 0, 0], "anim"), self.apng, instant=True)
+        stage.show_step(4, image_step([0, 0, 0, 0], "anim"), self.webm, instant=True)
+        self.wait_frame(stage)
         image = stage.grab().toImage()
         colors = {image.pixelColor(x, y).name() for x in range(0, 1024, 8)
                   for y in range(0, 576, 8)}

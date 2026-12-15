@@ -169,11 +169,14 @@ class _Source:
 
 
 def _to_rgba(frame, size: tuple[int, int] | None):
+    """numpy (ύψος, πλάτος, 4), **συνεχόμενο** στη μνήμη (χωρίς padding γραμμών του FFmpeg),
+    ώστε να γίνεται απευθείας QImage."""
+    import numpy as np  # noqa: PLC0415
     if size and (size[0] != frame.width or size[1] != frame.height):
         frame = frame.reformat(width=size[0], height=size[1], format="rgba",
                                interpolation="AREA")
-        return frame.to_ndarray()
-    return frame.to_ndarray(format="rgba")
+        return np.ascontiguousarray(frame.to_ndarray())
+    return np.ascontiguousarray(frame.to_ndarray(format="rgba"))
 
 
 def probe(path: Path) -> AnimInfo:
