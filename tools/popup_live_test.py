@@ -328,8 +328,9 @@ class LiveTest:
         after_start = (opened - info["start"]["t"]) / 1e6
         before_voice = (info["first"] - opened) / 1e6
         # Το συμβάν «chime» γράφεται αφού ανοίξει η ροή ήχου· στα Windows αυτό (και η πρώτη
-        # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, ενώ το παράθυρο ανοίγει με την εντολή.
-        ok = -0.8 <= after_start <= 1.0 and before_voice > 1.5 and \
+        # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, σε εικονική μηχανή έως ~0.9 s, ενώ το
+        # παράθυρο ανοίγει με την εντολή.
+        ok = -1.2 <= after_start <= 1.0 and before_voice > 1.5 and \
             data["popup"]["mode"] == pp.SPECTRUM
         popup = data["popup"]
         screen = popup.get("screen") or ["?", "?"]
