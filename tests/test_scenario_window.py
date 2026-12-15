@@ -259,16 +259,10 @@ class StageTests(TestCase):
         self.assertIsNotNone(load_media(svg).svg)
 
     def test_still_photo_upright_by_exif(self):
-        import io
-        from PIL import Image
         from shared.ui.scenario_stage import load_media
-        out = io.BytesIO()
-        image = Image.new("RGB", (60, 20), (10, 20, 30))
-        exif = image.getexif()
-        exif[0x0112] = 6                                      # γυρισμένη 90°
-        image.save(out, "JPEG", exif=exif.tobytes())
+        from tests.test_scenarios_model import jpeg_with_orientation
         path = self.dir / "phone.jpg"
-        path.write_bytes(out.getvalue())
+        path.write_bytes(jpeg_with_orientation((60, 20), 6))     # γυρισμένη 90°
         self.assertEqual(load_media(path).natural, QSize(20, 60))
 
     def test_anim_webm_plays_with_player(self):

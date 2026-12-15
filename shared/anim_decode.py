@@ -6,6 +6,8 @@
 
 - ``probe(path)``: μορφή, διαστάσεις, διάρκεια, διαφάνεια, αποκωδικοποιώντας **μόνο** το
   πρώτο καρέ (ποτέ ολόκληρο το αρχείο).
+- ``scan(path)``: όπως ``probe``, αλλά αποκωδικοποιεί όλο το αρχείο μία φορά χωρίς να
+  κρατά καρέ, για να μετρήσει τα καρέ και να βρει χαλασμένα δεδομένα (εισαγωγή στον Manager).
 - ``iter_frames(path, size)``: ένα πέρασμα του αρχείου, καρέ RGBA (numpy) με τη διάρκεια
   του καθενός (μεταβλητές διάρκειες GIF/WebM), προαιρετικά σμικρυμένα.
 - ``AnimPlayer``: κυλιόμενη ουρά λίγων καρέ (προεπιλογή 4) σε νήμα εκτός UI. Περιμένει
@@ -195,6 +197,30 @@ def probe(path: Path) -> AnimInfo:
         return AnimInfo(source.fmt, source.codec, first.width or source.width,
                         first.height or source.height, source.duration(),
                         source.stream.frames or None, has_alpha)
+    finally:
+        source.close()
+
+
+def scan(path: Path) -> AnimInfo:
+    """Έλεγχος εισαγωγής: αποκωδικοποιεί **όλο** το αρχείο (χωρίς μετατροπή σε RGBA και χωρίς
+    να κρατά καρέ) και επιστρέφει τα στοιχεία του με τον πραγματικό αριθμό καρέ. Χαλασμένο
+    αρχείο ή αρχείο χωρίς καρέ → ``AnimError``."""
+    source = _Source(Path(path))
+    try:
+        first, count, total = None, 0, 0.0
+        for frame, _start in source.raw_frames():
+            if first is None:
+                first = frame
+                has_alpha = False
+                if first.format.name in ("yuva420p", "bgra", "rgba", "argb", "abgr", "pal8"):
+                    has_alpha = bool((first.to_ndarray(format="rgba")[..., 3] < 255).any())
+            count += 1
+            total += source.clean(source.own_duration(frame))
+        if first is None:
+            raise AnimError(f"Το «{source.path.name}» δεν έχει καρέ.")
+        duration = source.duration() or total
+        return AnimInfo(source.fmt, source.codec, first.width or source.width,
+                        first.height or source.height, duration, count, has_alpha)
     finally:
         source.close()
 

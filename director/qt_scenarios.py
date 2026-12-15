@@ -64,8 +64,8 @@ STATUS_W, STEPS_W, DURATION_W, ROOMS_W, SCHEDULE_W, ACTION_W, MORE_W = 24, 56, 6
 NAME_STRETCH, ROOMS_STRETCH, SCHEDULE_STRETCH = 5, 3, 3
 NUM_W, GRIP_W, ICON_W, START_W, SPAN_W = 26, 18, 22, 200, 96
 AUDIO_FILTER = "Ήχος (*.mp3)"
-IMAGE_FILTER = "Εικόνα (*.png *.jpg *.jpeg *.webp *.gif *.svg)"
-ANIM_FILTER = "Κινούμενη εικόνα (*.png *.apng *.gif *.webp)"
+IMAGE_FILTER = "Εικόνα (*.png *.jpg *.jpeg *.gif *.svg)"
+ANIM_FILTER = "Κινούμενη εικόνα (*.gif *.webm)"
 EXPORT_FILTER = f"Σενάριο (*{EXPORT_EXTENSION})"
 
 
@@ -1231,7 +1231,7 @@ class EditorView(QWidget):
 
     def drop_file(self, path: Path) -> None:
         suffix = path.suffix.lower()
-        kind = "audio" if suffix == ".mp3" else "anim" if suffix in (".gif", ".webp", ".apng") \
+        kind = "audio" if suffix == ".mp3" else "anim" if suffix in (".gif", ".webm") \
             else "image"
         step = sv.new_step(kind, first=not self.steps)
         if self._attach(step, path):

@@ -273,7 +273,7 @@ class MediaCache:
                 return self._naturals[key]
         try:
             size = anim_natural(Path(path))
-        except Exception as exc:  # noqa: BLE001 — π.χ. παλιό APNG/WebP: πρώτο καρέ με Qt
+        except Exception as exc:  # noqa: BLE001 — π.χ. κινούμενο PNG (δεν γίνεται πια δεκτό): πρώτο καρέ με Qt
             try:
                 size = first_frame(Path(path)).natural
             except Exception:  # noqa: BLE001
