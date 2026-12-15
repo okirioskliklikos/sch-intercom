@@ -41,6 +41,10 @@ FIRST_DELAY = 10.0
 #: Μόνο για δοκιμές σε μηχάνημα χωρίς κάρτα γραφικών (Xvfb + llvmpipe): το OpenGL λογισμικού
 #: μετρά σαν κανονικό.
 SOFTWARE_OK_ENV = "SCH_INTERCOM_TEST_SOFTWARE_GL"
+#: Μόνο για το live test: άλλο όνομα renderer (π.χ. «llvmpipe» σε υπολογιστή με κάρτα
+#: γραφικών) και διεργασία ελέγχου που «σκάει» μετά τον έλεγχο OpenGL.
+FAKE_RENDERER_ENV = "SCH_INTERCOM_TEST_GL_RENDERER"
+CRASH_ENV = "SCH_INTERCOM_TEST_GL_CRASH"
 #: Ονόματα renderer του OpenGL λογισμικού (πεζά).
 SOFTWARE_RENDERERS = ("llvmpipe", "softpipe", "swrast", "software rasterizer", "lavapipe",
                       "microsoft basic render", "gdi generic", "swiftshader")
@@ -368,6 +372,10 @@ def run_hidden(scale: float, seconds: float) -> dict:
     info = gl_info()
     if info is None:
         return {"result": st.GRAPHICS_NO_GL}
+    if os.environ.get(FAKE_RENDERER_ENV):
+        info = dict(info, renderer=os.environ[FAKE_RENDERER_ENV])
+    if os.environ.get(CRASH_ENV) == "1":
+        os.abort()                          # σαν οδηγός γραφικών που «σκάει»
     base = {"renderer": info["renderer"], "vendor": info["vendor"], "version": info["version"]}
     if is_software(info) and not software_allowed():
         return {"result": st.GRAPHICS_NO_GL, "software": True, **base}

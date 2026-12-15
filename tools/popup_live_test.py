@@ -131,6 +131,10 @@ class PopupDevice(ChimeDevice):
 
     visible = True
     extra: list[str] = []
+    #: #125: ο Client κάνει έλεγχο γραφικών (μόνο tools/graphics_check_live_test).
+    graphics_check = False
+    #: Επιπλέον μεταβλητές περιβάλλοντος του Client (μόνο δοκιμές).
+    extra_env: dict = {}
 
     @property
     def dump_file(self) -> Path:
@@ -150,6 +154,7 @@ class PopupDevice(ChimeDevice):
             fonts = windows_fonts_dir()
             if fonts:
                 env.setdefault("QT_QPA_FONTDIR", fonts)
+        env.update(self.extra_env)
         return env
 
     def start(self, trust: Path) -> Process:
@@ -160,7 +165,8 @@ class PopupDevice(ChimeDevice):
                                 "--status-dump", str(self.dump_file),
                                 # #125: ο έλεγχος γραφικών έχει δικό του live test
                                 # (tools/graphics_check_live_test)· εδώ μένει εκτός.
-                                "--test-no-graphics-check", *self.extra],
+                                *([] if self.graphics_check else ["--test-no-graphics-check"]),
+                                *self.extra],
                                label=f"Client {self.name}", env=self.env())
         self.process.wait_for("Client ID:", timeout=30)
         return self.process
