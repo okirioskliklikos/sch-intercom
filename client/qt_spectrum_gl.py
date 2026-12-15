@@ -3,8 +3,7 @@
 Η κορδέλα του demo 33 ζωγραφίζεται από fragment shader σε :class:`SpectrumGL`
 (QOpenGLWidget): ο επεξεργαστής υπολογίζει μόνο το FFT και 241 τιμές (πόσο βγαίνει η κορδέλα
 σε κάθε γωνία)· γέμισμα, περιγράμματα, το περιστραμμένο αντίγραφο και ο κύκλος γίνονται στην
-κάρτα γραφικών. Ίδια εικόνα με τη σχεδίαση QPainter του ``qt_popup`` (που μένει μόνο για τα
-μικρά καρέ του διαλόγου).
+κάρτα γραφικών. Η εσωτερική ροή υπολογίζεται μόνο στον shader της ανακοίνωσης.
 
 Χωρίς OpenGL (:func:`gl_info` → None) ή αν αποτύχει ο shader, ο Client περνά **κατευθείαν**
 στο «Απλό».
@@ -12,6 +11,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 from PySide6.QtCore import Signal
@@ -20,9 +20,14 @@ from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from client import popup as pp
+from client import spectrum_particles as rain
 from shared.ui import theme
 
 GL_VENDOR, GL_RENDERER, GL_VERSION = 0x1F00, 0x1F01, 0x1F02
+GL_POINTS = 0x0000
+GL_PROGRAM_POINT_SIZE = 0x8642
+GL_BLEND = 0x0BE2
+GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0302, 0x0303
 GL_FLOAT = 0x1406
 GL_TRIANGLE_STRIP = 0x0005
 GL_COLOR_BUFFER_BIT = 0x4000
@@ -177,6 +182,61 @@ void main() {
 """
 
 
+# Ίδια κίνηση και κάλυψη υποπίξελ με την εγκεκριμένη δοκιμή WebGL.
+PARTICLE_VERTEX = """
+#ifdef GL_ES
+precision highp float;
+#endif
+uniform float travelLimit;
+uniform float dpr;
+attribute vec4 ray;
+attribute vec3 dotData;
+uniform float time;
+uniform vec2 viewport;
+uniform float unit;
+varying float opacity;
+varying vec2 center;
+varying float radius;
+void main(){
+    float t=time;
+    float d=fract(dotData.x+t*dotData.y);
+    if (d >= travelLimit) {
+        gl_Position = vec4(3., 3., 0., 1.);
+        gl_PointSize = 1.;
+        return;
+    }
+    float p=d/travelLimit;
+    float r=468.*(1.-d);
+    float margin=max(1.6*unit,1.5625*dpr)+dpr+4.1*unit;
+    float edgeFade = clamp(((472. - r) * unit - margin) / (1.5 * dpr), 0., 1.);
+    opacity = ray.w * (.84 + .16 * sin(ray.z + t * 1.7))
+              * pow(1. - p, 0.65) * min(1., p * 35.) * edgeFade;
+    vec2 offset=vec2(ray.x,-ray.y)*r*unit;
+    center=viewport*.5+offset;
+    radius=.95*dotData.z*(1.-.65*p)*unit;
+    gl_Position=vec4(2.*offset/viewport,0.,1.);
+    gl_PointSize=ceil(radius*2.+1.);
+}
+"""
+
+PARTICLE_FRAGMENT = """
+#ifdef GL_ES
+precision highp float;
+#endif
+uniform float gain;
+uniform vec3 tint;
+varying float opacity;
+varying vec2 center;
+varying float radius;
+void main(){
+    vec2 d=abs(gl_FragCoord.xy-center);
+    float halfWidth=radius*.886226925;
+    vec2 coverage=clamp(min(vec2(1.),min(vec2(2.*halfWidth),vec2(.5+halfWidth)-d)),0.,1.);
+    gl_FragColor=vec4(tint,min(1.0,0.85*gain*opacity*coverage.x*coverage.y));
+}
+"""
+
+
 def _vec(color) -> tuple[float, float, float]:
     value = QColor(color) if isinstance(color, str) else QColor(*color)
     return value.redF(), value.greenF(), value.blueF()
@@ -193,9 +253,12 @@ class SpectrumGL(QOpenGLWidget):
         self.scale = scale
         self.program: QOpenGLShaderProgram | None = None
         self.buffer: QOpenGLBuffer | None = None
+        self.particle_program: QOpenGLShaderProgram | None = None
+        self.particle_buffer: QOpenGLBuffer | None = None
         self.ok = False
         self.error = ""
         self.frames = 0
+        self._rain_start = time.monotonic()
         self._spans = np.zeros(pp.POINTS, np.float32)
         self._bumps = np.zeros(pp.POINTS, np.float32)
         self._wave = False
@@ -231,6 +294,22 @@ class SpectrumGL(QOpenGLWidget):
             data = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32).tobytes()
             buffer.allocate(data, len(data))
             buffer.release()
+            particles = QOpenGLShaderProgram(self)
+            for kind, code in ((QOpenGLShader.ShaderTypeBit.Vertex, PARTICLE_VERTEX),
+                               (QOpenGLShader.ShaderTypeBit.Fragment, PARTICLE_FRAGMENT)):
+                if not particles.addShaderFromSourceCode(kind, code):
+                    return self._fail(particles.log())
+            particles.bindAttributeLocation("ray", 0)
+            particles.bindAttributeLocation("dotData", 1)
+            if not particles.link():
+                return self._fail(particles.log())
+            dots = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+            if not dots.create() or not dots.bind():
+                return self._fail("Αποτυχία δημιουργίας buffer σωματιδίων")
+            data = rain.particle_data()
+            dots.allocate(data, len(data))
+            dots.release()
+            self.particle_program, self.particle_buffer = particles, dots
             self.program, self.buffer, self.ok = program, buffer, True
         except Exception as exc:  # noqa: BLE001
             self._fail(f"{type(exc).__name__}: {exc}")
@@ -261,7 +340,39 @@ class SpectrumGL(QOpenGLWidget):
         program.disableAttributeArray(0)
         self.buffer.release()
         program.release()
+        self._draw_particles(functions)
         self.frames += 1
+
+    def _draw_particles(self, functions) -> None:
+        program, buffer = self.particle_program, self.particle_buffer
+        dpr = max(1.0, self.devicePixelRatioF())
+        desktop = not self.context().isOpenGLES()
+        program.bind()
+        buffer.bind()
+        program.enableAttributeArray(0)
+        program.enableAttributeArray(1)
+        program.setAttributeBuffer(0, GL_FLOAT, 0, 4, 28)
+        program.setAttributeBuffer(1, GL_FLOAT, 16, 3, 28)
+        program.setUniformValue("viewport", float(round(self.width() * dpr)),
+                                float(round(self.height() * dpr)))
+        program.setUniformValue1f("unit", pp.RADIUS * self.scale * dpr / 472.0)
+        program.setUniformValue1f("dpr", dpr)
+        program.setUniformValue1f("time", (time.monotonic() - self._rain_start) * rain.SPEED)
+        program.setUniformValue1f("travelLimit", 1.0 - rain.CENTER)
+        program.setUniformValue1f("gain", rain.GAIN)
+        program.setUniformValue("tint", *_vec(theme.SPECTRUM_PARTICLES))
+        if desktop:
+            functions.glEnable(GL_PROGRAM_POINT_SIZE)
+        functions.glEnable(GL_BLEND)
+        functions.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 1, GL_ONE_MINUS_SRC_ALPHA)
+        functions.glDrawArrays(GL_POINTS, 0, rain.RAYS * rain.DOTS)
+        functions.glDisable(GL_BLEND)
+        if desktop:
+            functions.glDisable(GL_PROGRAM_POINT_SIZE)
+        program.disableAttributeArray(1)
+        program.disableAttributeArray(0)
+        buffer.release()
+        program.release()
 
 
 __all__ = ["SpectrumGL", "gl_info"]

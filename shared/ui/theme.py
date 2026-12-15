@@ -49,6 +49,7 @@ CODE_BOX_BG = "#f3f7fc"        # πλαίσιο μεγάλου κωδικού ε
 CODE_BOX_BORDER = "#c9d8ec"
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
+SPECTRUM_PARTICLES = "#7429db"
 #: Σενάρια: μπάρες του «Εφέ φάσματος» (mockup client/v3), πλέγμα περιοχών, «Βήμα 2/5».
 SCENARIO_BAR = "#6d28d9"
 SCENARIO_BAR_LIGHT = "#a78bfa"
@@ -89,6 +90,7 @@ TOKENS: dict[str, str] = {
     "pending_text": PENDING_TEXT,
     "pending_light": PENDING_LIGHT,
     "spectrum": SPECTRUM,
+    "spectrum_particles": SPECTRUM_PARTICLES,
     "scenario_bar": SCENARIO_BAR,
     "scenario_bar_light": SCENARIO_BAR_LIGHT,
     "scenario_grid": SCENARIO_GRID,

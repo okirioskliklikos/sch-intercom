@@ -159,6 +159,19 @@ class SimpleAnimationTests(TestCase):
 
 
 class SpectrumTests(TestCase):
+    def test_particle_buffer_matches_html(self):
+        from client import spectrum_particles as rain
+
+        raw = rain.particle_data()
+        self.assertIs(raw, rain.particle_data())
+        data = np.frombuffer(raw, np.float32).reshape(239, 91, 7)
+        # Πρώτη τελεία και ανεξάρτητες ταχύτητες στην ίδια ακτίνα.
+        np.testing.assert_allclose(data[0, 0, [4, 6]], [.826473856, 2.658910816])
+        self.assertTrue(np.all(np.ptp(data[:, :, 5], axis=1) > 0))
+        self.assertTrue(np.all((data[:, :, 4] >= 0) & (data[:, :, 4] < 1)))
+        np.testing.assert_allclose(np.linalg.norm(data[:, :, :2], axis=2), 1, atol=1e-6)
+        self.assertEqual((rain.SPEED, rain.GAIN, rain.CENTER), (1.2, 1.5, .31))
+
     def test_tone_raises_its_band(self):
         spectrum = pp.Spectrum()
         samples = np.frombuffer(tone(1000), np.int16).astype(np.float32) / 32768
@@ -486,6 +499,39 @@ class PopupWindowTests(TestCase):
         self.assertEqual(self.choice.auto["reason"], "gl")
         self.assertIsNone(popup.stage)
         popup.finish()
+
+    @skipUnless(HAVE_GL, "χρειάζεται OpenGL για ανάγνωση των καρέ")
+    def test_spectrum_particles_move_in_silence(self):
+        from unittest.mock import patch
+        from client.qt_spectrum_gl import SpectrumGL
+
+        stage = SpectrumGL(1.25)
+        self.addCleanup(stage.close)
+        stage.resize(280, 280)
+        stage.show()
+
+        def sample(seconds):
+            with patch("client.qt_spectrum_gl.time") as clock:
+                clock.monotonic.return_value = stage._rain_start + seconds
+                image = stage.grabFramebuffer()
+            self.assertTrue(stage.ok, stage.error)
+            self.assertFalse(image.isNull())
+            cx, cy = image.width() // 2, image.height() // 2
+            radius = pp.RADIUS * stage.scale * stage.devicePixelRatioF()
+            pixels = []
+            for x in range(-int(radius * .7), int(radius * .7)):
+                for y in range(-int(radius * .7), int(radius * .7)):
+                    distance = math.hypot(x, y) / radius
+                    color = image.pixelColor(cx + x, cy + y)
+                    if distance < .28:
+                        self.assertEqual(color.name(), "#ffffff")
+                    elif .42 < distance < .75:
+                        pixels.append(color.green())
+            return pixels
+
+        first = sample(0)
+        self.assertLess(min(first), 240)
+        self.assertNotEqual(first, sample(1 / pp.FPS))
 
     @skipUnless(HAVE_GL, "χωρίς OpenGL (π.χ. offscreen· το .sh τρέχει τα tests σε Xvfb)")
     def test_spectrum_on_gpu_measures_cpu_and_switches(self):
