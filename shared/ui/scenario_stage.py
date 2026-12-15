@@ -64,6 +64,7 @@ FPS = 30
 ANIM_DEPTH = 4
 #: Ο player ξεκινά ξανά σε μεγαλύτερο μέγεθος μόνο αν η εμφάνιση μεγάλωσε πάνω από 25 %.
 ANIM_REGROW = 1.25
+ANIM_REGROW_WAIT = 3.0          # s: αν ο νέος player δεν φτάσει τον χρόνο ως τότε, εγκαταλείπεται
 
 
 def area_rect(width: float, height: float, area) -> QRectF:
@@ -312,6 +313,8 @@ class _Item:
         self.player_offset = 0.0            # χρόνος βήματος όταν ξεκίνησε ο πρώτος player
         self.next_player = None             # ίδιο αρχείο σε μεγαλύτερη ανάλυση, ίδια θέση
         self.next_size: tuple[int, int] | None = None
+        self.next_since = 0.0               # πότε ξεκίνησε ο νέος (χρόνος βήματος)
+        self.regrow_blocked = False         # ο νέος δεν πρόλαβε ποτέ: μένει ο παλιός
         self.frame = None                   # τελευταίο Frame και η QImage του
         self.frame_image: QImage | None = None
         self.failed = False                 # δεν παίζει: μόνο πρώτο καρέ
@@ -636,18 +639,31 @@ class ScenarioStage(QWidget):
         # Μεγαλύτερη περιοχή: νέος player στην ίδια θέση· ο παλιός δείχνει καρέ ώσπου ο νέος
         # να έχει έτοιμο το δικό του (χωρίς κενό, χωρίς επιστροφή στην αρχή, και σε παύση).
         if item.next_player is None and item.player_size is not None \
-                and want[0] > item.player_size[0] * ANIM_REGROW:
+                and not item.regrow_blocked and want[0] > item.player_size[0] * ANIM_REGROW:
             item.next_player = AnimPlayer(Path(item.path), want, depth=ANIM_DEPTH, loops=0,
                                           position=position)
             item.next_size = want
+            item.next_since = elapsed
         if item.next_player is not None:
             if item.next_player.error is not None:
                 self._anim_failed(item, item.next_player.error)
                 return None
-            if item.next_player.ready():
+            # Ο νέος καταναλώνει όσα καρέ του έχουν μείνει πίσω· αλλαγή μόνο όταν το καρέ του
+            # καλύπτει τον τρέχοντα χρόνο (ανοχή ενός καρέ) και δεν είναι πριν από το καρέ
+            # που ήδη φαίνεται: ποτέ επιστροφή σε προηγούμενη θέση.
+            ahead = item.next_player.frame_at(position)
+            shown = item.frame
+            if ahead is not None and ahead.start + 2 * ahead.duration >= position \
+                    and (shown is None or ahead.start >= shown.start):
                 item.player.close()
                 item.player, item.player_size = item.next_player, item.next_size
                 item.next_player = item.next_size = None
+            elif elapsed - item.next_since > ANIM_REGROW_WAIT:
+                # Ο decoder δεν προλαβαίνει τη μεγαλύτερη ανάλυση: μένει η τρέχουσα, χωρίς
+                # δεύτερο νήμα που δουλεύει άσκοπα.
+                item.next_player.close()
+                item.next_player = item.next_size = None
+                item.regrow_blocked = True
         frame = item.player.frame_at(position)
         if item.player.error is not None:           # και στη μέση του αρχείου
             self._anim_failed(item, item.player.error)

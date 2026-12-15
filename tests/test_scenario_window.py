@@ -410,6 +410,72 @@ class StageTests(TestCase):
         self.clock.now += 0.04
         self.wait_index(stage, item, 11)                      # συνεχίζει από εκεί, όχι από 0
 
+    def test_regrow_with_running_clock_never_goes_back(self):
+        """Review ChatGPT 15/12 (2ο): το ρολόι προχωρά όσο ετοιμάζεται ο νέος player· η
+        αλλαγή γίνεται μόνο όταν φτάσει στον τρέχοντα χρόνο, χωρίς επιστροφή πίσω."""
+        import time
+        from unittest import mock
+        from shared import anim_decode
+        stage, item = self._regrow_setup(frames=60)
+        small = item.player_size
+        real = anim_decode.iter_frames
+
+        def slow_start(path, size=None, **kw):                # αργό άνοιγμα του νέου player
+            if size is not None and size[0] > small[0]:
+                time.sleep(0.3)
+            yield from real(path, size, **kw)
+
+        patcher = mock.patch.object(anim_decode, "iter_frames", slow_start)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        stage.text_basis = 1024 * 4
+        starts = []
+        last = time.monotonic()
+        deadline = last + 15
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            self.clock.now += now - last                      # πραγματικός χρόνος
+            last = now
+            self.paint(stage)
+            if item.frame is not None:
+                starts.append((item.frame.start, item.player_size != small))
+            if item.player_size != small and item.next_player is None and len(starts) > 5:
+                break
+            time.sleep(0.003)
+        self.assertGreater(item.player_size[0], small[0])
+        values = [start for start, _ in starts]
+        self.assertEqual(values, sorted(values), "η εικόνα γύρισε πίσω στη μεγέθυνση")
+
+    def test_regrow_given_up_when_decoder_too_slow(self):
+        """Ο νέος player δεν προλαβαίνει ποτέ: μετά από ANIM_REGROW_WAIT μένει ο παλιός μόνος."""
+        import time
+        from unittest import mock
+        from shared import anim_decode
+        from shared.ui.scenario_stage import ANIM_REGROW_WAIT
+        stage, item = self._regrow_setup(frames=60)
+        small = item.player_size
+        real = anim_decode.iter_frames
+
+        def too_slow(path, size=None, **kw):                  # πιο αργά από τον πραγματικό χρόνο
+            for frame in real(path, size, **kw):
+                if size is not None and size[0] > small[0]:
+                    time.sleep(0.2)
+                yield frame
+
+        patcher = mock.patch.object(anim_decode, "iter_frames", too_slow)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        stage.text_basis = 1024 * 4
+        self.paint(stage)
+        self.assertIsNotNone(item.next_player)
+        for _ in range(int(ANIM_REGROW_WAIT / 0.1) + 5):
+            self.clock.now += 0.1
+            self.paint(stage)
+        self.assertIsNone(item.next_player)
+        self.assertTrue(item.regrow_blocked)
+        self.assertEqual(item.player_size, small)
+        self.assertEqual(len(stage.players()), 1)
+
     def test_decoder_error_mid_file_falls_back(self):
         """Review ChatGPT 15/12: σφάλμα μετά το 2ο καρέ → πρώτο καρέ (fallback), όχι πάγωμα."""
         import threading
