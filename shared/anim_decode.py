@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import queue
 import threading
-from typing import Iterator
+from typing import Callable, Iterator
 
 FORMATS = ("gif", "webm")
 #: Codec → decoder που κρατά τη διαφάνεια (ο ``vp9`` του FFmpeg την πετά).
@@ -201,19 +201,38 @@ def probe(path: Path) -> AnimInfo:
         source.close()
 
 
-def scan(path: Path) -> AnimInfo:
-    """Έλεγχος εισαγωγής: αποκωδικοποιεί **όλο** το αρχείο (χωρίς μετατροπή σε RGBA και χωρίς
-    να κρατά καρέ) και επιστρέφει τα στοιχεία του με τον πραγματικό αριθμό καρέ. Χαλασμένο
-    αρχείο ή αρχείο χωρίς καρέ → ``AnimError``."""
+class Cancelled(Exception):
+    """Η εργασία (``scan``, μικρότερο αντίγραφο) ακυρώθηκε από ``cancel()``."""
+
+
+def _frame_has_alpha(frame) -> bool:
+    """Το καρέ έχει pixel με alpha < 255 (στο yuva420p διαβάζεται κατευθείαν το επίπεδο A)."""
+    name = frame.format.name
+    if name == "yuva420p":
+        import numpy as np  # noqa: PLC0415
+        plane = frame.planes[3]
+        rows = np.frombuffer(plane, np.uint8).reshape(frame.height, plane.line_size)
+        return bool(rows[:, :frame.width].min() < 255)
+    if name in ("bgra", "rgba", "argb", "abgr", "pal8"):
+        return bool((frame.to_ndarray(format="rgba")[..., 3] < 255).any())
+    return False
+
+
+def scan(path: Path, cancel: Callable[[], bool] | None = None) -> AnimInfo:
+    """Έλεγχος εισαγωγής: αποκωδικοποιεί **όλο** το αρχείο (χωρίς να κρατά καρέ) και
+    επιστρέφει τα στοιχεία του με τον πραγματικό αριθμό καρέ. Η διαφάνεια ελέγχεται σε
+    **όλα** τα καρέ (όχι μόνο στο πρώτο, όπως το ``probe``). Χαλασμένο αρχείο ή αρχείο χωρίς
+    καρέ → ``AnimError``· ``cancel()`` αληθές → ``Cancelled`` (ελέγχεται σε κάθε καρέ)."""
     source = _Source(Path(path))
     try:
-        first, count, total = None, 0, 0.0
+        first, count, total, has_alpha = None, 0, 0.0, False
         for frame, _start in source.raw_frames():
+            if cancel is not None and cancel():
+                raise Cancelled()
             if first is None:
                 first = frame
-                has_alpha = False
-                if first.format.name in ("yuva420p", "bgra", "rgba", "argb", "abgr", "pal8"):
-                    has_alpha = bool((first.to_ndarray(format="rgba")[..., 3] < 255).any())
+            if not has_alpha:
+                has_alpha = _frame_has_alpha(frame)
             count += 1
             total += source.clean(source.own_duration(frame))
         if first is None:

@@ -107,12 +107,44 @@ class ScenarioCache:
     def path(self, sha: str, ext: str) -> Path:
         return self.files_dir / f"{sha}.{ext}"
 
+    @property
+    def derived_dir(self) -> Path:
+        """Μικρότερα αντίγραφα κινούμενων εικόνων (client.anim_derive), εκτός ``files``."""
+        from client.anim_derive import DERIVED_DIR
+        return self.folder / DERIVED_DIR
+
+    def derived_for(self, sha: str, ext: str) -> Path | None:
+        folder = self.derived_dir
+        if not folder.is_dir():
+            return None
+        for path in sorted(folder.glob(f"{sha}-*.{ext}")):
+            if path.is_file():
+                return path
+        return None
+
+    def prune_derived(self, keep: set[str]) -> None:
+        """Σβήνει αντίγραφα που δεν χρειάζονται (άλλο μέγεθος ή source που έφυγε)."""
+        folder = self.derived_dir
+        if not folder.is_dir():
+            return
+        for path in folder.iterdir():
+            if path.name not in keep:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass        # Windows: παίζει αυτή τη στιγμή· σβήνεται την επόμενη φορά
+
     def file_for(self, sha: str) -> Path | None:
-        """Αρχείο για αναπαραγωγή: σεναρίου ή ήχος ανακοινώσεων."""
+        """Αρχείο για αναπαραγωγή: σεναρίου ή ήχος ανακοινώσεων. Για κινούμενη εικόνα, το
+        μικρότερο αντίγραφο όταν υπάρχει (αλλιώς το αρχικό)."""
         entry = self.catalog()["files"].get(sha)
         if entry is not None and entry["kind"] != "sound":
             path = self.path(sha, entry["ext"])
-            return path if path.is_file() else None
+            if not path.is_file():
+                return None
+            if entry["kind"] == "anim":
+                return self.derived_for(sha, entry["ext"]) or path
+            return path
         if self.sounds is not None:
             return self.sounds.file_for(sha)
         return None
@@ -140,6 +172,11 @@ class ScenarioCache:
 
     def remove_unused(self) -> None:
         keep = {f"{sha}.{e['ext']}" for sha, e in self.catalog()["files"].items()}
+        shas = set(self.catalog()["files"])
+        folder = self.derived_dir
+        if folder.is_dir():                 # αντίγραφο φεύγει μαζί με το source του
+            self.prune_derived({path.name for path in folder.iterdir()
+                                if path.name.split("-", 1)[0] in shas})
         if not self.files_dir.is_dir():
             return
         for path in self.files_dir.iterdir():

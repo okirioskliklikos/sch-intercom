@@ -1172,6 +1172,8 @@ class ClientTray(QObject):
             self.scenario_window.closed.connect(self.write_dump)
             if self.popup_controller is not None:
                 self.popup_controller.host = self._scenario_host
+            if scenario.get("stage") is not None:      # μικρότερα αντίγραφα (client.anim_derive)
+                scenario["stage"](*self.scenario_window.physical_stage())
         # Επιβεβαίωση ακρόασης: παράθυρο με «Ναι» (client.qt_confirm).
         self.confirm_window = None
         if on_confirm is not None:
