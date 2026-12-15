@@ -329,9 +329,16 @@ class StageTests(TestCase):
         stage.reset()
         self.assertEqual(stage.players(), [])
 
-    def test_anim_regrows_for_wider_stage(self):
+    def test_anim_never_decoded_larger_than_file(self):
         stage = self.stage()
         stage.show_step(1, image_step([0, 0, 2, 2], "anim"), self.webm, instant=True)
+        item = self.wait_frame(stage)
+        self.assertEqual(item.player_size, (192, 108))       # η περιοχή είναι πολύ μεγαλύτερη
+
+    def test_anim_regrows_for_wider_stage(self):
+        big = make_webm(self.dir / "μεγάλο.webm", 960, 540, 6, 25)
+        stage = self.stage()
+        stage.show_step(1, image_step([0, 0, 1, 1], "anim"), big, instant=True)
         item = self.wait_frame(stage)
         small = item.player_size
         stage.text_basis = 1024 * 1.6                         # σκηνή στενεύει για ανακοίνωση

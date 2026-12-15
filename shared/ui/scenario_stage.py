@@ -618,6 +618,10 @@ class ScenarioStage(QWidget):
         # Μέγεθος αποκωδικοποίησης: όπως θα φανεί στην πλήρη σκηνή (και όταν στενεύει για
         # ανακοίνωση), ώστε να μη θολώνει όταν ξαναπλατύνει.
         want = (max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)))
+        natural = self.media.natural(Path(item.path))
+        if natural is not None and want[0] > natural.width():
+            want = (natural.width(), natural.height())   # ποτέ μεγέθυνση στον decoder· ο QPainter
+                                                         # μεγεθύνει στη σχεδίαση
         elapsed = max(0.0, now - item.born - FADE)
         if item.player is not None and item.player_size is not None \
                 and want[0] > item.player_size[0] * ANIM_REGROW:
