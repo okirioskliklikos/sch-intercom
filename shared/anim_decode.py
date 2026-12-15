@@ -199,13 +199,26 @@ def probe(path: Path) -> AnimInfo:
         source.close()
 
 
-def iter_frames(path: Path, size: tuple[int, int] | None = None) -> Iterator[Frame]:
+def iter_frames(path: Path, size: tuple[int, int] | None = None, *,
+                skip: float = 0.0) -> Iterator[Frame]:
     """Ένα πέρασμα του αρχείου: καρέ RGBA με διάρκεια· ``size`` = ακριβές μέγεθος εξόδου.
 
     Η διάρκεια κάθε καρέ βγαίνει από τη διαφορά χρόνων έναρξης με το επόμενο (ένα καρέ
     αναμονή)· του τελευταίου από τα δεδομένα του καρέ ή τον μέσο ρυθμό.
+
+    ``skip``: καρέ που τελειώνουν έως αυτόν τον χρόνο (s από την αρχή του αρχείου)
+    αποκωδικοποιούνται (χρειάζονται για τα επόμενα) αλλά **δεν** μετατρέπονται σε εικόνα· δίνονται
+    με ``rgba=None``, μόνο για τη διάρκειά τους.
     """
     source = _Source(Path(path))
+    clock = 0.0
+
+    def make(prev, seconds: float, index: int) -> Frame:
+        nonlocal clock
+        rgba = None if clock + seconds <= skip else _to_rgba(prev, size)
+        clock += seconds
+        return Frame(rgba, *(size or (prev.width, prev.height)), seconds, index)
+
     try:
         pending = None          # (VideoFrame, start)
         index = 0
@@ -215,14 +228,12 @@ def iter_frames(path: Path, size: tuple[int, int] | None = None) -> Iterator[Fra
                 gap = None if start is None or prev_start is None else start - prev_start
                 if gap is None or gap <= 0:
                     gap = source.own_duration(prev)
-                yield Frame(_to_rgba(prev, size), *(size or (prev.width, prev.height)),
-                            source.clean(gap), index)
+                yield make(prev, source.clean(gap), index)
                 index += 1
             pending = (frame, start)
         if pending is not None:
             prev, _ = pending
-            yield Frame(_to_rgba(prev, size), *(size or (prev.width, prev.height)),
-                        source.clean(source.own_duration(prev)), index)
+            yield make(prev, source.clean(source.own_duration(prev)), index)
         elif index == 0:
             raise AnimError(f"Το «{source.path.name}» δεν έχει καρέ.")
     finally:
@@ -242,8 +253,14 @@ class AnimPlayer:
     """
 
     def __init__(self, path: Path, size: tuple[int, int] | None = None, *,
-                 depth: int = DEFAULT_DEPTH, loops: int = 0, start: bool = True):
+                 depth: int = DEFAULT_DEPTH, loops: int = 0, start: bool = True,
+                 position: float = 0.0):
         self.path = Path(path)
+        #: Θέση έναρξης (s στο χρονολόγιο όλων των λουπών): τα καρέ πριν από αυτήν δεν
+        #: μπαίνουν στην ουρά, και οι ολόκληρες λούπες προσπερνιούνται με υπολογισμό. Τα
+        #: ``Frame.start`` μένουν στο ίδιο χρονολόγιο, άρα ``frame_at(position)`` δίνει αμέσως το
+        #: σωστό καρέ (π.χ. νέος player σε μεγαλύτερη ανάλυση στη μέση της αναπαραγωγής).
+        self.position = max(0.0, float(position))
         self.size = size
         self.depth = max(1, depth)
         self.loops = max(0, loops)
@@ -295,19 +312,31 @@ class AnimPlayer:
         try:
             while not self._stop.is_set() and (self.loops == 0 or loop < self.loops):
                 produced = 0
-                for frame in iter_frames(self.path, self.size):
+                begin = clock
+                for frame in iter_frames(self.path, self.size,
+                                         skip=max(0.0, self.position - clock)):
                     if self._stop.is_set():
                         return
                     frame.loop = loop
                     frame.start = clock
                     clock += frame.duration
                     produced += 1
+                    if frame.rgba is None:          # πριν από τη θέση έναρξης
+                        continue
                     self.decoded += 1
                     if not self._put(frame):
                         return
                 if produced == 0:
                     break
                 loop += 1
+                length = clock - begin
+                if self.position > clock and length > 0:
+                    # Ολόκληρες λούπες πριν από τη θέση: μόνο υπολογισμός, χωρίς αποκωδικοποίηση.
+                    whole = int((self.position - clock) // length)
+                    if self.loops:
+                        whole = min(whole, max(0, self.loops - loop - 1))
+                    clock += whole * length
+                    loop += whole
         except AnimError as exc:
             self.error = exc
         except Exception as exc:  # noqa: BLE001 — ποτέ σιωπηλός θάνατος του νήματος

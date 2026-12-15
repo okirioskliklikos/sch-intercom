@@ -309,15 +309,19 @@ class _Item:
         self.levels = [0.0] * BARS
         self.player = None                  # AnimPlayer (κινούμενη εικόνα)
         self.player_size: tuple[int, int] | None = None
-        self.player_offset = 0.0            # χρόνος βήματος όταν ξεκίνησε ο τρέχων player
+        self.player_offset = 0.0            # χρόνος βήματος όταν ξεκίνησε ο πρώτος player
+        self.next_player = None             # ίδιο αρχείο σε μεγαλύτερη ανάλυση, ίδια θέση
+        self.next_size: tuple[int, int] | None = None
         self.frame = None                   # τελευταίο Frame και η QImage του
         self.frame_image: QImage | None = None
         self.failed = False                 # δεν παίζει: μόνο πρώτο καρέ
 
     def close_player(self) -> None:
-        if self.player is not None:
-            self.player.close()
-        self.player = None
+        for player in (self.player, self.next_player):
+            if player is not None:
+                player.close()
+        self.player = self.next_player = None
+        self.player_size = self.next_size = None
         self.frame = self.frame_image = None
 
     def opacity(self, now: float) -> float:
@@ -413,7 +417,8 @@ class ScenarioStage(QWidget):
 
     def players(self) -> list:
         """Οι ενεργοί players (για tests και διαγνωστικά)."""
-        return [item.player for item in self.items if item.player is not None]
+        return [player for item in self.items for player in (item.player, item.next_player)
+                if player is not None]
 
     def visible_keys(self) -> list:
         return [item.key for item in self.items if item.dying is None]
@@ -623,25 +628,43 @@ class ScenarioStage(QWidget):
             want = (natural.width(), natural.height())   # ποτέ μεγέθυνση στον decoder· ο QPainter
                                                          # μεγεθύνει στη σχεδίαση
         elapsed = max(0.0, now - item.born - FADE)
-        if item.player is not None and item.player_size is not None \
-                and want[0] > item.player_size[0] * ANIM_REGROW:
-            item.close_player()
         if item.player is None:
             item.player = AnimPlayer(Path(item.path), want, depth=ANIM_DEPTH, loops=0)
             item.player_size = want
             item.player_offset = elapsed
-        frame = item.player.frame_at(elapsed - item.player_offset)
+        position = elapsed - item.player_offset     # χρόνος στο χρονολόγιο του player
+        # Μεγαλύτερη περιοχή: νέος player στην ίδια θέση· ο παλιός δείχνει καρέ ώσπου ο νέος
+        # να έχει έτοιμο το δικό του (χωρίς κενό, χωρίς επιστροφή στην αρχή, και σε παύση).
+        if item.next_player is None and item.player_size is not None \
+                and want[0] > item.player_size[0] * ANIM_REGROW:
+            item.next_player = AnimPlayer(Path(item.path), want, depth=ANIM_DEPTH, loops=0,
+                                          position=position)
+            item.next_size = want
+        if item.next_player is not None:
+            if item.next_player.error is not None:
+                self._anim_failed(item, item.next_player.error)
+                return None
+            if item.next_player.ready():
+                item.player.close()
+                item.player, item.player_size = item.next_player, item.next_size
+                item.next_player = item.next_size = None
+        frame = item.player.frame_at(position)
+        if item.player.error is not None:           # και στη μέση του αρχείου
+            self._anim_failed(item, item.player.error)
+            return None
         if frame is None:
-            if item.player.error is not None:
-                print(f"[Σενάρια] Η κινούμενη εικόνα {Path(item.path).name} δεν παίζει: "
-                      f"{item.player.error}", flush=True)
-                item.failed = True
-                item.close_player()
             return item.frame_image             # μέχρι να έρθει το πρώτο καρέ: το προηγούμενο
         if frame is not item.frame:
             item.frame = frame
             item.frame_image = _frame_image(frame)
         return item.frame_image
+
+    @staticmethod
+    def _anim_failed(item: _Item, error) -> None:
+        print(f"[Σενάρια] Η κινούμενη εικόνα {Path(item.path).name} δεν παίζει: {error}",
+              flush=True)
+        item.failed = True
+        item.close_player()
 
     def _paint_spectrum(self, painter: QPainter, area: QRectF, item: _Item, now: float) -> None:
         rect = fit_box(area, item.step, QSize(300, 200))
