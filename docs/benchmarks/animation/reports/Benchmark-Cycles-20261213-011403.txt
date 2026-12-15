@@ -1,0 +1,330 @@
+﻿School Intercom • GPU Memory Benchmark 1.9
+Windows-11-10.0.26300-SP0 / AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD / 12 logical
+GPU AMD Radeon(TM) Graphics / 31.0.12018.5
+MiB per worker, monitor excluded. WS, private commit, USS, GPU dedicated/shared. N/A unavailable. Playback samples ~0.5 s.
+Standalone surrogate, not production Client. No forced working set trim.
+AC connected: yes
+GPU % = busiest worker engine, CPU % = worker / logical CPUs. VP9 PTS clock + 30Hz synthetic spectrum, silent. CPU timing includes event polling.
+Total system RAM 7514.6 MiB. Available is system-wide and noisy. Never add WS, USS and GPU allocations.
+Points: median of five samples. Playback rows: mean / maximum. Delta: positive Available = more free memory.
+Context includes Qt window and swap buffers. Shaders include vertex buffers. GPU allocations may be deferred until drawing.
+20 cycles per process, 2.5s animation + silent spectrum, 1s idle. Decoder libvpx-vp9. Four queued frames plus display.
+Available before process 1679.0 MiB
+
+D  QPainter recreate
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %    | Available MiB
+D.python                                   20.66 |    11.15 |     8.60 |      N/A |      N/A |      N/A |      N/A |  1677.88
+D.numpy                                    31.53 |    19.89 |    17.40 |      N/A |      N/A |      N/A |      N/A |  1666.64
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+D.qt                                       53.57 |    26.96 |    23.76 |      N/A |      N/A |      N/A |      N/A |  1655.87
+D.imports                                  71.23 |    60.64 |    30.45 |      N/A |      N/A |      N/A |      N/A |  1641.44
+D.1.play_mean                             108.41 |    85.07 |    54.26 |      N/A |      N/A |    10.78 |      N/A |  1616.36
+D.1.play_max                              109.95 |    86.62 |    54.31 |      N/A |      N/A |    11.92 |      N/A |  1618.77
+PASS D cycle 1: 69/69 painted, alpha=True, max gap 54.5 ms, p99 52.9 ms, gaps >100ms 0
+D.1.idle                                   86.92 |    63.31 |    32.91 |      N/A |      N/A |      N/A |      N/A |  1625.70
+D.2.play_mean                             108.32 |    84.71 |    54.30 |      N/A |      N/A |    10.73 |      N/A |  1633.62
+D.2.play_max                              108.35 |    84.71 |    54.33 |      N/A |      N/A |    12.89 |      N/A |  1648.90
+PASS D cycle 2: 69/69 painted, alpha=True, max gap 51.4 ms, p99 51.4 ms, gaps >100ms 0
+D.2.idle                                   86.08 |    62.04 |    32.05 |      N/A |      N/A |      N/A |      N/A |  1654.09
+D.3.play_mean                             108.36 |    84.70 |    54.33 |      N/A |      N/A |    10.94 |      N/A |  1648.60
+D.3.play_max                              108.42 |    84.75 |    54.39 |      N/A |      N/A |    12.62 |      N/A |  1650.14
+PASS D cycle 3: 69/69 painted, alpha=True, max gap 54.1 ms, p99 54.0 ms, gaps >100ms 0
+D.3.idle                                   87.08 |    63.85 |    33.05 |      N/A |      N/A |      N/A |      N/A |  1656.15
+D.4.play_mean                             108.51 |    84.96 |    53.71 |      N/A |      N/A |    10.78 |      N/A |  1654.44
+D.4.play_max                              108.53 |    84.96 |    54.50 |      N/A |      N/A |    12.19 |      N/A |  1655.79
+PASS D cycle 4: 69/69 painted, alpha=True, max gap 54.6 ms, p99 52.7 ms, gaps >100ms 0
+D.4.idle                                   86.27 |    62.89 |    32.24 |      N/A |      N/A |      N/A |      N/A |  1662.06
+D.5.play_mean                             108.71 |    85.12 |    54.67 |      N/A |      N/A |    11.15 |      N/A |  1678.86
+D.5.play_max                              108.72 |    85.12 |    54.68 |      N/A |      N/A |    12.14 |      N/A |  1679.29
+PASS D cycle 5: 69/69 painted, alpha=True, max gap 52.4 ms, p99 51.9 ms, gaps >100ms 0
+D.5.idle                                   87.30 |    63.32 |    33.26 |      N/A |      N/A |      N/A |      N/A |  1684.78
+D.6.play_mean                             108.68 |    85.11 |    54.25 |      N/A |      N/A |    11.15 |      N/A |  1682.88
+D.6.play_max                              108.70 |    85.11 |    54.65 |      N/A |      N/A |    14.30 |      N/A |  1683.54
+PASS D cycle 6: 69/69 painted, alpha=True, max gap 53.8 ms, p99 53.4 ms, gaps >100ms 0
+D.6.idle                                   87.34 |    63.46 |    33.29 |      N/A |      N/A |      N/A |      N/A |  1686.29
+D.7.play_mean                             108.66 |    85.03 |    54.61 |      N/A |      N/A |    10.10 |      N/A |  1681.71
+D.7.play_max                              108.68 |    85.04 |    54.63 |      N/A |      N/A |    11.38 |      N/A |  1682.77
+PASS D cycle 7: 69/69 painted, alpha=True, max gap 50.9 ms, p99 50.9 ms, gaps >100ms 0
+D.7.idle                                   86.48 |    62.29 |    32.43 |      N/A |      N/A |      N/A |      N/A |  1695.38
+D.8.play_mean                             108.82 |    85.22 |    54.77 |      N/A |      N/A |    11.15 |      N/A |  1707.68
+D.8.play_max                              108.83 |    85.22 |    54.77 |      N/A |      N/A |    12.93 |      N/A |  1719.66
+PASS D cycle 8: 69/69 painted, alpha=True, max gap 53.6 ms, p99 51.4 ms, gaps >100ms 0
+D.8.idle                                   87.44 |    64.05 |    33.38 |      N/A |      N/A |      N/A |      N/A |  1722.33
+D.9.play_mean                             108.49 |    84.85 |    54.67 |      N/A |      N/A |    10.78 |      N/A |  1717.28
+D.9.play_max                              108.90 |    85.23 |    54.84 |      N/A |      N/A |    12.64 |      N/A |  1718.75
+PASS D cycle 9: 69/69 painted, alpha=True, max gap 52.2 ms, p99 51.1 ms, gaps >100ms 0
+D.9.idle                                   86.55 |    62.32 |    32.49 |      N/A |      N/A |      N/A |      N/A |  1721.39
+D.10.play_mean                            108.82 |    85.19 |    54.76 |      N/A |      N/A |    11.51 |      N/A |  1718.34
+D.10.play_max                             108.83 |    85.19 |    54.77 |      N/A |      N/A |    14.64 |      N/A |  1719.09
+PASS D cycle 10: 69/69 painted, alpha=True, max gap 53.3 ms, p99 52.8 ms, gaps >100ms 0
+D.10.idle                                  87.29 |    63.12 |    33.23 |      N/A |      N/A |      N/A |      N/A |  1721.10
+D.11.play_mean                            108.76 |    85.10 |    54.70 |      N/A |      N/A |    10.21 |      N/A |  1718.11
+D.11.play_max                             108.78 |    85.10 |    54.72 |      N/A |      N/A |    12.11 |      N/A |  1718.51
+PASS D cycle 11: 69/69 painted, alpha=True, max gap 53.2 ms, p99 52.4 ms, gaps >100ms 0
+D.11.idle                                  87.49 |    63.31 |    33.43 |      N/A |      N/A |      N/A |      N/A |  1721.60
+D.12.play_mean                            108.93 |    85.32 |    54.87 |      N/A |      N/A |    10.89 |      N/A |  1719.50
+D.12.play_max                             108.93 |    85.32 |    54.88 |      N/A |      N/A |    12.76 |      N/A |  1720.20
+PASS D cycle 12: 69/69 painted, alpha=True, max gap 51.3 ms, p99 51.1 ms, gaps >100ms 0
+D.12.idle                                  86.64 |    62.43 |    32.58 |      N/A |      N/A |      N/A |      N/A |  1723.32
+D.13.play_mean                            108.53 |    85.31 |    55.07 |      N/A |      N/A |    11.35 |      N/A |  1715.23
+D.13.play_max                             108.92 |    85.31 |    55.95 |      N/A |      N/A |    12.87 |      N/A |  1721.79
+PASS D cycle 13: 69/69 painted, alpha=True, max gap 53.0 ms, p99 51.9 ms, gaps >100ms 0
+D.13.idle                                  88.41 |    64.23 |    34.34 |      N/A |      N/A |      N/A |      N/A |  1715.00
+D.14.play_mean                            108.91 |    85.27 |    54.85 |      N/A |      N/A |    10.94 |      N/A |  1710.70
+D.14.play_max                             108.94 |    85.33 |    54.87 |      N/A |      N/A |    12.36 |      N/A |  1712.36
+PASS D cycle 14: 69/69 painted, alpha=True, max gap 53.5 ms, p99 52.1 ms, gaps >100ms 0
+D.14.idle                                  86.62 |    63.18 |    32.55 |      N/A |      N/A |      N/A |      N/A |  1715.17
+D.15.play_mean                            108.82 |    85.14 |    54.75 |      N/A |      N/A |    10.21 |      N/A |  1710.03
+D.15.play_max                             108.83 |    85.14 |    54.76 |      N/A |      N/A |    12.11 |      N/A |  1711.01
+PASS D cycle 15: 69/69 painted, alpha=True, max gap 54.9 ms, p99 53.5 ms, gaps >100ms 0
+D.15.idle                                  86.53 |    62.26 |    32.46 |      N/A |      N/A |      N/A |      N/A |  1719.23
+D.16.play_mean                            108.92 |    85.26 |    54.85 |      N/A |      N/A |    11.41 |      N/A |  1714.12
+D.16.play_max                             108.93 |    85.26 |    54.85 |      N/A |      N/A |    14.64 |      N/A |  1715.30
+PASS D cycle 16: 69/69 painted, alpha=True, max gap 53.3 ms, p99 52.5 ms, gaps >100ms 0
+D.16.idle                                  86.57 |    62.30 |    32.50 |      N/A |      N/A |      N/A |      N/A |  1719.77
+D.17.play_mean                            108.87 |    85.21 |    54.79 |      N/A |      N/A |    12.08 |      N/A |  1702.24
+D.17.play_max                             108.88 |    85.21 |    54.80 |      N/A |      N/A |    13.88 |      N/A |  1716.15
+PASS D cycle 17: 69/69 painted, alpha=True, max gap 54.6 ms, p99 52.9 ms, gaps >100ms 0
+D.17.idle                                  86.62 |    63.28 |    32.55 |      N/A |      N/A |      N/A |      N/A |  1723.73
+D.18.play_mean                            108.89 |    85.24 |    54.81 |      N/A |      N/A |    10.73 |      N/A |  1716.62
+D.18.play_max                             108.92 |    85.24 |    54.83 |      N/A |      N/A |    12.11 |      N/A |  1722.43
+PASS D cycle 18: 69/69 painted, alpha=True, max gap 53.2 ms, p99 52.7 ms, gaps >100ms 0
+D.18.idle                                  86.55 |    62.27 |    32.46 |      N/A |      N/A |      N/A |      N/A |  1670.27
+D.19.play_mean                            108.87 |    85.16 |    54.78 |      N/A |      N/A |    10.89 |      N/A |  1652.39
+D.19.play_max                             108.95 |    85.21 |    54.86 |      N/A |      N/A |    13.08 |      N/A |  1653.97
+PASS D cycle 19: 69/69 painted, alpha=True, max gap 51.8 ms, p99 51.2 ms, gaps >100ms 0
+D.19.idle                                  86.62 |    62.35 |    32.54 |      N/A |      N/A |      N/A |      N/A |  1653.30
+D.20.play_mean                            108.96 |    85.32 |    54.82 |      N/A |      N/A |    10.26 |      N/A |  1648.61
+D.20.play_max                             109.00 |    85.32 |    54.85 |      N/A |      N/A |    12.24 |      N/A |  1649.19
+PASS D cycle 20: 69/69 painted, alpha=True, max gap 52.8 ms, p99 51.6 ms, gaps >100ms 0
+D.20.idle                                  86.75 |    62.58 |    32.61 |      N/A |      N/A |      N/A |      N/A |  1653.32
+D.idle_5s                                  86.75 |    62.58 |    32.61 |      N/A |      N/A |      N/A |      N/A |  1662.87
+D.idle_30s                                 85.42 |    62.27 |    31.27 |      N/A |      N/A |      N/A |      N/A |  1632.27
+D.idle_60s                                 84.40 |    62.18 |    30.25 |      N/A |      N/A |      N/A |      N/A |  1588.28
+D.released                                 83.39 |    62.18 |    29.23 |      N/A |      N/A |      N/A |      N/A |  1610.88
+D worker exit 0
+Available after process 1652.0 MiB
+PASS D
+Available before process 1652.0 MiB
+
+F  OpenGL recreate
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %    | Available MiB
+F.python                                   20.63 |    11.13 |     8.56 |      N/A |      N/A |      N/A |      N/A |  1649.75
+F.numpy                                    30.87 |    19.18 |    16.74 |      N/A |      N/A |      N/A |      N/A |  1637.27
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+F.qt                                       53.26 |    27.20 |    23.43 |      N/A |      N/A |      N/A |      N/A |  1616.01
+F.imports                                  70.63 |    59.89 |    29.84 |      N/A |      N/A |      N/A |      N/A |  1591.16
+GL probe {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+F.probe                                    98.89 |    89.39 |    46.48 |     1.79 |     6.90 |      N/A |     0.00 |  1507.37
+F.1.play_mean                             193.16 |   170.00 |   122.50 |    15.88 |    12.02 |     3.59 |     4.86 |  1438.82
+F.1.play_max                              193.29 |   170.00 |   122.62 |    15.88 |    12.02 |     6.25 |     5.62 |  1452.22
+PASS F cycle 1: 69/69 painted, alpha=True, max gap 51.5 ms, p99 50.5 ms, gaps >100ms 0
+F.1.idle                                  125.61 |    97.88 |    54.71 |    13.59 |     9.02 |      N/A |     0.00 |  1505.99
+F.2.play_mean                             193.77 |   173.52 |   122.87 |    19.26 |    12.02 |     2.55 |     4.57 |  1432.84
+F.2.play_max                              193.88 |   173.52 |   122.98 |    19.26 |    12.02 |     3.39 |     4.96 |  1444.83
+PASS F cycle 2: 69/69 painted, alpha=True, max gap 51.2 ms, p99 50.8 ms, gaps >100ms 0
+F.2.idle                                  126.72 |   100.27 |    55.81 |    16.97 |     9.02 |      N/A |     0.00 |  1475.01
+F.3.play_mean                             193.92 |   173.75 |   123.01 |    22.63 |    12.02 |     3.80 |     4.81 |  1398.77
+F.3.play_max                              194.06 |   173.75 |   123.14 |    22.63 |    12.02 |     5.56 |     5.33 |  1413.24
+PASS F cycle 3: 69/69 painted, alpha=True, max gap 51.3 ms, p99 50.8 ms, gaps >100ms 0
+F.3.idle                                  127.68 |   102.09 |    56.76 |    20.34 |     9.02 |      N/A |     0.00 |  1431.72
+F.4.play_mean                             194.21 |   173.95 |   123.29 |    26.02 |    12.02 |     5.36 |     6.25 |  1425.59
+F.4.play_max                              194.33 |   173.96 |   123.41 |    26.02 |    12.02 |     7.07 |     6.89 |  1451.48
+PASS F cycle 4: 69/69 painted, alpha=True, max gap 50.8 ms, p99 50.2 ms, gaps >100ms 0
+F.4.idle                                  126.17 |    99.04 |    55.25 |    23.72 |     9.02 |      N/A |     0.00 |  1520.12
+F.5.play_mean                             194.23 |   173.73 |   123.10 |    29.39 |    12.02 |     5.00 |     6.55 |  1465.55
+F.5.play_max                              194.39 |   173.73 |   123.20 |    29.39 |    12.02 |     7.03 |     7.38 |  1473.18
+PASS F cycle 5: 69/69 painted, alpha=True, max gap 51.2 ms, p99 50.5 ms, gaps >100ms 0
+F.5.idle                                  125.86 |    95.88 |    54.68 |    27.09 |     9.02 |      N/A |     0.00 |  1513.64
+F.6.play_mean                             196.78 |   174.38 |   123.49 |    32.76 |    12.02 |     4.11 |     6.64 |  1458.76
+F.6.play_max                              196.90 |   174.38 |   123.61 |    32.76 |    12.02 |     5.05 |     7.25 |  1474.93
+PASS F cycle 6: 69/69 painted, alpha=True, max gap 41.5 ms, p99 41.4 ms, gaps >100ms 0
+F.6.idle                                  128.84 |    99.38 |    55.54 |    30.46 |     9.02 |      N/A |     0.00 |  1541.83
+F.7.play_mean                             196.75 |   174.21 |   123.44 |    36.14 |    12.02 |     4.43 |     7.08 |  1476.44
+F.7.play_max                              196.87 |   174.21 |   123.56 |    36.14 |    12.02 |     5.31 |     7.71 |  1478.14
+PASS F cycle 7: 69/69 painted, alpha=True, max gap 41.8 ms, p99 41.3 ms, gaps >100ms 0
+F.7.idle                                  130.37 |   102.53 |    57.05 |    33.85 |     9.02 |      N/A |     0.00 |  1542.17
+F.8.play_mean                             196.90 |   174.30 |   123.59 |    39.52 |    12.02 |     3.96 |     6.38 |  1474.40
+F.8.play_max                              197.02 |   174.30 |   123.70 |    39.52 |    12.02 |     4.79 |     7.18 |  1474.98
+PASS F cycle 8: 69/69 painted, alpha=True, max gap 41.3 ms, p99 40.9 ms, gaps >100ms 0
+F.8.idle                                  129.79 |   101.12 |    56.48 |    37.22 |     9.02 |      N/A |     0.00 |  1540.87
+F.9.play_mean                             196.85 |   174.18 |   123.53 |    42.89 |    12.02 |     4.48 |     6.84 |  1479.44
+F.9.play_max                              196.96 |   174.18 |   123.65 |    42.89 |    12.02 |     5.30 |     7.51 |  1501.68
+PASS F cycle 9: 69/69 painted, alpha=True, max gap 42.4 ms, p99 41.7 ms, gaps >100ms 0
+F.9.idle                                  129.68 |   100.43 |    56.36 |    40.59 |     9.02 |      N/A |     0.00 |  1567.39
+F.10.play_mean                            197.00 |   174.42 |   123.70 |    46.26 |    12.02 |     3.96 |     6.91 |  1503.42
+F.10.play_max                             197.16 |   174.42 |   123.84 |    46.26 |    12.02 |     5.55 |     7.56 |  1504.25
+PASS F cycle 10: 69/69 painted, alpha=True, max gap 41.6 ms, p99 40.9 ms, gaps >100ms 0
+F.10.idle                                 129.75 |   103.74 |    56.43 |    43.96 |     9.02 |      N/A |     0.00 |  1571.18
+F.11.play_mean                            196.83 |   174.19 |   123.51 |    49.64 |    12.02 |     4.22 |     6.64 |  1505.21
+F.11.play_max                             196.96 |   174.19 |   123.65 |    49.64 |    12.02 |     6.57 |     7.64 |  1505.71
+PASS F cycle 11: 69/69 painted, alpha=True, max gap 41.9 ms, p99 41.6 ms, gaps >100ms 0
+F.11.idle                                 130.70 |   102.00 |    57.39 |    47.35 |     9.02 |      N/A |     0.00 |  1570.55
+F.12.play_mean                            196.94 |   174.36 |   123.62 |    53.02 |    12.02 |     4.38 |     6.38 |  1507.25
+F.12.play_max                             197.10 |   174.36 |   123.78 |    53.02 |    12.02 |     6.31 |     7.20 |  1508.89
+PASS F cycle 12: 69/69 painted, alpha=True, max gap 41.8 ms, p99 41.5 ms, gaps >100ms 0
+F.12.idle                                 130.47 |   103.25 |    57.15 |    50.72 |     9.02 |      N/A |     0.00 |  1572.89
+F.13.play_mean                            196.74 |   174.12 |   123.42 |    56.39 |    12.02 |     4.38 |     6.63 |  1514.76
+F.13.play_max                             196.88 |   174.12 |   123.56 |    56.39 |    12.02 |     5.30 |     7.18 |  1531.52
+PASS F cycle 13: 69/69 painted, alpha=True, max gap 41.5 ms, p99 41.3 ms, gaps >100ms 0
+F.13.idle                                 130.64 |   102.39 |    57.32 |    54.09 |     9.02 |      N/A |     0.00 |  1590.56
+F.14.play_mean                            196.71 |   174.32 |   123.39 |    59.76 |    12.02 |     4.01 |     7.35 |  1520.12
+F.14.play_max                             196.86 |   174.40 |   123.54 |    59.76 |    12.02 |     4.55 |     8.24 |  1537.67
+PASS F cycle 14: 69/69 painted, alpha=True, max gap 41.8 ms, p99 41.6 ms, gaps >100ms 0
+F.14.idle                                 129.49 |   103.38 |    56.18 |    57.46 |     9.02 |      N/A |     0.00 |  1561.36
+F.15.play_mean                            196.93 |   174.63 |   123.61 |    63.14 |    12.02 |     4.32 |     6.92 |  1509.20
+F.15.play_max                             197.02 |   174.63 |   123.71 |    63.14 |    12.02 |     5.55 |     7.89 |  1509.74
+PASS F cycle 15: 69/69 painted, alpha=True, max gap 41.8 ms, p99 41.6 ms, gaps >100ms 0
+F.15.idle                                 128.79 |    98.34 |    55.48 |    60.85 |     9.02 |      N/A |     0.00 |  1562.13
+F.16.play_mean                            196.83 |   174.98 |   123.51 |    66.52 |    12.02 |     4.38 |     6.84 |  1509.56
+F.16.play_max                             196.96 |   174.98 |   123.64 |    66.52 |    12.02 |     4.79 |     7.70 |  1510.59
+PASS F cycle 16: 69/69 painted, alpha=True, max gap 41.2 ms, p99 41.0 ms, gaps >100ms 0
+F.16.idle                                 130.43 |   102.30 |    57.11 |    64.22 |     9.02 |      N/A |     0.00 |  1558.27
+F.17.play_mean                            197.09 |   174.68 |   123.77 |    69.89 |    12.02 |     4.53 |     7.08 |  1509.49
+F.17.play_max                             197.18 |   174.68 |   123.87 |    69.89 |    12.02 |     5.55 |     7.94 |  1511.90
+PASS F cycle 17: 69/69 painted, alpha=True, max gap 41.4 ms, p99 41.2 ms, gaps >100ms 0
+F.17.idle                                 128.97 |   101.66 |    55.66 |    67.59 |     9.02 |      N/A |     0.00 |  1558.98
+F.18.play_mean                            196.96 |   174.55 |   123.64 |    73.26 |    12.02 |     4.53 |     6.83 |  1509.37
+F.18.play_max                             197.12 |   174.55 |   123.80 |    73.26 |    12.02 |     5.05 |     7.70 |  1510.90
+PASS F cycle 18: 69/69 painted, alpha=True, max gap 42.4 ms, p99 41.9 ms, gaps >100ms 0
+F.18.idle                                 129.77 |   104.06 |    56.45 |    70.96 |     9.02 |      N/A |     0.00 |  1555.48
+F.19.play_mean                            197.71 |   174.57 |   124.39 |    76.64 |    12.02 |     4.58 |     7.25 |  1502.47
+F.19.play_max                             197.84 |   174.57 |   124.52 |    76.64 |    12.02 |     6.31 |     7.65 |  1509.29
+PASS F cycle 19: 69/69 painted, alpha=True, max gap 42.6 ms, p99 42.4 ms, gaps >100ms 0
+F.19.idle                                 130.01 |   101.06 |    56.69 |    74.35 |     9.02 |      N/A |     0.00 |  1553.02
+F.20.play_mean                            197.42 |   174.91 |   124.10 |    80.02 |    12.02 |     4.79 |     6.26 |  1534.97
+F.20.play_max                             197.64 |   175.01 |   124.32 |    80.02 |    12.02 |     7.15 |     6.99 |  1536.31
+PASS F cycle 20: 69/69 painted, alpha=True, max gap 42.2 ms, p99 41.6 ms, gaps >100ms 0
+F.20.idle                                 130.27 |   104.25 |    56.95 |    77.72 |     9.02 |      N/A |     0.00 |  1589.91
+F.idle_5s                                 130.27 |   101.94 |    56.95 |    77.72 |     9.02 |      N/A |     0.00 |  1605.37
+F.idle_30s                                130.21 |   101.94 |    56.89 |    77.72 |     9.02 |      N/A |     0.00 |  1631.85
+F.idle_60s                                125.65 |    94.69 |    52.32 |    77.72 |     9.02 |      N/A |     0.00 |  1638.44
+F.released                                125.53 |    94.69 |    52.20 |    77.72 |     9.02 |      N/A |     0.00 |  1639.58
+F worker exit 0
+Available after process 1727.7 MiB
+PASS F
+Available before process 1727.7 MiB
+
+R  OpenGL reuse
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %    | Available MiB
+R.python                                   20.57 |    11.02 |     8.50 |      N/A |      N/A |      N/A |      N/A |  1726.67
+R.numpy                                    31.36 |    19.70 |    17.23 |      N/A |      N/A |      N/A |      N/A |  1708.99
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+R.qt                                       52.65 |    26.34 |    22.83 |      N/A |      N/A |      N/A |      N/A |  1701.43
+R.imports                                  69.25 |    58.87 |    28.46 |      N/A |      N/A |      N/A |      N/A |  1684.38
+GL probe {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+R.probe                                    98.82 |    89.80 |    46.42 |     1.79 |     6.90 |      N/A |     0.00 |  1657.55
+R.1.play_mean                             183.89 |   167.32 |   119.47 |    15.88 |    12.02 |     6.61 |     4.76 |  1591.39
+R.1.play_max                              184.22 |   167.32 |   119.59 |    15.88 |    12.02 |     7.82 |     5.21 |  1604.29
+PASS R cycle 1: 69/69 painted, alpha=True, max gap 51.8 ms, p99 51.5 ms, gaps >100ms 0
+R.1.idle                                  166.73 |   147.64 |   101.97 |    15.88 |    12.02 |      N/A |     0.00 |  1589.75
+R.2.play_mean                             184.54 |   165.89 |   119.77 |    19.26 |    12.02 |     4.64 |     5.65 |  1565.57
+R.2.play_max                              184.66 |   165.89 |   119.89 |    19.26 |    12.02 |     6.06 |     5.90 |  1571.10
+PASS R cycle 2: 69/69 painted, alpha=True, max gap 41.3 ms, p99 41.2 ms, gaps >100ms 0
+R.2.idle                                  167.00 |   147.55 |   102.23 |    19.26 |    12.02 |      N/A |     0.00 |  1575.90
+R.3.play_mean                             184.80 |   166.01 |   120.04 |    22.63 |    12.02 |     4.48 |     5.56 |  1570.47
+R.3.play_max                              185.00 |   166.01 |   120.23 |    22.63 |    12.02 |     5.07 |     5.75 |  1573.36
+PASS R cycle 3: 69/69 painted, alpha=True, max gap 41.5 ms, p99 41.1 ms, gaps >100ms 0
+R.3.idle                                  167.32 |   147.62 |   102.56 |    22.63 |    12.02 |      N/A |     0.00 |  1703.56
+R.4.play_mean                             185.14 |   166.09 |   120.37 |    26.01 |    12.02 |     4.22 |     5.05 |  1689.91
+R.4.play_max                              185.28 |   166.09 |   120.51 |    26.01 |    12.02 |     5.17 |     5.31 |  1696.25
+PASS R cycle 4: 69/69 painted, alpha=True, max gap 42.5 ms, p99 42.1 ms, gaps >100ms 0
+R.4.idle                                  166.75 |   146.79 |   101.98 |    26.01 |    12.02 |      N/A |     0.00 |  1708.17
+R.5.play_mean                             186.40 |   167.03 |   121.63 |    29.39 |    13.02 |     4.17 |     6.39 |  1695.97
+R.5.play_max                              186.49 |   167.03 |   121.72 |    29.39 |    13.02 |     5.06 |     7.32 |  1703.84
+PASS R cycle 5: 69/69 painted, alpha=True, max gap 42.4 ms, p99 42.2 ms, gaps >100ms 0
+R.5.idle                                  168.84 |   148.72 |   104.07 |    29.39 |    13.02 |      N/A |     0.00 |  1701.97
+R.6.play_mean                             186.71 |   167.12 |   121.94 |    32.77 |    13.02 |     4.38 |     5.54 |  1704.15
+R.6.play_max                              186.82 |   167.12 |   122.04 |    32.77 |    13.02 |     5.35 |     5.82 |  1721.68
+PASS R cycle 6: 69/69 painted, alpha=True, max gap 41.5 ms, p99 41.4 ms, gaps >100ms 0
+R.6.idle                                  169.20 |   148.87 |   104.42 |    32.77 |    13.02 |      N/A |     0.00 |  1727.33
+R.7.play_mean                             186.96 |   167.83 |   122.18 |    36.14 |    13.02 |     4.79 |     5.36 |  1696.16
+R.7.play_max                              187.08 |   167.83 |   122.30 |    36.14 |    13.02 |     6.07 |     5.69 |  1697.93
+PASS R cycle 7: 69/69 painted, alpha=True, max gap 41.6 ms, p99 41.3 ms, gaps >100ms 0
+R.7.idle                                  169.47 |   148.89 |   104.69 |    36.14 |    13.02 |      N/A |     0.00 |  1709.90
+R.8.play_mean                             187.19 |   167.28 |   122.41 |    39.52 |    13.02 |     3.93 |     5.40 |  1672.67
+R.8.play_max                              187.33 |   167.28 |   122.55 |    39.52 |    13.02 |     4.54 |     6.19 |  1678.39
+PASS R cycle 8: 69/69 painted, alpha=True, max gap 42.0 ms, p99 41.7 ms, gaps >100ms 0
+R.8.idle                                  169.64 |   148.80 |   104.86 |    39.52 |    13.02 |      N/A |     0.00 |  1684.66
+R.9.play_mean                             187.47 |   167.83 |   122.69 |    42.89 |    13.02 |     4.01 |     5.62 |  1641.04
+R.9.play_max                              187.61 |   167.83 |   122.83 |    42.89 |    13.02 |     5.05 |     5.76 |  1643.82
+PASS R cycle 9: 69/69 painted, alpha=True, max gap 41.7 ms, p99 41.6 ms, gaps >100ms 0
+R.9.idle                                  169.94 |   148.84 |   105.16 |    42.89 |    13.02 |      N/A |     0.00 |  1652.44
+R.10.play_mean                            187.72 |   167.83 |   122.94 |    46.27 |    13.02 |     5.00 |     7.06 |  1628.96
+R.10.play_max                             187.86 |   167.83 |   123.07 |    46.27 |    13.02 |     5.80 |     7.87 |  1629.73
+PASS R cycle 10: 69/69 painted, alpha=True, max gap 42.8 ms, p99 42.7 ms, gaps >100ms 0
+R.10.idle                                 171.10 |   149.86 |   106.32 |    46.27 |    13.02 |      N/A |     0.00 |  1647.93
+R.11.play_mean                            187.94 |   167.26 |   123.16 |    49.64 |    13.02 |     4.53 |     6.65 |  1631.75
+R.11.play_max                             188.04 |   167.26 |   123.26 |    49.64 |    13.02 |     5.06 |     7.28 |  1634.97
+PASS R cycle 11: 69/69 painted, alpha=True, max gap 43.6 ms, p99 42.6 ms, gaps >100ms 0
+R.11.idle                                 169.54 |   148.01 |   104.76 |    49.64 |    13.02 |      N/A |     0.00 |  1642.78
+R.12.play_mean                            188.18 |   167.25 |   123.40 |    53.02 |    13.02 |     3.96 |     6.73 |  1627.96
+R.12.play_max                             188.28 |   167.25 |   123.50 |    53.02 |    13.02 |     5.73 |     7.38 |  1629.95
+PASS R cycle 12: 69/69 painted, alpha=True, max gap 43.3 ms, p99 42.6 ms, gaps >100ms 0
+R.12.idle                                 170.68 |   148.89 |   105.89 |    53.02 |    13.02 |      N/A |     0.00 |  1640.11
+R.13.play_mean                            188.41 |   167.25 |   123.63 |    56.39 |    13.02 |     4.74 |     6.85 |  1625.84
+R.13.play_max                             188.52 |   167.25 |   123.73 |    56.39 |    13.02 |     5.65 |     7.53 |  1626.07
+PASS R cycle 13: 69/69 painted, alpha=True, max gap 41.6 ms, p99 40.7 ms, gaps >100ms 0
+R.13.idle                                 170.89 |   148.86 |   106.11 |    56.39 |    13.02 |      N/A |     0.00 |  1641.79
+R.14.play_mean                            188.67 |   167.17 |   123.89 |    59.77 |    13.02 |     4.90 |     6.54 |  1645.33
+R.14.play_max                             188.79 |   167.25 |   124.01 |    59.77 |    13.02 |     5.80 |     7.51 |  1652.06
+PASS R cycle 14: 69/69 painted, alpha=True, max gap 41.8 ms, p99 40.7 ms, gaps >100ms 0
+R.14.idle                                 171.20 |   148.88 |   106.42 |    59.77 |    13.02 |      N/A |     0.00 |  1662.09
+R.15.play_mean                            188.93 |   167.14 |   124.15 |    63.14 |    13.02 |     4.64 |     7.40 |  1647.81
+R.15.play_max                             189.07 |   167.14 |   124.29 |    63.14 |    13.02 |     5.55 |     7.84 |  1648.94
+PASS R cycle 15: 69/69 painted, alpha=True, max gap 41.8 ms, p99 41.7 ms, gaps >100ms 0
+R.15.idle                                 171.46 |   148.99 |   106.68 |    63.14 |    13.02 |      N/A |     0.00 |  1660.56
+R.16.play_mean                            189.18 |   168.01 |   124.40 |    66.52 |    13.02 |     4.32 |     6.52 |  1663.86
+R.16.play_max                             189.32 |   168.01 |   124.54 |    66.52 |    13.02 |     5.95 |     7.80 |  1664.23
+PASS R cycle 16: 69/69 painted, alpha=True, max gap 43.6 ms, p99 42.3 ms, gaps >100ms 0
+R.16.idle                                 171.72 |   149.03 |   106.94 |    66.52 |    13.02 |      N/A |     0.00 |  1665.01
+R.17.play_mean                            189.94 |   168.02 |   125.16 |    69.89 |    13.02 |     4.38 |     7.27 |  1645.43
+R.17.play_max                             190.00 |   168.02 |   125.22 |    69.89 |    13.02 |     5.36 |     7.52 |  1646.35
+PASS R cycle 17: 69/69 painted, alpha=True, max gap 41.6 ms, p99 41.1 ms, gaps >100ms 0
+R.17.idle                                 171.81 |   148.96 |   107.03 |    69.89 |    13.02 |      N/A |     0.00 |  1662.55
+R.18.play_mean                            189.99 |   168.02 |   125.21 |    73.27 |    13.02 |     5.10 |     6.49 |  1642.76
+R.18.play_max                             190.02 |   168.02 |   125.23 |    73.27 |    13.02 |     6.32 |     7.36 |  1644.06
+PASS R cycle 18: 69/69 painted, alpha=True, max gap 42.6 ms, p99 42.2 ms, gaps >100ms 0
+R.18.idle                                 171.83 |   148.89 |   107.05 |    73.27 |    13.02 |      N/A |     0.00 |  1651.06
+R.19.play_mean                            190.05 |   168.02 |   125.27 |    76.64 |    13.02 |     4.53 |     6.43 |  1635.02
+R.19.play_max                             190.07 |   168.02 |   125.29 |    76.64 |    13.02 |     6.48 |     7.66 |  1637.00
+PASS R cycle 19: 69/69 painted, alpha=True, max gap 42.1 ms, p99 41.7 ms, gaps >100ms 0
+R.19.idle                                 171.89 |   149.59 |   107.11 |    76.64 |    13.02 |      N/A |     0.00 |  1649.70
+R.20.play_mean                            189.76 |   167.28 |   124.97 |    80.02 |    13.02 |     4.53 |     7.35 |  1664.12
+R.20.play_max                             189.78 |   167.28 |   125.00 |    80.02 |    13.02 |     5.80 |     8.07 |  1730.81
+PASS R cycle 20: 69/69 painted, alpha=True, max gap 41.3 ms, p99 41.0 ms, gaps >100ms 0
+R.20.idle                                 171.89 |   149.04 |   107.10 |    80.02 |    13.02 |      N/A |     0.00 |  1753.71
+R.idle_5s                                 171.89 |   149.04 |   107.10 |    80.02 |    13.02 |      N/A |     0.00 |  1753.05
+R.idle_30s                                171.78 |   149.04 |   106.99 |    80.02 |    13.02 |      N/A |     0.00 |  1584.77
+R.idle_60s                                171.48 |   148.95 |   106.69 |    80.02 |    13.02 |      N/A |     0.00 |  1626.07
+R.released                                117.53 |    99.09 |    52.62 |    77.73 |    10.02 |      N/A |     0.00 |  1698.76
+R worker exit 0
+Available after process 1814.6 MiB
+PASS R
+
+IDLE TREND MiB. R retains the hidden window until released. Slope is least squares MiB/cycle, not a leak verdict.
+D WS: 1=86.92 10=87.29 20=86.75 slope=-0.005 last10=-0.097
+D Private: 1=63.31 10=63.12 20=62.58 slope=-0.031 last10=-0.101
+D USS: 1=32.91 10=33.23 20=32.61 slope=-0.009 last10=-0.104
+D dedicated N/A
+D shared N/A
+D idle 60s minus 1s                        -2.35 |    -0.40 |    -2.36 |      N/A |      N/A |      N/A |      N/A |   -65.04
+D released minus idle 60s                  -1.02 |     0.00 |    -1.02 |      N/A |      N/A |      N/A |      N/A |    22.60
+D released minus imports                   12.16 |     1.54 |    -1.22 |      N/A |      N/A |      N/A |      N/A |   -30.56
+F WS: 1=125.61 10=129.75 20=130.27 slope=+0.198 last10=-0.069
+F Private: 1=97.88 10=103.74 20=104.25 slope=+0.210 last10=+0.073
+F USS: 1=54.71 10=56.43 20=56.95 slope=+0.064 last10=-0.069
+F dedicated: 1=13.59 10=43.96 20=77.72 slope=+3.375 last10=+3.375
+F shared: 1=9.02 10=9.02 20=9.02 slope=+0.000 last10=+0.000
+F idle 60s minus 1s                        -4.62 |    -9.57 |    -4.62 |     0.00 |     0.00 |      N/A |     0.00 |    48.54
+F released minus idle 60s                  -0.12 |     0.00 |    -0.12 |     0.00 |     0.00 |      N/A |     0.00 |     1.14
+F released minus imports                   54.89 |    34.80 |    22.36 |      N/A |      N/A |      N/A |      N/A |    48.41
+R WS: 1=166.73 10=171.10 20=171.89 slope=+0.290 last10=+0.220
+R Private: 1=147.64 10=149.86 20=149.04 slope=+0.084 last10=+0.088
+R USS: 1=101.97 10=106.32 20=107.10 slope=+0.289 last10=+0.220
+R dedicated: 1=15.88 10=46.27 20=80.02 slope=+3.375 last10=+3.375
+R shared: 1=12.02 10=13.02 20=13.02 slope=+0.048 last10=+0.000
+R idle 60s minus 1s                        -0.41 |    -0.09 |    -0.41 |     0.00 |     0.00 |      N/A |     0.00 |  -127.64
+R released minus idle 60s                 -53.95 |   -49.85 |   -54.06 |    -2.29 |    -2.99 |      N/A |     0.00 |    72.68
+R released minus imports                   48.27 |    40.23 |    24.16 |      N/A |      N/A |      N/A |      N/A |    14.38
+ΣΥΝΟΛΟ 3/3 ['D', 'F', 'R'] / notes []

@@ -1,0 +1,19 @@
+﻿School Intercom • Animation Benchmark 1.2
+2026-12-12 16:06:55.347868
+Windows-11-10.0.26300-SP0
+CPU AMD Ryzen 5 5500U with Radeon Graphics          / 12 logical
+GPU / driver: AMD Radeon(TM) Graphics / 31.0.12018.5
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+PyAV 16.1.0, Qt 6.8.3, FFmpeg {'libavutil': (60, 8, 100), 'libavcodec': (62, 11, 100), 'libavformat': (62, 3, 100), 'libavdevice': (62, 1, 100), 'libavfilter': (11, 4, 100), 'libswscale': (9, 1, 100), 'libswresample': (6, 1, 100)}
+Window 1600x900 DPR 1.0
+bear.webm 960x528 28.8 fps / CPU libvpx-vp9 RGBA / 5 frames / OpenGL
+SpectrumGL + FFT / original music 48 kHz mono / waveOut / FFT 16 kHz
+CPU (% total), RSS and GPU (busiest process engine): mean / max, sampled every second
+PASS: >=98% video frames painted, >=28.5 spectrum fps, valid audio clock, FFT motion and framebuffer changes, no decoder/GL error. FPS counts paintGL, not physical display.
+Full run
+Spectrum framebuffer motion: PASS
+PASS   Αδράνεια    15.00s   |   CPU 0.12 / 0.13 %   |   RSS 285.33 / 289.15 MiB   |   GPU 0.33 / 0.36 %
+PASS   Αρκουδάκι    60.00s   |   CPU 9.93 / 12.16 %   |   RSS 274.09 / 317.33 MiB   |   GPU 11.09 / 12.42 %   |   Video max gap 123.4 ms, p99 40.2 ms, gaps >100ms 1   |   Video 28.75 FPS / decoded 1732 / painted 1725 / expected 1729 / dropped 4 / alpha True 
+PASS   Φάσμα    60.00s   |   CPU 5.66 / 6.77 %   |   RSS 244.44 / 245.99 MiB   |   GPU 11.68 / 14.64 %   |   Spectrum max gap 57.8 ms, p99 37.0 ms, gaps >100ms 0   |   FFT changes 1763/1799 / audio clock 59.96s    |   Spectrum 30.00 FPS
+PASS   Αρκουδάκι + Φάσμα    60.00s   |   CPU 12.86 / 28.03 %   |   RSS 254.44 / 268.27 MiB   |   GPU 15.31 / 44.69 %   |   Video max gap 93.0 ms, p99 42.8 ms, gaps >100ms 0   |   Video 28.70 FPS / decoded 1732 / painted 1722 / expected 1729 / dropped 7 / alpha True    |   Spectrum max gap 97.5 ms, p99 40.9 ms, gaps >100ms 0   |   FFT changes 1767/1794 / audio clock 59.54s    |   Spectrum 29.87 FPS
+ΣΥΝΟΛΟ 4/4

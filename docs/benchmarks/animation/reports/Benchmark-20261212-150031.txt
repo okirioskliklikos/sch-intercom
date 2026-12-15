@@ -1,0 +1,18 @@
+﻿School Intercom • Animation Benchmark 1.1
+2026-12-12 15:00:34.298758
+Windows-10-10.0.19045-SP0
+CPU Intel(R) Core(TM) i7-6700HQ CPU @ 2.60GHz / 3 logical
+GPU / driver: VirtualBox Graphics Adapter (WDDM) / 7.2.14.24565
+OpenGL {'vendor': 'Mesa', 'renderer': 'SVGA3D; build: RELEASE;  ', 'version': '4.1 (Compatibility Profile) Mesa 24.0.2', 'es': False}
+PyAV 16.1.0, Qt 6.8.3, FFmpeg {'libavutil': (60, 8, 100), 'libavcodec': (62, 11, 100), 'libavformat': (62, 3, 100), 'libavdevice': (62, 1, 100), 'libavfilter': (11, 4, 100), 'libswscale': (9, 1, 100), 'libswresample': (6, 1, 100)}
+Window 1120x630 DPR 1.0
+bear.webm 960x528 28.8 fps / CPU libvpx-vp9 RGBA / 5 frames / OpenGL
+SpectrumGL + FFT / synthetic PCM, no audio output
+CPU (% total), RSS and GPU (busiest process engine): mean / max, sampled every second
+PASS: >=98% video frames painted, >=28.5 spectrum fps, no decoder/GL error. FPS counts paintGL, not physical display.
+Full run
+PASS   Αδράνεια    15.10s   |   CPU 0.56 / 1.57 %   |   RSS 125.01 / 127.41 MiB   |   GPU N/A
+PASS   Αρκουδάκι    60.00s   |   CPU 14.43 / 23.97 %   |   RSS 147.50 / 147.94 MiB   |   GPU N/A   |   Video 28.68 FPS / decoded 1732 / painted 1721 / expected 1729 / dropped 8 / alpha True 
+PASS   Φάσμα    60.00s   |   CPU 5.77 / 9.53 %   |   RSS 128.43 / 129.01 MiB   |   GPU N/A   |   Spectrum 30.00 FPS
+PASS   Αρκουδάκι + Φάσμα    60.01s   |   CPU 23.75 / 38.53 %   |   RSS 144.85 / 145.09 MiB   |   GPU N/A   |   Video 28.50 FPS / decoded 1732 / painted 1710 / expected 1729 / dropped 19 / alpha True    |   Spectrum 29.68 FPS
+ΣΥΝΟΛΟ 4/4

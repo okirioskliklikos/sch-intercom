@@ -1,0 +1,134 @@
+﻿School Intercom • Memory Benchmark 1.4
+Windows-11-10.0.26300-SP0 / AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD / 12 logical
+GPU AMD Radeon(TM) Graphics / 31.0.12018.5
+MiB per worker, monitor excluded. WS, private commit, USS, GPU dedicated/shared. N/A unavailable. Playback samples ~0.5 s.
+Standalone surrogate, not production Client. No forced working set trim.
+
+A  Control, no PyAV or FFmpeg
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared
+A.python                                   20.08 |    10.01 |     8.30 |      N/A |      N/A
+A.numpy                                    32.22 |   373.31 |    18.07 |      N/A |      N/A
+A.qt_widgets                               44.02 |   379.33 |    23.02 |      N/A |      N/A
+A.qt_app                                   53.79 |   380.80 |    24.05 |      N/A |      N/A
+A.plain_window                             69.55 |   385.39 |    28.37 |      N/A |      N/A
+A.before_av                                73.26 |   386.05 |    28.81 |      N/A |      N/A
+A.after_av                                 73.26 |   386.05 |    28.81 |      N/A |      N/A
+A.scene_import                             75.64 |   387.84 |    30.62 |      N/A |      N/A
+GL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+A.gl_probe                                101.69 |   417.15 |    47.78 |     1.79 |     6.90
+A.gl_empty                                182.38 |   539.17 |   119.99 |    27.47 |    17.35
+A.gl_empty_released                       157.10 |   491.29 |    94.55 |    20.55 |    17.34
+A.common_widgets                          194.66 |   545.88 |   129.14 |    28.49 |    18.35
+A.common_music                            203.84 |   555.08 |   138.32 |    28.49 |    18.35
+A.common_mean                             195.17 |   556.82 |   121.73 |    28.49 |    17.96
+A.common_max                              218.64 |   560.87 |   151.19 |    28.50 |    18.35
+common spectrum paints=452 audio=14.94s 
+A.common_active                           166.98 |   555.16 |    90.04 |    28.49 |    17.89
+A.common_released                         146.43 |   495.73 |    75.11 |    21.57 |    17.89
+A.common_plus1                            146.43 |   495.73 |    75.12 |    21.57 |    17.89
+A.common_plus5                            146.43 |   488.74 |    75.13 |    21.57 |    15.66
+A.common_plus15                           144.21 |   486.50 |    72.90 |    21.57 |    15.66
+A.common_plus30                           144.27 |   486.50 |    72.96 |    21.57 |    15.66
+A.window_closed                           112.78 |   427.75 |    43.59 |    14.62 |    10.02
+A worker exit 0
+
+B  PyAV + FFmpeg
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared
+B.python                                   19.88 |     9.82 |     8.11 |      N/A |      N/A
+B.numpy                                    32.11 |   373.28 |    17.96 |      N/A |      N/A
+B.qt_widgets                               44.07 |   379.18 |    23.08 |      N/A |      N/A
+B.qt_app                                   53.89 |   380.39 |    24.13 |      N/A |      N/A
+B.plain_window                             69.39 |   385.45 |    28.46 |      N/A |      N/A
+B.before_av                                73.17 |   386.12 |    28.99 |      N/A |      N/A
+B.cache_verified                           74.52 |   386.99 |    30.30 |      N/A |      N/A
+B.ffmpeg_dlls                              77.17 |   413.46 |    30.88 |      N/A |      N/A
+B.after_av                                 83.58 |   414.99 |    32.30 |      N/A |      N/A
+B.scene_import                             85.19 |   416.52 |    33.42 |      N/A |      N/A
+GL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+B.gl_probe                                111.11 |   445.66 |    50.45 |     1.79 |     6.90
+B.gl_empty                                182.02 |   563.86 |   119.39 |    27.47 |    17.35
+B.gl_empty_released                       156.69 |   516.32 |    93.89 |    20.55 |    17.35
+B.common_widgets                          194.31 |   571.11 |   128.61 |    28.49 |    18.35
+B.common_music                            203.49 |   580.31 |   137.79 |    28.49 |    18.35
+B.common_mean                             216.42 |   582.11 |   148.80 |    28.49 |    18.25
+B.common_max                              219.11 |   586.34 |   151.48 |    28.50 |    18.35
+common spectrum paints=452 audio=14.95s 
+B.common_active                           219.11 |   583.34 |   151.48 |    28.50 |    17.89
+B.common_released                         178.66 |   524.27 |   111.00 |    21.57 |    17.89
+B.common_plus1                            178.66 |   524.27 |   111.00 |    21.57 |    17.89
+B.common_plus5                            175.96 |   514.58 |   108.31 |    21.57 |    15.66
+B.common_plus15                           173.73 |   512.34 |   106.07 |    21.57 |    15.66
+B.common_plus30                           173.73 |   512.34 |   106.07 |    21.57 |    15.66
+B.bear_widgets                            213.05 |   577.29 |   139.02 |    32.50 |    18.05
+B.bear_queue_shader                       227.42 |   589.14 |   151.05 |    32.50 |    18.05
+B.bear_mean                               245.61 |   591.19 |   169.29 |    32.50 |    16.03
+B.bear_max                                246.82 |   592.82 |   170.43 |    32.50 |    18.05
+bear video painted=432 alpha=True  
+B.bear_active                             246.82 |   591.15 |   170.43 |    32.50 |    15.66
+B.bear_released                           192.07 |   528.39 |   115.68 |    25.57 |    17.79
+B.bear_plus1                              192.19 |   528.39 |   115.80 |    25.57 |    17.79
+B.bear_plus5                              189.97 |   521.25 |   113.59 |    25.57 |    15.66
+B.both1_widgets                           251.50 |   629.70 |   175.11 |    33.38 |    19.05
+B.both1_music                             260.68 |   638.89 |   184.29 |    33.38 |    19.05
+B.both1_queue_shader                      271.30 |   648.72 |   194.91 |    33.38 |    19.05
+B.both1_mean                              297.19 |   658.60 |   220.79 |    33.38 |    19.37
+B.both1_max                               299.99 |   660.61 |   223.59 |    33.38 |    19.90
+both1 video painted=576 alpha=True  
+both1 spectrum paints=602 audio=19.96s 
+B.both1_active                            299.99 |   659.64 |   223.59 |    33.38 |    19.90
+B.both1_released                          197.06 |   537.54 |   120.66 |    30.60 |    19.79
+B.both1_plus1                             197.06 |   537.54 |   120.66 |    30.60 |    19.79
+B.both1_plus5                             194.93 |   530.54 |   118.54 |    30.59 |    17.66
+B.both1_plus15                            192.70 |   528.36 |   116.30 |    30.59 |    17.66
+B.both1_plus30                            192.74 |   528.36 |   116.34 |    30.59 |    17.66
+B.both2_widgets                           252.51 |   637.18 |   176.11 |    33.39 |    20.05
+B.both2_music                             261.70 |   646.38 |   185.30 |    33.39 |    20.05
+B.both2_queue_shader                      272.16 |   656.43 |   195.75 |    33.39 |    20.05
+B.both2_mean                              297.93 |   660.31 |   221.59 |    33.39 |    19.90
+B.both2_max                               301.63 |   665.46 |   225.22 |    33.39 |    19.90
+both2 video painted=576 alpha=True  
+both2 spectrum paints=602 audio=19.96s 
+B.both2_active                            299.16 |   659.08 |   222.75 |    33.39 |    19.90
+B.both2_released                          195.18 |   540.36 |   118.77 |    30.60 |    19.79
+B.both2_plus1                             195.18 |   540.36 |   118.77 |    30.60 |    19.79
+B.both2_plus5                             195.18 |   530.56 |   118.77 |    30.59 |    17.66
+B.both2_plus15                            192.95 |   528.31 |   116.54 |    30.59 |    17.66
+B.both2_plus30                            187.09 |   528.39 |   110.68 |    30.59 |    17.66
+B.window_closed                           128.80 |   468.82 |    52.37 |    23.65 |    12.02
+B worker exit 0
+
+DIFFERENCES in MiB (signed, columns as above)
+A NumPy                                    12.14 |   363.30 |     9.77 |      N/A |      N/A
+A Qt imports                               11.80 |     6.02 |     4.95 |      N/A |      N/A
+A QApplication                              9.77 |     1.47 |     1.02 |      N/A |      N/A
+A plain window                             15.76 |     4.59 |     4.32 |      N/A |      N/A
+A AV complete vs before                     0.00 |     0.00 |     0.00 |      N/A |      N/A
+A GL context probe                         26.05 |    29.31 |    17.16 |      N/A |      N/A
+A empty GL                                 80.69 |   122.02 |    72.21 |    25.68 |    10.45
+A spectrum widget + shader                 37.56 |    54.59 |    34.60 |     7.94 |     1.01
+A music data                                9.18 |     9.20 |     9.18 |     0.00 |     0.00
+A common active minus settled              22.71 |    68.66 |    17.08 |     6.92 |     2.24
+B NumPy                                    12.23 |   363.46 |     9.86 |      N/A |      N/A
+B Qt imports                               11.96 |     5.90 |     5.11 |      N/A |      N/A
+B QApplication                              9.82 |     1.21 |     1.05 |      N/A |      N/A
+B plain window                             15.49 |     5.07 |     4.33 |      N/A |      N/A
+B FFmpeg DLLs after verification            2.65 |    26.47 |     0.59 |      N/A |      N/A
+B PyAV import after DLLs                    6.41 |     1.54 |     1.42 |      N/A |      N/A
+B AV complete vs before                    10.41 |    28.88 |     3.31 |      N/A |      N/A
+B GL context probe                         25.92 |    29.14 |    17.03 |      N/A |      N/A
+B empty GL                                 70.91 |   118.20 |    68.94 |    25.68 |    10.45
+B spectrum widget + shader                 37.62 |    54.79 |    34.72 |     7.94 |     1.00
+B music data                                9.18 |     9.20 |     9.18 |     0.00 |     0.00
+B video queue + shader                     14.37 |    11.85 |    12.04 |     0.00 |     0.00
+B common active minus settled              45.38 |    71.00 |    45.41 |     6.93 |     2.24
+B bear active minus settled                56.84 |    69.89 |    56.84 |     6.92 |     0.00
+B both1 active minus settled              107.25 |   131.29 |   107.25 |     2.79 |     2.25
+B both2 active minus settled              112.07 |   130.69 |   112.07 |     2.80 |     2.25
+B-A before_av                              -0.09 |     0.07 |     0.18 |      N/A |      N/A
+B-A after_av                               10.32 |    28.95 |     3.49 |      N/A |      N/A
+B-A common_mean                            21.24 |    25.29 |    27.07 |    -0.00 |     0.29
+B-A common_plus30                          29.46 |    25.84 |    33.11 |     0.00 |     0.00
+B residual after video vs spectrum         13.36 |    16.05 |     4.61 |     9.02 |     2.00
+B settled cycle 2 minus cycle 1            -5.65 |     0.04 |    -5.66 |     0.00 |     0.00
+B closed window vs pre-GL                  43.61 |    52.30 |    18.95 |      N/A |      N/A
+RESULT ['PASS A', 'PASS B']

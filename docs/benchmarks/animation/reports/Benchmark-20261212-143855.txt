@@ -1,0 +1,16 @@
+﻿School Intercom • Animation Benchmark 1.1
+2026-12-12 14:38:57.008406
+Windows-10-10.0.19045-SP0
+CPU Intel(R) Core(TM) i7-6700HQ CPU @ 2.60GHz / 3 logical
+GPU / driver: VirtualBox Graphics Adapter (WDDM) / 6.1.16.40961
+OpenGL {'vendor': 'VMware, Inc.', 'renderer': 'Gallium 0.4 on llvmpipe (LLVM 3.6, 256 bits)', 'version': '3.0 Mesa 11.2.2', 'es': False}
+PyAV 16.1.0, Qt 6.8.3, FFmpeg {'libavutil': (60, 8, 100), 'libavcodec': (62, 11, 100), 'libavformat': (62, 3, 100), 'libavdevice': (62, 1, 100), 'libavfilter': (11, 4, 100), 'libswscale': (9, 1, 100), 'libswresample': (6, 1, 100)}
+Window 1120x630 DPR 1.0
+bear.webm 960x528 28.8 fps / CPU libvpx-vp9 RGBA / 5 frames / OpenGL
+SpectrumGL + FFT / synthetic PCM, no audio output
+CPU (% total), RSS and GPU (busiest process engine): mean / max, sampled every second
+PASS: >=98% video frames painted, >=28.5 spectrum fps, no decoder/GL error. FPS counts paintGL, not physical display.
+Full run
+FAIL OpenGL unavailable or software renderer
+First frame: PASS
+Μόνο στατική εικόνα • Δεν ολοκληρώθηκαν οι δοκιμές OpenGL

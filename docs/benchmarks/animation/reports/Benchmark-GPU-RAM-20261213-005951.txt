@@ -1,0 +1,273 @@
+﻿School Intercom • GPU Memory Benchmark 1.8.1
+Windows-11-10.0.26300-SP0 / AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD / 12 logical
+GPU AMD Radeon(TM) Graphics / 31.0.12018.5
+MiB per worker, monitor excluded. WS, private commit, USS, GPU dedicated/shared. N/A unavailable. Playback samples ~0.5 s.
+Standalone surrogate, not production Client. No forced working set trim.
+AC connected: yes
+GPU % = busiest worker engine, CPU % = worker / logical CPUs. VP9 PTS clock + 30Hz audio-driven spectrum. waveOut timestamps do not measure speaker latency.
+Total system RAM 7514.6 MiB. Available is system-wide and noisy. Never add WS, USS and GPU allocations.
+Points: median of five samples. Playback rows: mean / maximum. Delta: positive Available = more free memory.
+Context includes Qt window and swap buffers. Shaders include vertex buffers. GPU allocations may be deferred until drawing.
+Three cycles per process, 13 s video + 15 s combined. Decoder libvpx-vp9. Four queued frames plus display.
+Available before process 1719.0 MiB
+
+D  QPainter
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %    | Available MiB
+D.python                                   20.59 |    11.15 |     8.52 |      N/A |      N/A |      N/A |      N/A |  1702.04
+D.numpy                                    31.48 |    19.35 |    17.35 |      N/A |      N/A |      N/A |      N/A |  1705.40
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+D.qt                                       53.27 |    26.88 |    23.44 |      N/A |      N/A |      N/A |      N/A |  1710.70
+D.imports                                  69.51 |    59.07 |    28.71 |      N/A |      N/A |      N/A |      N/A |  1696.57
+D.1.shell                                  83.38 |    62.33 |    32.52 |      N/A |      N/A |      N/A |      N/A |  1702.83
+D.1.canvas                                 83.43 |    62.33 |    32.52 |      N/A |      N/A |      N/A |      N/A |  1703.07
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+D.1.ready                                  83.89 |    62.66 |    32.84 |      N/A |      N/A |      N/A |      N/A |  1707.36
+D.1.queue_ready                           102.41 |    79.37 |    49.02 |      N/A |      N/A |      N/A |      N/A |  1698.88
+D.1.first_frame                           103.13 |    79.92 |    49.54 |      N/A |      N/A |      N/A |      N/A |  1702.02
+PASS first frame, foreground and red background
+D.1.video_mean                            107.55 |    84.13 |    53.65 |      N/A |      N/A |     2.45 |      N/A |  1713.21
+D.1.video_max                             109.30 |    86.37 |    55.24 |      N/A |      N/A |     3.79 |      N/A |  1721.33
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 39.2 ms, p99 38.2 ms, gaps >100ms 0, loop gaps ms [35.0], alpha True
+D.1.both_mean                             127.48 |   102.28 |    70.69 |      N/A |      N/A |     7.98 |      N/A |  1639.72
+D.1.both_max                              128.33 |   103.06 |    71.98 |      N/A |      N/A |    12.87 |      N/A |  1689.35
+both video 27.52 fps, painted 414, due 414, missed 0 (10ms end margin), max gap 51.9 ms, p99 46.5 ms, gaps >100ms 0, loop gaps ms [32.8], alpha True
+waveOut submit 629.6 ms; first advancing clock 0.6643530000001192 s; first shape 1.664911600000778 s; pulse (id, elapsed ms, position ms) [(1, 1664, 1017), (2, 2664, 2018), (3, 3666, 3019)]
+audio 14.960s / 15.046s, spectrum updates 29.84/s, 
+D.1.decoder_closed                         93.01 |    67.91 |    36.64 |      N/A |      N/A |      N/A |      N/A |  1655.95
+D.1.surface_closed                         93.03 |    67.91 |    36.64 |      N/A |      N/A |      N/A |      N/A |  1681.46
+D.1.closed_1s                              89.59 |    64.39 |    33.12 |      N/A |      N/A |      N/A |      N/A |  1678.25
+D.1.closed_5s                              89.59 |    64.39 |    33.12 |      N/A |      N/A |      N/A |      N/A |  1674.30
+PASS cycle 1 completed
+D.2.shell                                  92.32 |    67.11 |    35.84 |      N/A |      N/A |      N/A |      N/A |  1673.11
+D.2.canvas                                 92.33 |    67.12 |    35.85 |      N/A |      N/A |      N/A |      N/A |  1672.21
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+D.2.ready                                  92.35 |    67.14 |    35.87 |      N/A |      N/A |      N/A |      N/A |  1673.10
+D.2.queue_ready                           108.25 |    82.91 |    51.77 |      N/A |      N/A |      N/A |      N/A |  1666.96
+D.2.first_frame                           108.25 |    82.91 |    51.77 |      N/A |      N/A |      N/A |      N/A |  1662.41
+PASS first frame, foreground and red background
+D.2.video_mean                            112.01 |    87.34 |    55.72 |      N/A |      N/A |     2.34 |      N/A |  1675.68
+D.2.video_max                             113.51 |    89.42 |    57.77 |      N/A |      N/A |     4.17 |      N/A |  1689.74
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 38.8 ms, p99 38.5 ms, gaps >100ms 0, loop gaps ms [35.3], alpha True
+D.2.both_mean                             128.35 |   103.46 |    71.89 |      N/A |      N/A |     7.76 |      N/A |  1601.99
+D.2.both_max                              128.59 |   104.07 |    73.99 |      N/A |      N/A |    13.02 |      N/A |  1637.71
+both video 27.54 fps, painted 415, due 415, missed 0 (10ms end margin), max gap 48.0 ms, p99 46.1 ms, gaps >100ms 0, loop gaps ms [33.1], alpha True
+waveOut submit 425.4 ms; first advancing clock 0.4596359000024677 s; first shape 1.4599770000022545 s; pulse (id, elapsed ms, position ms) [(1, 1460, 1021), (2, 2461, 2021), (3, 3460, 3020)]
+audio 14.963s / 15.067s, spectrum updates 29.80/s, 
+D.2.decoder_closed                         94.25 |    68.59 |    37.77 |      N/A |      N/A |      N/A |      N/A |  1640.16
+D.2.surface_closed                         94.25 |    68.59 |    37.77 |      N/A |      N/A |      N/A |      N/A |  1640.17
+D.2.closed_1s                              91.56 |    65.89 |    35.07 |      N/A |      N/A |      N/A |      N/A |  1636.07
+D.2.closed_5s                              91.56 |    65.89 |    35.07 |      N/A |      N/A |      N/A |      N/A |  1625.02
+PASS cycle 2 completed
+D.3.shell                                  94.26 |    68.59 |    37.77 |      N/A |      N/A |      N/A |      N/A |  1618.91
+D.3.canvas                                 94.26 |    68.59 |    37.77 |      N/A |      N/A |      N/A |      N/A |  1620.42
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+D.3.ready                                  94.26 |    68.59 |    37.77 |      N/A |      N/A |      N/A |      N/A |  1620.11
+D.3.queue_ready                           109.06 |    83.92 |    52.57 |      N/A |      N/A |      N/A |      N/A |  1607.47
+D.3.first_frame                           109.06 |    83.92 |    52.57 |      N/A |      N/A |      N/A |      N/A |  1607.04
+PASS first frame, foreground and red background
+D.3.video_mean                            112.78 |    87.53 |    56.43 |      N/A |      N/A |     2.17 |      N/A |  1610.14
+D.3.video_max                             113.02 |    87.69 |    58.16 |      N/A |      N/A |     3.53 |      N/A |  1616.25
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 38.3 ms, p99 37.9 ms, gaps >100ms 0, loop gaps ms [35.8], alpha True
+D.3.both_mean                             128.54 |   103.32 |    71.99 |      N/A |      N/A |     7.86 |      N/A |  1609.15
+D.3.both_max                              129.95 |   105.33 |    72.30 |      N/A |      N/A |    11.86 |      N/A |  1625.68
+both video 27.57 fps, painted 415, due 415, missed 0 (10ms end margin), max gap 51.7 ms, p99 45.9 ms, gaps >100ms 0, loop gaps ms [32.0], alpha True
+waveOut submit 416.3 ms; first advancing clock 0.45094690000041737 s; first shape 1.4514768999979424 s; pulse (id, elapsed ms, position ms) [(1, 1451, 1023), (2, 2452, 2024), (3, 3452, 3023)]
+audio 14.966s / 15.051s, spectrum updates 29.83/s, 
+D.3.decoder_closed                         93.39 |    67.63 |    36.89 |      N/A |      N/A |      N/A |      N/A |  1670.66
+D.3.surface_closed                         93.39 |    67.63 |    36.89 |      N/A |      N/A |      N/A |      N/A |  1669.83
+D.3.closed_1s                              89.76 |    63.98 |    33.26 |      N/A |      N/A |      N/A |      N/A |  1659.43
+D.3.closed_5s                              89.76 |    63.98 |    33.26 |      N/A |      N/A |      N/A |      N/A |  1672.56
+D.3.closed_30s                             89.25 |    63.95 |    32.75 |      N/A |      N/A |      N/A |      N/A |  1774.64
+PASS cycle 3 completed
+D worker exit 0
+Available after process 1830.2 MiB
+PASS D
+Available before process 1830.2 MiB
+
+F  QOpenGLWindow
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %    | Available MiB
+F.python                                   20.55 |    11.23 |     8.48 |      N/A |      N/A |      N/A |      N/A |  1831.15
+F.numpy                                    31.41 |    19.50 |    17.27 |      N/A |      N/A |      N/A |      N/A |  1846.54
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+F.qt                                       53.32 |    27.02 |    23.48 |      N/A |      N/A |      N/A |      N/A |  1835.46
+F.imports                                  70.82 |    59.92 |    30.02 |      N/A |      N/A |      N/A |      N/A |  1814.11
+F.1.shell                                  83.68 |    62.95 |    33.17 |      N/A |      N/A |      N/A |      N/A |  1807.25
+GL probe {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+F.1.gl_probe                              109.61 |    92.64 |    49.93 |     1.79 |     6.90 |      N/A |     0.00 |  1777.40
+F.1.context                               140.20 |   144.51 |    79.28 |    10.86 |    10.02 |      N/A |     0.00 |  1769.70
+OpenGL ['ATI Technologies Inc.', 'AMD Radeon(TM) Graphics', '4.6.0 Compatibility Profile Context 22.20.18.220726']
+F.1.shaders                               147.31 |   147.54 |    83.46 |    14.88 |    11.02 |      N/A |     0.00 |  1765.99
+F.1.textures                              147.51 |   147.54 |    83.48 |    14.88 |    11.02 |      N/A |     0.00 |  1765.46
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+F.1.ready                                 147.79 |   147.67 |    83.62 |    14.88 |    11.02 |      N/A |     0.00 |  1765.55
+F.1.queue_ready                           161.56 |   159.82 |    95.23 |    14.88 |    11.02 |      N/A |     0.00 |  1762.69
+F.1.first_frame                           173.57 |   161.71 |   100.62 |    15.88 |    12.02 |      N/A |     0.00 |  1770.40
+PASS first frame, foreground and red background
+F.1.video_mean                            200.86 |   173.58 |   127.26 |    15.89 |    16.02 |     2.89 |     4.58 |  1774.98
+F.1.video_max                             201.28 |   174.00 |   127.66 |    15.89 |    16.02 |     5.05 |     5.07 |  1819.51
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 39.8 ms, p99 38.6 ms, gaps >100ms 0, loop gaps ms [35.9], alpha True
+F.1.both_mean                             221.06 |   190.78 |   145.17 |    15.90 |    16.35 |     4.38 |     6.81 |  1778.79
+F.1.both_max                              222.78 |   191.80 |   146.88 |    15.90 |    17.02 |     6.83 |     7.99 |  1800.69
+both video 27.52 fps, painted 414, due 414, missed 0 (10ms end margin), max gap 42.0 ms, p99 41.9 ms, gaps >100ms 0, loop gaps ms [34.7], alpha True
+waveOut submit 453.4 ms; first advancing clock 0.4877113000002282 s; first shape 1.489714900002582 s; pulse (id, elapsed ms, position ms) [(1, 1489, 1022), (2, 2489, 2022), (3, 3489, 3021)]
+audio 14.954s / 15.042s, spectrum updates 29.85/s, 
+F.1.decoder_closed                        188.68 |   156.73 |   112.75 |    15.90 |    17.02 |      N/A |     0.00 |  1821.50
+F.1.gl_freed                              188.72 |   156.73 |   112.75 |    15.90 |    17.02 |      N/A |     0.00 |  1823.31
+F.1.surface_closed                        140.88 |   108.30 |    64.86 |    13.62 |    14.02 |      N/A |     0.00 |  1873.65
+F.1.closed_1s                             138.21 |   105.62 |    62.17 |    13.62 |    14.02 |      N/A |     0.00 |  1887.04
+F.1.closed_5s                             138.21 |   103.32 |    62.17 |    13.62 |    14.02 |      N/A |     0.00 |  1904.32
+PASS cycle 1 completed
+F.2.shell                                 140.92 |   106.03 |    64.88 |    13.62 |    14.02 |      N/A |     0.00 |  1896.88
+F.2.context                               168.25 |   158.61 |    92.21 |    22.68 |    17.02 |      N/A |     0.00 |  1867.08
+OpenGL ['ATI Technologies Inc.', 'AMD Radeon(TM) Graphics', '4.6.0 Compatibility Profile Context 22.20.18.220726']
+F.2.shaders                               171.00 |   161.41 |    94.95 |    22.68 |    17.02 |      N/A |     0.00 |  1866.23
+F.2.textures                              171.00 |   161.42 |    94.96 |    22.68 |    17.02 |      N/A |     0.00 |  1865.55
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+F.2.ready                                 171.00 |   161.42 |    94.96 |    22.68 |    17.02 |      N/A |     0.00 |  1864.21
+F.2.queue_ready                           182.37 |   168.66 |   106.32 |    22.68 |    17.02 |      N/A |     0.00 |  1852.14
+F.2.first_frame                           183.70 |   168.66 |   107.66 |    19.29 |    17.02 |      N/A |     0.00 |  1850.44
+PASS first frame, foreground and red background
+F.2.video_mean                            205.70 |   175.80 |   129.66 |    19.29 |    17.02 |     2.86 |     4.62 |  1844.71
+F.2.video_max                             206.27 |   176.62 |   130.23 |    19.29 |    17.02 |     4.54 |     5.03 |  1881.03
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 39.2 ms, p99 38.4 ms, gaps >100ms 0, loop gaps ms [36.0], alpha True
+F.2.both_mean                             222.51 |   191.78 |   145.94 |    19.29 |    17.02 |     4.17 |     6.95 |  1879.13
+F.2.both_max                              223.39 |   192.03 |   147.34 |    19.29 |    17.02 |     5.56 |     8.20 |  1915.60
+both video 27.52 fps, painted 414, due 414, missed 0 (10ms end margin), max gap 43.0 ms, p99 41.5 ms, gaps >100ms 0, loop gaps ms [34.9], alpha True
+waveOut submit 421.7 ms; first advancing clock 0.4568702000033227 s; first shape 1.4571460000006482 s; pulse (id, elapsed ms, position ms) [(1, 1457, 1022), (2, 2457, 2022), (3, 3457, 3023)]
+audio 14.956s / 15.044s, spectrum updates 29.84/s, 
+F.2.decoder_closed                        189.26 |   157.64 |   113.21 |    19.29 |    17.02 |      N/A |     0.00 |  1937.85
+F.2.gl_freed                              189.26 |   157.64 |   113.21 |    19.29 |    17.02 |      N/A |     0.00 |  1941.34
+F.2.surface_closed                        140.57 |   108.12 |    64.52 |    17.00 |    14.02 |      N/A |     0.00 |  1978.52
+F.2.closed_1s                             137.87 |   105.48 |    61.82 |    17.00 |    14.02 |      N/A |     0.00 |  1985.91
+F.2.closed_5s                             137.87 |   103.18 |    61.82 |    17.00 |    14.02 |      N/A |     0.00 |  1981.06
+PASS cycle 2 completed
+F.3.shell                                 140.57 |   105.88 |    64.52 |    17.00 |    14.02 |      N/A |     0.00 |  1977.68
+F.3.context                               168.44 |   159.17 |    92.39 |    26.05 |    17.02 |      N/A |     0.00 |  1953.21
+OpenGL ['ATI Technologies Inc.', 'AMD Radeon(TM) Graphics', '4.6.0 Compatibility Profile Context 22.20.18.220726']
+F.3.shaders                               171.09 |   161.93 |    95.04 |    26.05 |    17.02 |      N/A |     0.00 |  1973.16
+F.3.textures                              171.10 |   161.94 |    95.05 |    26.05 |    17.02 |      N/A |     0.00 |  1976.82
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+F.3.ready                                 171.10 |   161.94 |    95.05 |    26.05 |    17.02 |      N/A |     0.00 |  1973.26
+F.3.queue_ready                           182.46 |   168.87 |   106.41 |    26.05 |    17.02 |      N/A |     0.00 |  1963.43
+F.3.first_frame                           183.78 |   168.87 |   107.72 |    22.67 |    17.02 |      N/A |     0.00 |  1961.64
+PASS first frame, foreground and red background
+F.3.video_mean                            205.88 |   176.07 |   129.83 |    22.67 |    17.02 |     2.63 |     4.56 |  1960.03
+F.3.video_max                             206.23 |   176.24 |   130.18 |    22.67 |    17.02 |     3.79 |     4.95 |  1967.58
+video video 27.61 fps, painted 359, due 359, missed 0 (10ms end margin), max gap 38.9 ms, p99 38.6 ms, gaps >100ms 0, loop gaps ms [35.6], alpha True
+F.3.both_mean                             222.52 |   191.98 |   146.46 |    22.67 |    17.02 |     4.15 |     6.94 |  1946.02
+F.3.both_max                              223.29 |   192.25 |   147.22 |    22.67 |    17.02 |     6.38 |     7.99 |  1958.58
+both video 27.53 fps, painted 414, due 414, missed 0 (10ms end margin), max gap 43.0 ms, p99 41.5 ms, gaps >100ms 0, loop gaps ms [36.2], alpha True
+waveOut submit 430.2 ms; first advancing clock 0.4655335000024934 s; first shape 1.4662041000010504 s; pulse (id, elapsed ms, position ms) [(1, 1466, 1023), (2, 2465, 2023), (3, 3466, 3024)]
+audio 14.956s / 15.038s, spectrum updates 29.86/s, 
+F.3.decoder_closed                        191.74 |   159.59 |   115.69 |    22.67 |    17.02 |      N/A |     0.00 |  1962.80
+F.3.gl_freed                              191.74 |   159.59 |   115.69 |    22.67 |    17.02 |      N/A |     0.00 |  1962.50
+F.3.surface_closed                        143.91 |   111.19 |    67.85 |    20.37 |    14.02 |      N/A |     0.00 |  2008.74
+F.3.closed_1s                             141.20 |   108.56 |    65.14 |    20.37 |    14.02 |      N/A |     0.00 |  2015.15
+F.3.closed_5s                             141.20 |   106.26 |    65.14 |    20.37 |    14.02 |      N/A |     0.00 |  2013.96
+F.3.closed_30s                            140.18 |   102.99 |    64.12 |    20.37 |    14.02 |      N/A |     0.00 |  2006.98
+PASS cycle 3 completed
+F worker exit 0
+Available after process 2110.0 MiB
+PASS F
+
+CHANGE BY STAGE (MiB, percentage points)   WS | Private | USS | GPU ded. | GPU shared | CPU % | GPU % | Available
+D.1.canvas minus shell                      0.05 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |     0.24
+D.1.ready minus canvas                      0.46 |     0.34 |     0.32 |      N/A |      N/A |      N/A |      N/A |     4.29
+D.1.queue_ready minus ready                18.52 |    16.70 |    16.18 |      N/A |      N/A |      N/A |      N/A |    -8.48
+D.1.first_frame minus queue_ready           0.72 |     0.55 |     0.53 |      N/A |      N/A |      N/A |      N/A |     3.15
+D.1.video_mean minus first_frame            4.41 |     4.22 |     4.11 |      N/A |      N/A |      N/A |      N/A |    11.19
+D.1.both_mean minus video_mean             19.93 |    18.15 |    17.04 |      N/A |      N/A |     5.52 |      N/A |   -73.49
+D.1.decoder_closed minus both_mean        -34.47 |   -34.37 |   -34.06 |      N/A |      N/A |      N/A |      N/A |    16.23
+D.1.surface_closed minus decoder_closed     0.02 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    25.50
+D.1.closed_1s minus surface_closed         -3.43 |    -3.53 |    -3.51 |      N/A |      N/A |      N/A |      N/A |    -3.21
+D.1.closed_5s minus closed_1s               0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    -3.95
+D.1.closed vs imports                      20.08 |     5.31 |     4.41 |      N/A |      N/A |      N/A |      N/A |   -22.28
+D.2.canvas minus shell                      0.01 |     0.01 |     0.01 |      N/A |      N/A |      N/A |      N/A |    -0.89
+D.2.ready minus canvas                      0.02 |     0.03 |     0.02 |      N/A |      N/A |      N/A |      N/A |     0.89
+D.2.queue_ready minus ready                15.90 |    15.77 |    15.90 |      N/A |      N/A |      N/A |      N/A |    -6.13
+D.2.first_frame minus queue_ready           0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    -4.56
+D.2.video_mean minus first_frame            3.76 |     4.42 |     3.95 |      N/A |      N/A |      N/A |      N/A |    13.27
+D.2.both_mean minus video_mean             16.33 |    16.12 |    16.17 |      N/A |      N/A |     5.42 |      N/A |   -73.69
+D.2.decoder_closed minus both_mean        -34.09 |   -34.87 |   -34.12 |      N/A |      N/A |      N/A |      N/A |    38.16
+D.2.surface_closed minus decoder_closed     0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |     0.02
+D.2.closed_1s minus surface_closed         -2.70 |    -2.70 |    -2.70 |      N/A |      N/A |      N/A |      N/A |    -4.11
+D.2.closed_5s minus closed_1s               0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |   -11.05
+D.2.closed vs imports                      22.05 |     6.82 |     6.36 |      N/A |      N/A |      N/A |      N/A |   -71.56
+D.2.closed vs first close                   1.96 |     1.50 |     1.95 |      N/A |      N/A |      N/A |      N/A |   -49.28
+D.3.canvas minus shell                      0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |     1.50
+D.3.ready minus canvas                      0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    -0.31
+D.3.queue_ready minus ready                14.80 |    15.33 |    14.80 |      N/A |      N/A |      N/A |      N/A |   -12.63
+D.3.first_frame minus queue_ready           0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    -0.43
+D.3.video_mean minus first_frame            3.72 |     3.61 |     3.86 |      N/A |      N/A |      N/A |      N/A |     3.10
+D.3.both_mean minus video_mean             15.76 |    15.79 |    15.57 |      N/A |      N/A |     5.69 |      N/A |    -0.99
+D.3.decoder_closed minus both_mean        -35.15 |   -35.68 |   -35.10 |      N/A |      N/A |      N/A |      N/A |    61.50
+D.3.surface_closed minus decoder_closed     0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    -0.82
+D.3.closed_1s minus surface_closed         -3.63 |    -3.65 |    -3.63 |      N/A |      N/A |      N/A |      N/A |   -10.40
+D.3.closed_5s minus closed_1s               0.00 |     0.00 |     0.00 |      N/A |      N/A |      N/A |      N/A |    13.13
+D.3.closed vs imports                      20.25 |     4.91 |     4.55 |      N/A |      N/A |      N/A |      N/A |   -24.01
+D.3.30s vs 5s                              -0.51 |    -0.03 |    -0.52 |      N/A |      N/A |      N/A |      N/A |   102.08
+D.3.closed vs first close                   0.16 |    -0.40 |     0.14 |      N/A |      N/A |      N/A |      N/A |    -1.73
+F.1.total context vs shell                 56.51 |    81.56 |    46.11 |      N/A |      N/A |      N/A |      N/A |   -37.54
+F.1.gl_probe minus shell                   25.93 |    29.70 |    16.76 |      N/A |      N/A |      N/A |      N/A |   -29.85
+F.1.context minus gl_probe                 30.58 |    51.87 |    29.35 |     9.06 |     3.12 |      N/A |     0.00 |    -7.70
+F.1.shaders minus context                   7.12 |     3.03 |     4.18 |     4.02 |     1.00 |      N/A |     0.00 |    -3.71
+F.1.textures minus shaders                  0.20 |     0.00 |     0.02 |     0.00 |     0.00 |      N/A |     0.00 |    -0.52
+F.1.ready minus textures                    0.28 |     0.13 |     0.14 |     0.00 |     0.00 |      N/A |     0.00 |     0.08
+F.1.queue_ready minus ready                13.77 |    12.15 |    11.60 |     0.00 |     0.00 |      N/A |     0.00 |    -2.86
+F.1.first_frame minus queue_ready          12.01 |     1.88 |     5.39 |     1.00 |     1.00 |      N/A |     0.00 |     7.71
+F.1.video_mean minus first_frame           27.30 |    11.87 |    26.64 |     0.02 |     4.00 |      N/A |     4.58 |     4.57
+F.1.both_mean minus video_mean             20.20 |    17.20 |    17.91 |     0.00 |     0.33 |     1.49 |     2.23 |     3.81
+F.1.decoder_closed minus both_mean        -32.38 |   -34.06 |   -32.42 |     0.01 |     0.67 |      N/A |    -6.81 |    42.71
+F.1.gl_freed minus decoder_closed           0.04 |     0.00 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |     1.81
+F.1.surface_closed minus gl_freed         -47.84 |   -48.43 |   -47.89 |    -2.28 |    -2.99 |      N/A |     0.00 |    50.34
+F.1.closed_1s minus surface_closed         -2.67 |    -2.67 |    -2.70 |     0.00 |     0.00 |      N/A |     0.00 |    13.38
+F.1.closed_5s minus closed_1s               0.00 |    -2.30 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    17.29
+F.1.closed vs imports                      67.39 |    43.40 |    32.15 |      N/A |      N/A |      N/A |      N/A |    90.22
+F.2.total context vs shell                 27.34 |    52.58 |    27.34 |     9.05 |     2.99 |      N/A |     0.00 |   -29.79
+F.2.context minus shell                    27.34 |    52.58 |    27.34 |     9.05 |     2.99 |      N/A |     0.00 |   -29.79
+F.2.shaders minus context                   2.74 |     2.80 |     2.74 |     0.00 |     0.00 |      N/A |     0.00 |    -0.85
+F.2.textures minus shaders                  0.01 |     0.01 |     0.01 |     0.00 |     0.00 |      N/A |     0.00 |    -0.68
+F.2.ready minus textures                    0.00 |     0.00 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    -1.34
+F.2.queue_ready minus ready                11.36 |     7.23 |    11.36 |     0.00 |     0.00 |      N/A |     0.00 |   -12.07
+F.2.first_frame minus queue_ready           1.34 |     0.00 |     1.34 |    -3.38 |     0.00 |      N/A |     0.00 |    -1.71
+F.2.video_mean minus first_frame           22.00 |     7.14 |    22.00 |     0.00 |     0.00 |      N/A |     4.62 |    -5.73
+F.2.both_mean minus video_mean             16.81 |    15.98 |    16.28 |     0.00 |     0.00 |     1.31 |     2.33 |    34.42
+F.2.decoder_closed minus both_mean        -33.25 |   -34.14 |   -32.73 |     0.00 |     0.00 |      N/A |    -6.95 |    58.72
+F.2.gl_freed minus decoder_closed           0.00 |     0.00 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |     3.49
+F.2.surface_closed minus gl_freed         -48.69 |   -49.52 |   -48.70 |    -2.29 |    -2.99 |      N/A |     0.00 |    37.18
+F.2.closed_1s minus surface_closed         -2.70 |    -2.64 |    -2.70 |     0.00 |     0.00 |      N/A |     0.00 |     7.38
+F.2.closed_5s minus closed_1s               0.00 |    -2.30 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    -4.85
+F.2.closed vs imports                      67.05 |    43.25 |    31.80 |      N/A |      N/A |      N/A |      N/A |   166.95
+F.2.closed vs first close                  -0.34 |    -0.14 |    -0.35 |     3.38 |     0.00 |      N/A |     0.00 |    76.73
+F.3.total context vs shell                 27.87 |    53.30 |    27.87 |     9.05 |     2.99 |      N/A |     0.00 |   -24.46
+F.3.context minus shell                    27.87 |    53.30 |    27.87 |     9.05 |     2.99 |      N/A |     0.00 |   -24.46
+F.3.shaders minus context                   2.65 |     2.76 |     2.65 |     0.00 |     0.00 |      N/A |     0.00 |    19.95
+F.3.textures minus shaders                  0.01 |     0.01 |     0.01 |     0.00 |     0.00 |      N/A |     0.00 |     3.66
+F.3.ready minus textures                    0.00 |     0.00 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    -3.57
+F.3.queue_ready minus ready                11.36 |     6.93 |    11.36 |     0.00 |     0.00 |      N/A |     0.00 |    -9.83
+F.3.first_frame minus queue_ready           1.32 |     0.00 |     1.32 |    -3.38 |     0.00 |      N/A |     0.00 |    -1.79
+F.3.video_mean minus first_frame           22.10 |     7.20 |    22.10 |     0.00 |     0.00 |      N/A |     4.56 |    -1.61
+F.3.both_mean minus video_mean             16.64 |    15.91 |    16.63 |     0.00 |     0.00 |     1.51 |     2.38 |   -14.00
+F.3.decoder_closed minus both_mean        -30.78 |   -32.39 |   -30.77 |     0.00 |     0.00 |      N/A |    -6.94 |    16.78
+F.3.gl_freed minus decoder_closed           0.00 |     0.00 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    -0.30
+F.3.surface_closed minus gl_freed         -47.83 |   -48.40 |   -47.84 |    -2.30 |    -2.99 |      N/A |     0.00 |    46.23
+F.3.closed_1s minus surface_closed         -2.71 |    -2.62 |    -2.71 |     0.00 |     0.00 |      N/A |     0.00 |     6.41
+F.3.closed_5s minus closed_1s               0.00 |    -2.30 |     0.00 |     0.00 |     0.00 |      N/A |     0.00 |    -1.19
+F.3.closed vs imports                      70.38 |    46.34 |    35.12 |      N/A |      N/A |      N/A |      N/A |   199.86
+F.3.30s vs 5s                              -1.02 |    -3.27 |    -1.02 |     0.00 |     0.00 |      N/A |     0.00 |    -6.98
+F.3.closed vs first close                   2.99 |     2.94 |     2.97 |     6.75 |     0.00 |      N/A |     0.00 |   109.64
+
+F minus D per cycle. Available is NOT a process metric.
+F-D 1.ready                                63.90 |    85.01 |    50.79 |      N/A |      N/A |      N/A |      N/A |    58.19
+F-D 1.video_mean                           93.32 |    89.45 |    73.61 |      N/A |      N/A |     0.44 |      N/A |    61.76
+F-D 1.both_mean                            93.58 |    88.50 |    74.48 |      N/A |      N/A |    -3.59 |      N/A |   139.07
+F-D 1.closed_5s                            48.62 |    38.93 |    29.04 |      N/A |      N/A |      N/A |      N/A |   230.03
+F-D 2.ready                                78.65 |    94.28 |    59.09 |      N/A |      N/A |      N/A |      N/A |   191.12
+F-D 2.video_mean                           93.69 |    88.46 |    73.94 |      N/A |      N/A |     0.51 |      N/A |   169.03
+F-D 2.both_mean                            94.16 |    88.33 |    74.05 |      N/A |      N/A |    -3.59 |      N/A |   277.13
+F-D 2.closed_5s                            46.31 |    37.29 |    26.75 |      N/A |      N/A |      N/A |      N/A |   356.04
+F-D 3.ready                                76.84 |    93.35 |    57.28 |      N/A |      N/A |      N/A |      N/A |   353.15
+F-D 3.video_mean                           93.10 |    88.54 |    73.40 |      N/A |      N/A |     0.46 |      N/A |   349.88
+F-D 3.both_mean                            93.98 |    88.66 |    74.46 |      N/A |      N/A |    -3.72 |      N/A |   336.87
+F-D 3.closed_5s                            51.45 |    42.28 |    31.88 |      N/A |      N/A |      N/A |      N/A |   341.40
+ΣΥΝΟΛΟ 2/2 ['D', 'F'] / notes []

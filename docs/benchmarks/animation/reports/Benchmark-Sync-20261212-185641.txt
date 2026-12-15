@@ -1,0 +1,93 @@
+﻿School Intercom • Render Benchmark 1.6
+Windows-11-10.0.26300-SP0 / AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD / 12 logical
+GPU AMD Radeon(TM) Graphics / 31.0.12018.5
+MiB per worker, monitor excluded. WS, private commit, USS, GPU dedicated/shared. N/A unavailable. Playback samples ~0.5 s.
+Standalone surrogate, not production Client. No forced working set trim.
+AC connected: yes
+GPU % = busiest worker engine, CPU % = worker / logical CPUs. VP9 PTS clock + 30Hz audio-driven spectrum. waveOut timestamps do not measure speaker latency.
+
+D2  Raster QPainter
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+D2.python                                  20.48 |    11.36 |     8.41 |      N/A |      N/A |      N/A |      N/A
+D2.numpy                                   31.41 |    19.61 |    17.28 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+D2.shell                                   68.58 |    31.43 |    27.50 |      N/A |      N/A |      N/A |      N/A
+D2.imports                                 84.84 |    63.61 |    32.86 |      N/A |      N/A |      N/A |      N/A
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+D2.ready                                   85.19 |    63.61 |    32.91 |      N/A |      N/A |      N/A |      N/A
+PASS first frame, foreground and red background
+PASS spectrum pixels 5207
+D2.video_mean                             109.58 |    85.46 |    54.42 |      N/A |      N/A |     3.05 |      N/A
+D2.video_max                              110.18 |    86.59 |    56.43 |      N/A |      N/A |     4.79 |      N/A
+video video 27.62 fps, painted 663, due 663, missed 0 (10ms end margin), max gap 39.4 ms, p99 38.5 ms, gaps >100ms 0, loop gaps ms [37.1, 36.2], alpha True
+D2.both_mean                              129.36 |   103.46 |    71.88 |      N/A |      N/A |     8.68 |      N/A
+D2.both_max                               130.84 |   105.62 |    74.19 |      N/A |      N/A |    12.89 |      N/A
+both video 27.59 fps, painted 1105, due 1105, missed 0 (10ms end margin), max gap 51.8 ms, p99 48.1 ms, gaps >100ms 0, loop gaps ms [31.2, 33.7, 35.5], alpha True
+waveOut submit 632.6 ms; first advancing clock 0.6665409000124782 s; first shape 1.668116300017573 s; pulse (id, elapsed ms, position ms) [(1, 1668, 1015), (2, 2669, 2016), (3, 3668, 3015)]
+audio 39.956s / 40.057s, spectrum updates 29.93/s, 
+D2.settled                                109.31 |    82.66 |    51.73 |      N/A |      N/A |      N/A |      N/A
+D2 worker exit 0
+
+E  Shared QOpenGLWidget
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+E.python                                   20.32 |    11.46 |     8.25 |      N/A |      N/A |      N/A |      N/A
+E.numpy                                    31.35 |    20.25 |    17.23 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+E.shell                                    69.48 |    32.48 |    28.39 |      N/A |      N/A |      N/A |      N/A
+E.imports                                  85.14 |    63.40 |    33.14 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+E.ready                                   196.47 |   211.69 |   124.29 |    22.83 |    17.35 |      N/A |      N/A
+PASS first frame, foreground and red background
+PASS spectrum pixels 5269
+E.video_mean                              237.22 |   231.63 |   162.27 |    23.85 |    19.95 |     5.60 |     6.87
+E.video_max                               239.12 |   233.46 |   165.54 |    23.86 |    20.66 |     8.09 |     7.61
+video video 27.62 fps, painted 663, due 663, missed 0 (10ms end margin), max gap 38.8 ms, p99 38.1 ms, gaps >100ms 0, loop gaps ms [36.2, 35.3], alpha True
+E.both_mean                               271.62 |   251.89 |   194.49 |    24.03 |    20.66 |     7.58 |     9.78
+E.both_max                                274.84 |   254.62 |   197.81 |    24.86 |    20.66 |    11.38 |    13.55
+both video 27.59 fps, painted 1105, due 1105, missed 0 (10ms end margin), max gap 39.6 ms, p99 38.5 ms, gaps >100ms 0, loop gaps ms [38.0, 36.1, 37.0], alpha True
+waveOut submit 459.6 ms; first advancing clock 0.4940292999963276 s; first shape 1.4956544999731705 s; pulse (id, elapsed ms, position ms) [(1, 1495, 1011), (2, 2496, 2012), (3, 3495, 3011)]
+audio 39.943s / 40.045s, spectrum updates 29.94/s, 
+E.settled                                 211.27 |   185.46 |   134.13 |    22.58 |    20.66 |      N/A |     0.06
+E worker exit 0
+
+F  Shared QOpenGLWindow
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+F.python                                   20.46 |    11.05 |     8.39 |      N/A |      N/A |      N/A |      N/A
+F.numpy                                    31.24 |    19.29 |    17.11 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+F.shell                                    68.99 |    31.89 |    27.90 |      N/A |      N/A |      N/A |      N/A
+F.imports                                  85.22 |    63.21 |    33.22 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Canvas 1000x360 DPR 1.0, video 640x360 red, image 640x352
+F.ready                                   149.28 |   148.29 |    83.90 |    14.88 |    11.02 |      N/A |      N/A
+PASS first frame, foreground and red background
+PASS spectrum pixels 5269
+F.video_mean                              203.29 |   174.42 |   128.27 |    15.90 |    16.31 |     3.29 |     5.06
+F.video_max                               204.69 |   175.92 |   129.65 |    15.90 |    17.02 |     5.30 |     5.44
+video video 27.62 fps, painted 663, due 663, missed 0 (10ms end margin), max gap 39.3 ms, p99 38.6 ms, gaps >100ms 0, loop gaps ms [37.6, 35.5], alpha True
+F.both_mean                               225.86 |   192.97 |   148.77 |    15.93 |    17.02 |     4.49 |     7.26
+F.both_max                                227.96 |   194.34 |   150.88 |    16.91 |    17.02 |     6.77 |     8.13
+both video 27.57 fps, painted 1104, due 1105, missed 1 (10ms end margin), max gap 43.6 ms, p99 41.8 ms, gaps >100ms 0, loop gaps ms [36.4, 36.6, 36.5], alpha True
+waveOut submit 465.2 ms; first advancing clock 0.4993936000391841 s; first shape 1.5010518000344746 s; pulse (id, elapsed ms, position ms) [(1, 1501, 1013), (2, 2501, 2014), (3, 3501, 3014)]
+audio 39.945s / 40.043s, spectrum updates 29.94/s, 
+F.settled                                 159.04 |   122.26 |    81.80 |    14.63 |    14.02 |      N/A |     0.00
+F worker exit 0
+SUMMARY combined playback. MiB WS | Private | USS | GPU dedicated | GPU shared | CPU % | GPU %
+D2 Raster QPainter                         129.36 |   103.46 |    71.88 |      N/A |      N/A |     8.68 |      N/A
+D2 NumPy import                            10.93 |     8.24 |     8.87 |      N/A |      N/A |      N/A |      N/A
+D2 graphics setup                           0.35 |     0.00 |     0.06 |      N/A |      N/A |      N/A |      N/A
+D2 residual vs shell                       40.73 |    51.23 |    24.23 |      N/A |      N/A |      N/A |      N/A
+E Shared QOpenGLWidget                    271.62 |   251.89 |   194.49 |    24.03 |    20.66 |     7.58 |     9.78
+E NumPy import                             11.03 |     8.79 |     8.97 |      N/A |      N/A |      N/A |      N/A
+E graphics setup                          111.33 |   148.29 |    91.14 |      N/A |      N/A |      N/A |      N/A
+E residual vs shell                       141.80 |   152.97 |   105.74 |      N/A |      N/A |      N/A |      N/A
+F Shared QOpenGLWindow                    225.86 |   192.97 |   148.77 |    15.93 |    17.02 |     4.49 |     7.26
+F NumPy import                             10.78 |     8.25 |     8.72 |      N/A |      N/A |      N/A |      N/A
+F graphics setup                           64.05 |    85.07 |    50.68 |      N/A |      N/A |      N/A |      N/A
+F residual vs shell                        90.05 |    90.37 |    53.90 |      N/A |      N/A |      N/A |      N/A
+E minus D2 combined                       142.27 |   148.43 |   122.61 |      N/A |      N/A |    -1.09 |      N/A
+F minus D2 combined                        96.50 |    89.51 |    76.89 |      N/A |      N/A |    -4.19 |      N/A
+F minus E combined                        -45.76 |   -58.92 |   -45.72 |    -8.10 |    -3.64 |    -3.09 |    -2.51
+Times are software timestamps, not acoustic or screen presentation measurements.
+PASS ['D2', 'E', 'F'] / notes []

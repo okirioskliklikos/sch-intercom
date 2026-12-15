@@ -1,0 +1,179 @@
+﻿School Intercom • Render Benchmark 1.5
+Windows-11-10.0.26300-SP0 / AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD / 12 logical
+GPU AMD Radeon(TM) Graphics / 31.0.12018.5
+MiB per worker, monitor excluded. WS, private commit, USS, GPU dedicated/shared. N/A unavailable. Playback samples ~0.5 s.
+Standalone surrogate, not production Client. No forced working set trim.
+AC connected: yes
+GPU % = busiest worker engine, CPU % = worker / logical CPUs. 30 Hz shared clock.
+
+A  Two GL widgets
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+A.python                                   20.57 |    11.16 |     8.50 |      N/A |      N/A |      N/A |      N/A
+A.numpy                                    32.21 |   373.17 |    18.06 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=default detected threads=12
+A.shell                                    69.64 |   385.50 |    28.54 |      N/A |      N/A |      N/A |      N/A
+A.imports                                  85.75 |   416.86 |    33.75 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Surfaces [(708, 464, 1.0), (360, 464, 1.0)]
+A.ready                                   226.45 |   618.64 |   154.39 |    26.85 |    17.36 |      N/A |      N/A
+A.idle_mean                               226.93 |   618.80 |   154.59 |    26.85 |    17.02 |     0.13 |     0.09
+A.idle_max                                226.93 |   618.80 |   154.60 |    26.85 |    17.36 |     0.25 |     0.75
+A.blank_mean                              224.72 |   616.11 |   152.38 |    26.85 |    14.66 |     6.40 |     6.68
+A.blank_max                               224.95 |   616.14 |   152.85 |    26.85 |    14.66 |     7.82 |     7.31
+blank paints/s 30.66
+A.static_mean                             241.18 |   630.45 |   166.41 |    28.87 |    20.66 |     6.64 |     7.13
+A.static_max                              241.49 |   630.86 |   171.43 |    28.87 |    20.66 |     9.10 |     7.88
+static paints/s 30.33
+A.fft_mean                                253.79 |   642.08 |   178.53 |    28.87 |    20.66 |     0.29 |     0.00
+A.fft_max                                 253.80 |   642.10 |   179.52 |    28.87 |    20.66 |     0.50 |     0.00
+A.both_mean                               289.41 |   658.43 |   212.22 |    28.87 |    21.35 |     8.02 |     7.88
+A.both_max                                292.42 |   659.15 |   215.21 |    28.87 |    21.66 |    10.11 |     8.96
+video 28.80 fps, spectrum 32.30 fps, max gap 67.5 ms, p99 66.9 ms, gaps >100ms 0, alpha=True, audio=29.99s 
+Framebuffer changed components (bear/spectrum) [8834, 1325]
+A.released_mean                           190.54 |   531.86 |   113.09 |    26.60 |    21.66 |     0.13 |     0.00
+A.released_max                            190.55 |   533.02 |   113.10 |    26.60 |    21.66 |     0.50 |     0.00
+A.settled                                 190.46 |   530.60 |   113.01 |    26.60 |    21.66 |      N/A |     0.00
+A worker exit 0
+
+B  Shared GL widget
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+B.python                                   20.70 |    11.27 |     8.62 |      N/A |      N/A |      N/A |      N/A
+B.numpy                                    32.21 |   373.15 |    18.06 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=default detected threads=12
+B.shell                                    70.12 |   385.64 |    29.02 |      N/A |      N/A |      N/A |      N/A
+B.imports                                  85.80 |   417.05 |    33.80 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Surfaces [(1068, 464, 1.0)]
+B.ready                                   187.95 |   565.20 |   122.31 |    26.16 |    17.35 |      N/A |      N/A
+B.idle_mean                               188.45 |   565.20 |   122.21 |    26.16 |    17.01 |     0.10 |     0.10
+B.idle_max                                188.45 |   565.31 |   122.53 |    26.16 |    17.35 |     0.69 |     0.81
+B.blank_mean                              186.12 |   562.40 |   120.22 |    26.16 |    14.66 |     4.13 |     5.72
+B.blank_max                               186.30 |   562.43 |   120.74 |    26.16 |    14.66 |     4.95 |     6.10
+blank paints/s 30.33
+B.static_mean                             203.62 |   577.78 |   136.05 |    27.19 |    19.66 |     4.34 |     6.38
+B.static_max                              204.54 |   578.77 |   145.91 |    27.19 |    19.66 |     5.05 |     6.85
+static paints/s 31.00
+B.fft_mean                                216.15 |   589.44 |   147.59 |    27.19 |    19.66 |     0.26 |     0.00
+B.fft_max                                 216.16 |   589.46 |   148.43 |    27.19 |    19.66 |     0.51 |     0.00
+B.both_mean                               247.48 |   602.10 |   177.00 |    27.19 |    20.35 |     5.84 |     7.31
+B.both_max                                250.09 |   603.39 |   179.60 |    27.19 |    20.66 |     8.83 |     8.32
+video 28.80 fps, spectrum 31.40 fps, max gap 68.3 ms, p99 66.9 ms, gaps >100ms 0, alpha=True, audio=29.96s 
+Framebuffer changed components (bear/spectrum) [8834, 430]
+B.released_mean                           175.02 |   520.55 |   104.29 |    21.58 |    20.66 |     0.05 |     0.00
+B.released_max                            175.02 |   523.36 |   104.29 |    21.58 |    20.66 |     0.25 |     0.00
+B.settled                                 175.02 |   517.74 |   104.29 |    21.58 |    20.66 |      N/A |     0.00
+B worker exit 0
+
+C  Shared QOpenGLWindow in container
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+C.python                                   20.75 |    11.22 |     8.68 |      N/A |      N/A |      N/A |      N/A
+C.numpy                                    32.23 |   373.25 |    18.08 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=default detected threads=12
+C.shell                                    69.53 |   385.03 |    28.45 |      N/A |      N/A |      N/A |      N/A
+C.imports                                  87.12 |   418.35 |    35.14 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Surfaces [(1068, 464, 1.0)]
+C.ready                                   149.56 |   502.59 |    84.34 |    15.89 |    12.52 |      N/A |      N/A
+C.idle_mean                               149.82 |   500.85 |    84.37 |    15.89 |    12.52 |     0.20 |     0.00
+C.idle_max                                149.83 |   502.62 |    84.37 |    15.89 |    12.52 |     0.33 |     0.03
+C.blank_mean                              149.87 |   499.08 |    84.40 |    15.89 |    12.52 |     2.31 |     4.41
+C.blank_max                               149.91 |   499.10 |    84.48 |    15.89 |    12.52 |     3.79 |     4.73
+blank paints/s 29.99
+WARN empty movie area
+C.static_mean                             178.98 |   520.16 |   104.61 |    16.91 |    17.52 |     2.32 |     4.98
+C.static_max                              179.11 |   520.16 |   112.12 |    16.91 |    17.52 |     3.28 |     5.33
+static paints/s 29.99
+C.fft_mean                                189.19 |   529.76 |   114.11 |    16.91 |    17.52 |     0.23 |     0.00
+C.fft_max                                 189.21 |   529.79 |   114.92 |    16.91 |    17.52 |     0.51 |     0.00
+C.both_mean                               222.57 |   544.82 |   145.56 |    16.91 |    18.19 |     3.81 |     6.06
+C.both_max                                224.31 |   546.06 |   147.28 |    16.91 |    18.52 |     5.31 |     6.75
+video 28.80 fps, spectrum 30.00 fps, max gap 69.3 ms, p99 67.5 ms, gaps >100ms 0, alpha=True, audio=29.98s 
+Framebuffer changed components (bear/spectrum) [44219, 459]
+C.released_mean                           145.22 |   464.51 |    67.96 |    13.61 |    14.02 |     0.13 |     0.00
+C.released_max                            145.22 |   466.17 |    67.96 |    13.61 |    14.02 |     0.26 |     0.00
+C.settled                                 145.22 |   462.86 |    67.96 |    13.61 |    14.02 |      N/A |     0.00
+C worker exit 0
+
+D  Raster QPainter
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+D.python                                   20.70 |    11.26 |     8.63 |      N/A |      N/A |      N/A |      N/A
+D.numpy                                    32.15 |   373.18 |    18.00 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=default detected threads=12
+D.shell                                    70.55 |   386.75 |    29.46 |      N/A |      N/A |      N/A |      N/A
+D.imports                                  85.54 |   417.33 |    33.54 |      N/A |      N/A |      N/A |      N/A
+Surfaces [(1068, 464, 1.0)]
+D.ready                                    85.69 |   417.33 |    33.60 |      N/A |      N/A |      N/A |      N/A
+D.idle_mean                                85.95 |   417.36 |    33.61 |      N/A |      N/A |     0.16 |      N/A
+D.idle_max                                 85.95 |   417.36 |    33.61 |      N/A |      N/A |     0.33 |      N/A
+D.blank_mean                               85.97 |   417.36 |    33.62 |      N/A |      N/A |     0.35 |      N/A
+D.blank_max                                85.98 |   417.39 |    33.64 |      N/A |      N/A |     0.79 |      N/A
+blank paints/s 30.50
+D.static_mean                              91.45 |   419.97 |    36.74 |      N/A |      N/A |     1.71 |      N/A
+D.static_max                               91.46 |   419.97 |    41.79 |      N/A |      N/A |     2.27 |      N/A
+static paints/s 29.99
+D.fft_mean                                101.82 |   429.46 |    46.50 |      N/A |      N/A |     0.31 |      N/A
+D.fft_max                                 101.83 |   429.48 |    46.52 |      N/A |      N/A |     0.51 |      N/A
+D.both_mean                               127.64 |   454.27 |    70.31 |      N/A |      N/A |     6.79 |      N/A
+D.both_max                                127.93 |   455.18 |    70.61 |      N/A |      N/A |    10.60 |      N/A
+video 28.80 fps, spectrum 31.67 fps, max gap 70.2 ms, p99 67.5 ms, gaps >100ms 0, alpha=True, audio=29.96s 
+Framebuffer changed components (bear/spectrum) [8691, 350]
+D.released_mean                            93.09 |   419.53 |    35.63 |      N/A |      N/A |     0.05 |      N/A
+D.released_max                             93.09 |   419.53 |    35.63 |      N/A |      N/A |     0.36 |      N/A
+D.settled                                  93.09 |   419.53 |    35.63 |      N/A |      N/A |      N/A |      N/A
+D worker exit 0
+
+E  Shared GL widget + 1 BLAS thread
+Checkpoint                             |  WS MiB |  Private |   USS    | GPU ded. | GPU shared | CPU %    | GPU %
+E.python                                   20.58 |    11.18 |     8.51 |      N/A |      N/A |      N/A |      N/A
+E.numpy                                    31.01 |    19.07 |    16.88 |      N/A |      N/A |      N/A |      N/A
+NumPy 2.2.6, OPENBLAS_NUM_THREADS=1 detected threads=1
+E.shell                                    69.06 |    31.46 |    27.96 |      N/A |      N/A |      N/A |      N/A
+E.imports                                  84.55 |    62.92 |    32.54 |      N/A |      N/A |      N/A |      N/A
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+Surfaces [(1068, 464, 1.0)]
+E.ready                                   186.40 |   210.75 |   120.74 |    26.16 |    17.35 |      N/A |      N/A
+E.idle_mean                               186.92 |   210.81 |   120.67 |    26.16 |    17.01 |     0.23 |     0.09
+E.idle_max                                186.93 |   210.89 |   120.98 |    26.16 |    17.35 |     0.33 |     0.72
+E.blank_mean                              184.58 |   207.98 |   118.66 |    26.16 |    14.66 |     4.40 |     6.57
+E.blank_max                               184.69 |   208.01 |   119.11 |    26.16 |    14.66 |     5.05 |     7.11
+blank paints/s 30.33
+E.static_mean                             202.21 |   223.68 |   134.60 |    27.19 |    19.66 |     4.10 |     7.14
+E.static_max                              203.12 |   224.67 |   144.12 |    27.19 |    19.66 |     5.06 |     7.78
+static paints/s 30.66
+E.fft_mean                                215.02 |   235.74 |   146.46 |    27.19 |    19.66 |     0.29 |     0.00
+E.fft_max                                 215.03 |   235.76 |   147.38 |    27.19 |    19.66 |     0.52 |     0.00
+E.both_mean                               246.16 |   247.98 |   175.69 |    27.19 |    20.36 |     5.78 |     7.50
+E.both_max                                248.61 |   249.11 |   178.11 |    27.19 |    20.66 |     8.07 |     9.15
+video 28.80 fps, spectrum 32.17 fps, max gap 69.1 ms, p99 67.1 ms, gaps >100ms 0, alpha=True, audio=29.95s 
+Framebuffer changed components (bear/spectrum) [8834, 215]
+E.released_mean                           175.34 |   168.02 |   104.61 |    21.58 |    20.65 |     0.10 |     0.00
+E.released_max                            175.34 |   170.83 |   104.61 |    21.58 |    20.65 |     0.36 |     0.00
+E.settled                                 175.34 |   165.21 |   104.61 |    21.58 |    20.65 |      N/A |     0.00
+E worker exit 0
+SUMMARY combined playback. MiB WS | Private | USS | GPU dedicated | GPU shared | CPU % | GPU %
+A Two GL widgets                          289.41 |   658.43 |   212.22 |    28.87 |    21.35 |     8.02 |     7.88
+A NumPy import                             11.64 |   362.00 |     9.57 |      N/A |      N/A |      N/A |      N/A
+A graphics setup                          140.70 |   201.79 |   120.64 |      N/A |      N/A |      N/A |      N/A
+A residual vs shell                       120.82 |   145.09 |    84.47 |      N/A |      N/A |      N/A |      N/A
+B Shared GL widget                        247.48 |   602.10 |   177.00 |    27.19 |    20.35 |     5.84 |     7.31
+B NumPy import                             11.52 |   361.88 |     9.44 |      N/A |      N/A |      N/A |      N/A
+B graphics setup                          102.15 |   148.15 |    88.51 |      N/A |      N/A |      N/A |      N/A
+B residual vs shell                       104.90 |   132.10 |    75.26 |      N/A |      N/A |      N/A |      N/A
+C Shared QOpenGLWindow in container       222.57 |   544.82 |   145.56 |    16.91 |    18.19 |     3.81 |     6.06
+C NumPy import                             11.48 |   362.03 |     9.40 |      N/A |      N/A |      N/A |      N/A
+C graphics setup                           62.44 |    84.23 |    49.21 |      N/A |      N/A |      N/A |      N/A
+C residual vs shell                        75.70 |    77.83 |    39.51 |      N/A |      N/A |      N/A |      N/A
+D Raster QPainter                         127.64 |   454.27 |    70.31 |      N/A |      N/A |     6.79 |      N/A
+D NumPy import                             11.45 |   361.92 |     9.37 |      N/A |      N/A |      N/A |      N/A
+D graphics setup                            0.15 |     0.00 |     0.06 |      N/A |      N/A |      N/A |      N/A
+D residual vs shell                        22.54 |    32.77 |     6.17 |      N/A |      N/A |      N/A |      N/A
+E Shared GL widget + 1 BLAS thread        246.16 |   247.98 |   175.69 |    27.19 |    20.36 |     5.78 |     7.50
+E NumPy import                             10.43 |     7.89 |     8.37 |      N/A |      N/A |      N/A |      N/A
+E graphics setup                          101.85 |   147.83 |    88.20 |      N/A |      N/A |      N/A |      N/A
+E residual vs shell                       106.28 |   133.75 |    76.66 |      N/A |      N/A |      N/A |      N/A
+B minus A combined                        -41.92 |   -56.33 |   -35.22 |    -1.68 |    -1.01 |    -2.18 |    -0.57
+C minus B combined                        -24.92 |   -57.28 |   -31.44 |   -10.28 |    -2.16 |    -2.03 |    -1.25
+D minus B combined                       -119.85 |  -147.83 |  -106.69 |      N/A |      N/A |     0.95 |      N/A
+E minus B combined                         -1.33 |  -354.12 |    -1.31 |     0.00 |     0.02 |    -0.06 |     0.19
+E minus B after NumPy                      -1.20 |  -354.08 |    -1.18 |      N/A |      N/A |      N/A |      N/A
+PASS ['A', 'B', 'D', 'E'] / notes ['WARN empty movie area']

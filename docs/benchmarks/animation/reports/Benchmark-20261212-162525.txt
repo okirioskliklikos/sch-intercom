@@ -1,0 +1,24 @@
+﻿School Intercom • Animation Benchmark 1.3
+2026-12-12 16:25:26.934111
+Windows-11-10.0.26300-SP0
+CPU AMD Ryzen 5 5500U with Radeon Graphics          / 12 logical
+GPU / driver: AMD Radeon(TM) Graphics / 31.0.12018.5
+OpenGL {'vendor': 'ATI Technologies Inc.', 'renderer': 'AMD Radeon(TM) Graphics', 'version': '4.6.0 Compatibility Profile Context 22.20.18.220726', 'es': False}
+PyAV 16.1.0, Qt 6.8.3, FFmpeg {'libavutil': (60, 8, 100), 'libavcodec': (62, 11, 100), 'libavformat': (62, 3, 100), 'libavdevice': (62, 1, 100), 'libavfilter': (11, 4, 100), 'libswscale': (9, 1, 100), 'libswresample': (6, 1, 100)}
+Window 1120x630 DPR 1.0
+bear.webm 960x528 28.8 fps / CPU libvpx-vp9 / 5 frames / A: RGBA polling 5ms / B: YUVA shader deadline timer
+SpectrumGL + FFT / original music 48 kHz mono / waveOut / FFT 16 kHz
+CPU (% total), RSS and GPU (busiest process engine): mean / max, sampled every second
+PASS: >=98% video frames painted, >=28.5 spectrum fps, valid audio clock, FFT motion and framebuffer changes, no decoder/GL error. FPS counts paintGL, not physical display.
+Full run
+Spectrum framebuffer motion: PASS
+A foreground vs BT.709 6.537; B first-frame vs BT.709 mean absolute RGB error /255: foreground 0.468, background 0.000 
+B color/alpha preflight PASS
+PASS   Αδράνεια    15.00s   |   CPU 0.17 / 0.26 %   |   RSS 276.35 / 278.85 MiB   |   GPU 0.23 / 0.27 %   |   ticks/s 10.0
+PASS   VP9 + Alpha μόνο    30.00s   |   CPU 1.76 / 2.43 %   |   RSS 294.24 / 294.60 MiB   |   GPU 0.24 / 0.27 %   |   ticks/s 29.1   |   Decode only + queue: 28.80 fps, alpha True 
+PASS   A • Αρκουδάκι    60.01s   |   CPU 9.76 / 11.25 %   |   RSS 308.21 / 311.45 MiB   |   GPU 7.96 / 8.29 %   |   ticks/s 199.6   |   area 1068x464   |   Video max gap 59.8 ms, p99 39.8 ms, gaps >100ms 0   |   Video 28.80 FPS / decoded 1732 / painted 1728 / expected 1729 / dropped 1 / alpha True 
+PASS   B • Αρκουδάκι    60.00s   |   CPU 7.29 / 8.59 %   |   RSS 305.25 / 314.12 MiB   |   GPU 8.34 / 8.82 %   |   ticks/s 29.4   |   area 1068x464   |   Video max gap 64.8 ms, p99 41.2 ms, gaps >100ms 0   |   Video 28.80 FPS / decoded 1732 / painted 1728 / expected 1729 / dropped 1 / alpha True 
+PASS   Φάσμα + μουσική    60.00s   |   CPU 6.36 / 7.42 %   |   RSS 228.30 / 246.21 MiB   |   GPU 8.79 / 9.26 %   |   ticks/s 199.5   |   Spectrum max gap 65.8 ms, p99 39.3 ms, gaps >100ms 0   |   FFT changes 1764/1799 / audio clock 59.95s    |   Spectrum 30.00 FPS
+PASS   A • Μαζί    60.00s   |   CPU 13.35 / 14.82 %   |   RSS 243.40 / 249.34 MiB   |   GPU 9.85 / 11.53 %   |   ticks/s 199.3   |   area 708x464   |   Video max gap 53.4 ms, p99 41.3 ms, gaps >100ms 0   |   Video 28.80 FPS / decoded 1732 / painted 1728 / expected 1729 / dropped 1 / alpha True    |   Spectrum max gap 65.3 ms, p99 39.3 ms, gaps >100ms 0   |   FFT changes 1768/1799 / audio clock 59.95s    |   Spectrum 30.00 FPS
+PASS   B • Μαζί    60.00s   |   CPU 12.55 / 14.82 %   |   RSS 217.82 / 231.57 MiB   |   GPU 11.74 / 12.44 %   |   ticks/s 59.6   |   area 708x464   |   Video max gap 69.2 ms, p99 42.8 ms, gaps >100ms 0   |   Video 28.80 FPS / decoded 1732 / painted 1728 / expected 1729 / dropped 1 / alpha True    |   Spectrum max gap 76.5 ms, p99 40.4 ms, gaps >100ms 0   |   FFT changes 1762/1799 / audio clock 59.96s    |   Spectrum 30.00 FPS
+ΣΥΝΟΛΟ 7/7
