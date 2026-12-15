@@ -904,6 +904,10 @@ class AnimationDialog(_Dialog):
         #: True μόνο όταν ο χρήστης πάτησε κάρτα· αλλιώς ο διάλογος ακολουθεί την τρέχουσα
         #: κατάσταση (π.χ. μετά από «Επανέλεγχος») και το «Εφαρμογή» δεν αποθηκεύει τίποτα.
         self.user_chosen = False
+        #: Η κάρτα που πάτησε ο χρήστης (None: δεν πάτησε). Κρατιέται χωριστά από το
+        #: ``chosen`` (ό,τι δείχνει ο διάλογος), γιατί ένα «Απουσία OpenGL» στον επανέλεγχο
+        #: δείχνει προσωρινά «Απλό» χωρίς να σβήνει την επιλογή «Φάσμα».
+        self.picked: str | None = None
         self.cancel, self.accept_button = self.footer(pp.DIALOG_APPLY)
         self.accept_button.setDefault(True)
         self.accept_button.clicked.connect(self.accept)
@@ -922,7 +926,9 @@ class AnimationDialog(_Dialog):
         check = snapshot.get("check")
         missing = st.gl_missing(profile)
         self.cards[pp.SPECTRUM].set_available(not missing, st.NO_GL_TEXT)
-        if not self.user_chosen and snapshot.get("mode") in pp.MODES:
+        if self.user_chosen:
+            self.chosen = self.picked
+        elif snapshot.get("mode") in pp.MODES:
             self.chosen = snapshot["mode"]
         if missing and self.chosen == pp.SPECTRUM:
             self.chosen = pp.SIMPLE
@@ -952,6 +958,7 @@ class AnimationDialog(_Dialog):
     def _pick(self, mode: str) -> None:
         """Πάτημα κάρτας από τον χρήστη."""
         self.user_chosen = True
+        self.picked = mode
         self._choose(mode)
 
     def _choose(self, mode: str) -> None:
@@ -968,7 +975,7 @@ class AnimationDialog(_Dialog):
         self.note.setVisible(differs)
 
     def dump(self) -> dict:
-        return {"chosen": self.chosen, "user_chosen": self.user_chosen,
+        return {"chosen": self.chosen, "user_chosen": self.user_chosen, "picked": self.picked,
                 "spectrum_available": self.cards["spectrum"].available,
                 "title": self.check_title.text(), "text": self.check_text.text(),
                 "recheck_enabled": self.recheck.isEnabled(),
@@ -1476,10 +1483,13 @@ class ClientTray(QObject):
         # OpenGL), δεν αλλάζει τίποτα.
         if not dialog.user_chosen:
             return None
-        if dialog.chosen == choice.mode and (choice.manual is None or choice.gl_missing):
+        picked = dialog.picked
+        if picked == choice.mode and (choice.manual is None or choice.gl_missing):
             return None
-        choice.choose(dialog.chosen)
-        return dialog.chosen
+        if picked == choice.manual:
+            return None
+        choice.choose(picked)
+        return picked
 
     def apply_scale(self, scale: int) -> None:
         """Ισχύει αμέσως: νέες μετρήσεις/QSS και νέο παράθυρο· η σύνδεση δεν διακόπτεται."""

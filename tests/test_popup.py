@@ -866,6 +866,54 @@ class TrayPopupTests(TestCase):
         snap = parts["choice"].snapshot()
         self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
 
+    def test_click_spectrum_then_nogl_then_gl_keeps_spectrum(self):
+        """Ανασκόπηση PR 133 (2η): χειροκίνητο «Φάσμα», πάτημα «Φάσμα», επανέλεγχος → Απουσία
+        OpenGL (δείχνει «Απλό»), δεύτερος επανέλεγχος → OpenGL· το «Εφαρμογή» κρατά «Φάσμα»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"animation_manual": "spectrum",
+                                         "graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SPECTRUM], Qt.MouseButton.LeftButton)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(NOGL_PROFILE)
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)       # προσωρινά, χωρίς OpenGL
+            self.assertEqual(dialog.picked, pp.SPECTRUM)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=12.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            return 1
+
+        tray.dialog_hook = hook
+        tray.animation_dialog()
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
+        self.assertFalse(any(f.get("animation_manual") == pp.SIMPLE for f in self.saved))
+
+    def test_click_spectrum_accept_while_nogl_keeps_spectrum(self):
+        """Αν το «Εφαρμογή» πατηθεί όσο λείπει το OpenGL, μένει η επιλογή «Φάσμα» (παίζει
+        «Απλό» μέχρι τον επόμενο έλεγχο)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SPECTRUM], Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(NOGL_PROFILE)
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            return 1
+
+        tray.dialog_hook = hook
+        tray.animation_dialog()
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SIMPLE, pp.SPECTRUM))
+
     def test_click_then_recheck_keeps_user_click(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
