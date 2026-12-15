@@ -202,6 +202,12 @@ class ScenarioWindow(QWidget):
             width, height = window_size(area.width(), area.height())
         self.setFixedSize(width, height)
 
+    def physical_stage(self) -> tuple[int, int]:
+        """Μέγεθος σκηνής σε πραγματικά pixel οθόνης (για τα μικρότερα αντίγραφα, §3.5)."""
+        screen = QGuiApplication.primaryScreen()
+        ratio = screen.devicePixelRatio() if screen is not None else 1.0
+        return round(self.width() * ratio), round(self.height() * ratio)
+
     def stage_size(self) -> QSize:
         return QSize(self.width(), self.height())
 

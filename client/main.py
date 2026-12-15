@@ -1228,6 +1228,11 @@ def main() -> None:
         announcement=announcement, report=None,
         end_sound=lambda: sound_sync.cache.file_for_role("end"))
     players["scenario"] = scenario_player
+    # Μικρότερα αντίγραφα κινούμενων εικόνων (docs/scenarios.md §3.5): στο παρασκήνιο, όχι
+    # όσο παίζει ανακοίνωση ή σενάριο. Ξεκινά όταν το GUI δώσει το μέγεθος της σκηνής.
+    from client.anim_derive import Deriver
+    deriver = Deriver(scenario_sync.cache, busy=lambda: busy_state.active).start()
+    scenario_sync.on_change = deriver.trigger
 
     def on_settings(info: dict) -> None:
         name = info["name"] or socket.gethostname()[:64]
@@ -1544,7 +1549,8 @@ def main() -> None:
                          show_window=args.show_window, on_change=handle_change,
                          on_scale=set_scale, popup=popup_parts, on_code=submit_code,
                          on_confirm=confirm_state.answer,
-                         scenario={"player": scenario_player, "levels": spectrum_tap.levels})
+                         scenario={"player": scenario_player, "levels": spectrum_tap.levels,
+                                   "stage": deriver.set_stage})
                 print("Ο Client τερματίστηκε.", flush=True)
                 return
         network()
