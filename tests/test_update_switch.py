@@ -139,7 +139,8 @@ class InstallerKeyTests(unittest.TestCase):
         from client.supervisor import APP_ID, UNINSTALL_KEY
         iss = (Path(__file__).resolve().parents[1] / "installer" /
                "sch-intercom-client.iss").read_text(encoding="utf-8-sig")
-        self.assertIn("AppId={" + APP_ID + "\n", iss)
+        self.assertIn('#ifndef ClientAppId\n #define ClientAppId "' + APP_ID.strip('{}') + '"\n#endif', iss)
+        self.assertIn('AppId={{{#ClientAppId}}\n', iss)
         self.assertTrue(UNINSTALL_KEY.endswith("\\" + APP_ID + "_is1"))
 
 

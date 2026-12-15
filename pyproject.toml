@@ -20,7 +20,7 @@ include = ["director*", "client*", "shared*"]
 "shared.ui" = ["assets/*.svg", "assets/third_party/*.png"]
 # Ζωντανή ανακοίνωση Α1: προκαθορισμένοι ήχοι έναρξης/λήξης/συναγερμού· «Πληροφορίες»
 # (6/12/2026): λίστα εικονιδίων/λογισμικού τρίτων και κείμενα αδειών.
-"shared" = ["sounds/*.mp3", "third_party.json", "licenses/*.txt"]
+"shared" = ["sounds/*.mp3", "third_party.json", "licenses/*.txt", "*.ps1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

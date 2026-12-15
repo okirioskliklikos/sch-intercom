@@ -339,6 +339,7 @@ class BuildReleaseTests(unittest.TestCase):
                                  report=lambda line: None)
             self.assertEqual(tree, folder / "release" / "1.2.3")
             self.assertTrue((tree / "python" / "pythonw.exe").exists())
+            self.assertTrue((tree / "manager-status-info.bmp").is_file())
             self.assertIn("..\\app", (tree / "python" / "python313._pth").read_text())
             self.assertTrue((tree / "app" / "client" / "supervisor.py").exists())
             self.assertFalse((tree / "app" / "director").exists())

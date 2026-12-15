@@ -58,7 +58,7 @@ def code_files(root: Path = ROOT) -> list[Path]:
         for path in sorted((root / package).rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
-            if path.suffix in (".py", ".svg", ".mp3", ".png", ".json", ".txt"):
+            if path.suffix in (".py", ".svg", ".mp3", ".png", ".json", ".txt", ".ps1"):
                 found.append(path.relative_to(root))
     return found
 
@@ -98,6 +98,8 @@ def build_tree(out_dir: Path, version: str, *, python_version: str,
         shutil.copy2(root / relative, destination)
     stamp_version(tree / "app" / "shared" / "version.py", version)
     write_icon(tree / ICON_NAME, report=report)
+    from shared.ui.installer_assets import write_assets
+    write_assets(tree)
     (tree / "VERSION").write_text(version + "\n", encoding="ascii")
     write_third_party(tree / THIRD_PARTY_NAME)
     return tree
@@ -150,6 +152,10 @@ def find_iscc(explicit: str | None = None) -> Path | None:
 
 
 def iscc_command(iscc: Path, tree: Path, version: str, out_dir: Path) -> list[str]:
+    if not (ROOT / 'installer' / 'Greek.isl').is_file():
+        raise FileNotFoundError('Λείπει το installer/Greek.isl')
+    from tools.network_commands import generate
+    generate(ROOT)
     return [str(iscc), f"/DAppVersion={version}", f"/DSourceDir={tree.resolve()}",
             f"/O{Path(out_dir).resolve()}", f"/Fsch-intercom-client-{version}-setup", str(ISS)]
 
