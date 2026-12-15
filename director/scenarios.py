@@ -38,6 +38,7 @@ EXPORT_EXTENSION = ".sics"
 EXPORT_FORMAT = 1
 MAX_IMPORT_BYTES = 512 * 1024 * 1024
 CATALOG_VERSION = 1
+DRAFTS = 6                    # βίντεο εφέ φάσματος μη αποθηκευμένων βημάτων που κρατιούνται
 _GEN = re.compile(r"^s\d{1,3}-[a-z0-9-]{1,40}$")
 
 
@@ -154,6 +155,10 @@ class ScenarioStore:
         self.error: str | None = None
         #: Καλείται (χωρίς ορίσματα) μετά από αποθήκευση όταν λείπουν βίντεο εφέ φάσματος.
         self.on_spectra = None
+        #: Εφέ φάσματος του επεξεργαστή που δεν έχουν αποθηκευτεί ακόμη (για την Προεπισκόπηση):
+        #: κλειδιά που ζητήθηκαν και τα βίντεο που φτιάχτηκαν γι' αυτά (κρατιούνται ως DRAFTS).
+        self._wanted: set[str] = set()
+        self._drafts: list[str] = []
 
     # -- αρχεία στον δίσκο ------------------------------------------------------------------
     @property
@@ -192,7 +197,7 @@ class ScenarioStore:
         doc = check_doc(doc)
         keep = used_files(doc)
         doc["files"] = {sha: entry for sha, entry in doc["files"].items() if sha in keep
-                        or sha in self._pending}
+                        or sha in self._pending or sha in self._drafts}
         _atomic_json(self.config_file, doc)
         self._doc, self._stamp = doc, self._file_stamp()
         self.remove_unused()
@@ -278,8 +283,29 @@ class ScenarioStore:
         return keys
 
     def missing_spectra(self) -> set[str]:
-        """Κλειδιά εφέ φάσματος των αποθηκευμένων σεναρίων χωρίς βίντεο ακόμη."""
-        return self._missing_spectra(self.doc())
+        """Κλειδιά εφέ φάσματος χωρίς βίντεο ακόμη: των αποθηκευμένων σεναρίων και όσων ζήτησε
+        ο επεξεργαστής για μη αποθηκευμένο βήμα (``request_spectrum``)."""
+        doc = self.doc()
+        with self._lock:
+            ready = spectrum_files(doc["files"])
+            self._wanted = {key for key in self._wanted if key not in ready}
+            return self._missing_spectra(doc) | self._wanted
+
+    def request_spectrum(self, step: dict) -> bool:
+        """Ο επεξεργαστής δείχνει βήμα χωρίς βίντεο (ίσως μη αποθηκευμένο): να φτιαχτεί τώρα,
+        ώστε να παίζει στην Προεπισκόπηση πριν από την αποθήκευση. True αν είναι ήδη έτοιμο."""
+        try:
+            key = sc.spectrum_key(step)
+        except ScenarioError:
+            return False
+        if key in spectrum_files(self.doc()["files"]):
+            return True
+        with self._lock:
+            new = key not in self._wanted
+            self._wanted.add(key)
+        if new and self.on_spectra is not None:
+            self.on_spectra()
+        return False
 
     def spectrum_ready(self, step: dict) -> bool:
         """Υπάρχει ήδη το βίντεο για αυτές τις ρυθμίσεις (και για μη αποθηκευμένο βήμα);"""
@@ -299,6 +325,11 @@ class ScenarioStore:
             sha, _entry, _note = self.add_prepared(prepared, file_name(key), gen=key)
             doc = self.doc()
             self._pending.discard(sha)
+            if key in self._wanted:
+                # Για βήμα του επεξεργαστή: μένει (έως DRAFTS τα πιο πρόσφατα) ώσπου να το
+                # χρησιμοποιήσει μια αποθήκευση ή να κλείσει ο Manager.
+                self._wanted.discard(key)
+                self._drafts = [d for d in self._drafts if d != sha][-(DRAFTS - 1):] + [sha]
             self._save(doc)              # το _save βάζει το αρχείο στα βήματα
         return sha
 

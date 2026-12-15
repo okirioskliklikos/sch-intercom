@@ -311,8 +311,14 @@ def render_command(key: str, out: Path) -> list[str]:
     return [sys.executable, "-m", "director.spectrum_video", "render", key, str(out)]
 
 
-def run_render(key: str, out: Path, *, timeout: float = RENDER_TIMEOUT) -> None:
-    """Σε ξεχωριστή διεργασία χαμηλής προτεραιότητας (RuntimeError με το μήνυμά της)."""
+class RenderCancelled(Exception):
+    """Ο Manager κλείνει: η διεργασία δημιουργίας τερματίστηκε, δεν έμεινε αρχείο."""
+
+
+def run_render(key: str, out: Path, *, timeout: float = RENDER_TIMEOUT,
+               cancel: Callable[[], bool] = lambda: False) -> None:
+    """Σε ξεχωριστή διεργασία χαμηλής προτεραιότητας (RuntimeError με το μήνυμά της).
+    ``cancel()`` ελέγχεται κάθε 0,2 s: True → η διεργασία τερματίζεται (RenderCancelled)."""
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     root = str(Path(__file__).resolve().parents[1])
     env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env.get("PYTHONPATH")) if p)
@@ -321,19 +327,40 @@ def run_render(key: str, out: Path, *, timeout: float = RENDER_TIMEOUT) -> None:
         kwargs["creationflags"] = BELOW_NORMAL | NO_WINDOW
     else:
         kwargs["preexec_fn"] = lambda: os.nice(10)
-    result = subprocess.run(render_command(key, out), env=env, capture_output=True,
-                            text=True, timeout=timeout, **kwargs)
-    if result.returncode != 0 or not Path(out).is_file():
-        lines = (result.stderr or result.stdout or "").strip().splitlines()
-        raise RuntimeError(lines[-1] if lines else f"κωδικός {result.returncode}")
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(render_command(key, out), env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=errors, **kwargs)
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                try:
+                    code = process.wait(timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if cancel():
+                        raise RenderCancelled() from None
+                    if time.monotonic() > deadline:
+                        raise RuntimeError(f"δεν τελείωσε σε {timeout:.0f} s") from None
+        except BaseException:
+            process.kill()
+            process.wait()
+            Path(out).unlink(missing_ok=True)
+            Path(str(out) + ".part").unlink(missing_ok=True)
+            raise
+        if code != 0 or not Path(out).is_file():
+            errors.seek(0)
+            lines = errors.read().decode("utf-8", "replace").strip().splitlines()
+            raise RuntimeError(lines[-1] if lines else f"κωδικός {code}")
 
 
 class SpectrumMaker:
     """Φτιάχνει στο παρασκήνιο τα βίντεο που λείπουν (``store.missing_spectra()``), ένα τη φορά,
-    και τα δίνει στο ``store.add_spectrum``. ``render``: (κλειδί, αρχείο) → None."""
+    και τα δίνει στο ``store.add_spectrum``. ``render``: (κλειδί, αρχείο, cancel=) → None.
+    ``stop()`` (κλείσιμο του Manager, πριν από επαναφορά backup) τερματίζει και τη διεργασία που
+    τρέχει· μετά από αυτό δεν μπαίνει κανένα αρχείο."""
 
     def __init__(self, store, *, log: Callable[[str], None] = print,
-                 render: Callable[[str, Path], None] = run_render, retry_seconds: float = 300.0):
+                 render: Callable[..., None] = run_render, retry_seconds: float = 300.0):
         self.store = store
         self.log = log
         self.render = render
@@ -354,9 +381,16 @@ class SpectrumMaker:
     def request(self) -> None:
         self._wake.set()
 
-    def stop(self) -> None:
+    def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
         self._wake.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
 
     def pending(self) -> set[str]:
         """Κλειδιά που λείπουν ή φτιάχνονται τώρα (για τη σημείωση στον επεξεργαστή)."""
@@ -382,8 +416,12 @@ class SpectrumMaker:
             with tempfile.TemporaryDirectory(prefix="spectrum-") as folder:
                 out = Path(folder) / f"{key}.webm"
                 try:
-                    self.render(key, out)
+                    self.render(key, out, cancel=self._stop.is_set)
+                    if self._stop.is_set():
+                        break
                     self.store.add_spectrum(key, out)
+                except RenderCancelled:
+                    break
                 except Exception as exc:  # noqa: BLE001 — ξαναδοκιμάζει αργότερα
                     self._failed[key] = time.monotonic()
                     self.log(f"[Σενάρια] Δεν φτιάχτηκε το {file_name(key)}: {exc}")

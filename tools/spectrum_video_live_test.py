@@ -125,7 +125,7 @@ class LiveTest:
         if store.missing_spectra() != {"s1-alarm-high"} or not requests:
             return False, "δεν φάνηκε ότι λείπει"
 
-        def reuse(key, out):          # το βίντεο του βήματος 2: ίδια διεργασία, ίδιο αρχείο
+        def reuse(key, out, **_kwargs):          # το βίντεο του βήματος 2: ίδια διεργασία, ίδιο αρχείο
             shutil.copyfile(self.alarm, out)
         logs = []
         made = SpectrumMaker(store, log=logs.append, render=reuse).run_once()

@@ -182,6 +182,38 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(item["steps"][0]["file"], sha)
         self.assertTrue(self.store.spectrum_ready({"palette": "alarm"}))
 
+    def test_unsaved_step_is_made_for_preview(self):
+        """Review 16/12: ο επεξεργαστής ζητά το βίντεο πριν από την αποθήκευση."""
+        step = sc.check_step(dict(SPECTRUM, palette="alarm", intensity="low"))
+        self.assertFalse(self.store.request_spectrum(step))
+        self.assertEqual(self.calls, 1)
+        self.assertFalse(self.store.request_spectrum(step))
+        self.assertEqual(self.calls, 1)                           # μία φορά ανά κλειδί
+        self.assertEqual(self.store.missing_spectra(), {"s1-alarm-low"})
+        sha = self.store.add_spectrum("s1-alarm-low", fake_spectrum(self.dir / "f.webm"))
+        self.assertIn(sha, self.store.doc()["files"])             # κρατιέται χωρίς βήμα
+        self.assertTrue(self.store.request_spectrum(step))
+        self.assertEqual(self.store.missing_spectra(), set())
+        item = self.store.preview_item({"steps": [step]})
+        self.assertEqual(item["steps"][0]["file"], sha)
+        self.save(palette="violet")                               # άλλη αποθήκευση: μένει
+        self.assertIn(sha, self.store.doc()["files"])
+        saved = self.store.save_scenario({"name": "Νέο", "steps": [step]})
+        self.assertEqual(saved["steps"][0]["file"], sha)
+
+    def test_draft_videos_are_limited(self):
+        from director.scenarios import DRAFTS
+        shas = []
+        for i, intensity in enumerate(["low", "mid", "high"] * 3):
+            color = f"#00000{i}"
+            step = {"palette": "custom", "color": color, "intensity": intensity}
+            self.store.request_spectrum(step)
+            shas.append(self.store.add_spectrum(sc.spectrum_key(step),
+                                                fake_spectrum(self.dir / f"{i}.webm", 4 + i)))
+        files = self.store.doc()["files"]
+        self.assertEqual(sum(sha in files for sha in shas), DRAFTS)
+        self.assertTrue(all(sha in files for sha in shas[-DRAFTS:]))
+
     def test_video_without_steps_is_not_kept(self):
         sha = self.store.add_spectrum("s1-alarm-low", fake_spectrum(self.dir / "f.webm"))
         self.assertNotIn(sha, self.store.doc()["files"])
@@ -228,7 +260,7 @@ class MakerTests(unittest.TestCase):
     def test_makes_every_missing_video(self):
         made = []
 
-        def render(key, out):
+        def render(key, out, **_kwargs):
             made.append(key)
             fake_spectrum(Path(out))
         maker = sv.SpectrumMaker(self.store, log=self.logs.append, render=render)
@@ -240,17 +272,46 @@ class MakerTests(unittest.TestCase):
                             for line in self.logs))
 
     def test_failure_is_logged_and_retried_later(self):
-        def broken(key, out):
+        def broken(key, out, **_kwargs):
             raise RuntimeError("χωρίς libvpx")
         maker = sv.SpectrumMaker(self.store, log=self.logs.append, render=broken,
                                  retry_seconds=3600)
         self.assertEqual(maker.run_once(), 0)
         self.assertEqual(len(self.logs), 2)
         self.assertIn("χωρίς libvpx", self.logs[0])
-        maker.render = lambda key, out: fake_spectrum(Path(out))
+        maker.render = lambda key, out, **_kwargs: fake_spectrum(Path(out))
         self.assertEqual(maker.run_once(), 0)                  # περιμένει πριν ξαναδοκιμάσει
         maker._failed.clear()
         self.assertEqual(maker.run_once(), 2)
+
+    def test_stop_cancels_running_render_and_adds_nothing(self):
+        """Review 16/12: κλείσιμο του Manager την ώρα που φτιάχνεται βίντεο."""
+        import threading
+        started, finished = threading.Event(), []
+
+        def slow(key, out, cancel=lambda: False):
+            started.set()
+            while not cancel():
+                threading.Event().wait(0.02)
+            finished.append(key)
+            fake_spectrum(Path(out))                      # σαν να πρόλαβε να γράψει
+        maker = sv.SpectrumMaker(self.store, log=self.logs.append, render=slow)
+        maker.start()
+        self.assertTrue(started.wait(10))
+        maker.stop()
+        self.assertFalse(maker._thread.is_alive())
+        self.assertTrue(finished)
+        self.assertEqual(len(self.store.missing_spectra()), 2)    # τίποτα δεν μπήκε
+
+    def test_run_render_cancel_kills_process(self):
+        import time
+        out = self.dir / "x.webm"
+        started = time.monotonic()
+        with self.assertRaises(sv.RenderCancelled):
+            sv.run_render("s1-alarm-high", out, cancel=lambda: time.monotonic() - started > 0.5)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertFalse(out.exists())
+        self.assertFalse(Path(str(out) + ".part").exists())
 
     def test_render_command_runs_in_package(self):
         command = sv.render_command("s1-alarm-high", Path("x.webm"))

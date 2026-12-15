@@ -741,9 +741,10 @@ class StepForm(QWidget):
         self._spectrum_state()
 
     def _spectrum_state(self) -> None:
-        """Σημείωση «ετοιμάζεται» ώσπου ο Manager να φτιάξει το βίντεο αυτών των ρυθμίσεων."""
+        """Σημείωση «ετοιμάζεται» ώσπου ο Manager να φτιάξει το βίντεο αυτών των ρυθμίσεων· το
+        ζητά αμέσως, και για μη αποθηκευμένο βήμα, ώστε να παίζει στην Προεπισκόπηση."""
         store = getattr(self.editor, "store", None)
-        ready = store is None or store.spectrum_ready(self.step)
+        ready = store is None or store.request_spectrum(self.step)
         self.spectrum_note.setVisible(not ready)
         if ready:
             self._spectrum_timer.stop()
