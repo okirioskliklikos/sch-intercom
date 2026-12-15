@@ -1558,6 +1558,7 @@ def main() -> None:
         print("\nΟ Client τερματίστηκε.", flush=True)
     finally:
         stop.set()
+        deriver.stop()                      # ακύρωση χωρίς μισό αρχείο (.part)
         if test_report is not None:
             test_report.close()
 

@@ -85,6 +85,74 @@ class DeriveTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.dir.iterdir()], ["a.webm"])
 
 
+def webm_opaque_first(path: Path, width=96, height=64, frames=8) -> Path:
+    """Review ChatGPT 15/12: 1ο καρέ αδιαφανές, τα επόμενα με διαφάνεια."""
+    from fractions import Fraction
+    import av
+    import numpy as np
+    with av.open(str(path), "w", format="webm") as out:
+        stream = out.add_stream("libvpx-vp9", rate=25)
+        ctx = stream.codec_context
+        ctx.width, ctx.height, ctx.pix_fmt = width, height, "yuva420p"
+        ctx.options = {"auto-alt-ref": "0", "crf": "20", "b": "0", "deadline": "realtime",
+                       "cpu-used": "8"}
+        for i in range(frames):
+            rgba = np.zeros((height, width, 4), np.uint8)
+            rgba[..., 1] = 200
+            rgba[..., 3] = 255
+            if i > 0:
+                rgba[:, : width // 2, 3] = 0
+            frame = av.VideoFrame.from_ndarray(rgba, format="rgba")
+            frame.pts = i
+            frame.time_base = Fraction(1, 25)
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    return path
+
+
+class ReviewFixTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def test_alpha_kept_when_first_frame_opaque(self):
+        source = webm_opaque_first(self.dir / "a.webm", 192, 128, 8)
+        self.assertTrue(scan(source).has_alpha)              # όλα τα καρέ, όχι μόνο το πρώτο
+        made = derive(source, self.dir / "b.webm", (96, 64))
+        if made is None:                                     # δεν βγήκε μικρότερο: δεν κρίνεται
+            self.skipTest("το αντίγραφο δεν βγήκε μικρότερο σε bytes")
+        minima = [int(frame.rgba[..., 3].min()) for frame in iter_frames(made.path)]
+        self.assertEqual(minima[0], 255)
+        self.assertTrue(all(m < 64 for m in minima[1:]), minima)
+
+    def test_scan_cancel_before_start_decodes_nothing(self):
+        from shared.anim_decode import Cancelled
+        source = make_webm(self.dir / "a.webm", 320, 192, 40, 25)
+        calls = []
+        with self.assertRaises(Cancelled):
+            scan(source, cancel=lambda: calls.append(1) or True)
+        self.assertEqual(len(calls), 1)
+        with self.assertRaises(DeriveCancelled):
+            derive(source, self.dir / "b.webm", (160, 96), cancel=lambda: True)
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["a.webm"])
+
+    def test_cancel_during_final_check_keeps_nothing(self):
+        source = make_webm(self.dir / "a.webm", 320, 192, 20, 25)
+        encoded = threading.Event()
+        real = anim_derive._webm
+
+        def then_announce(*args, **kw):
+            real(*args, **kw)
+            encoded.set()                                    # ανακοίνωση μετά την κωδικοποίηση
+
+        with mock.patch.object(anim_derive, "_webm", then_announce):
+            with self.assertRaises(DeriveCancelled):
+                derive(source, self.dir / "b.webm", (160, 96), cancel=encoded.is_set)
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["a.webm"])
+
+
 class PlanAndDeriverTests(unittest.TestCase):
     def setUp(self):
         from client.scenario_media import ScenarioCache
@@ -185,6 +253,29 @@ class PlanAndDeriverTests(unittest.TestCase):
             busy.clear()
             self.assertTrue(deriver.idle.wait(60), logs)
         self.assertNotEqual(self.cache.file_for(self.sha), self.cache.path(self.sha, "webm"))
+
+    def test_stale_part_removed_and_stop_cancels(self):
+        """Client που έκλεισε στη μέση: το .part σβήνεται· ``stop()`` ακυρώνει χωρίς .part."""
+        self.save([self.step([0, 0, 0, 0])])
+        self.cache.derived_dir.mkdir(parents=True)
+        stale = self.cache.derived_dir / f"{self.sha}-10x10.webm.part"
+        stale.write_bytes(b"x")
+        started = threading.Event()
+        real = anim_derive.iter_frames
+
+        def slow(*args, **kw):
+            for frame in real(*args, **kw):
+                started.set()
+                time.sleep(0.05)
+                yield frame
+
+        with mock.patch.object(anim_derive, "iter_frames", slow):
+            deriver, _logs = self.deriver()
+            deriver.set_stage(1024, 576)
+            self.assertTrue(started.wait(30))
+            self.assertFalse(stale.exists())
+            deriver.stop()
+        self.assertEqual([p.name for p in self.cache.derived_dir.iterdir()], [])
 
     def test_skip_marker_when_not_smaller(self):
         self.save([self.step([0, 0, 0, 0])])

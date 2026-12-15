@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 from typing import Callable
 
-from shared.anim_decode import AnimError, fit_size, iter_frames, scan
+from shared.anim_decode import AnimError, Cancelled, fit_size, iter_frames, scan
 
 #: Αντίγραφο μόνο αν έχει τουλάχιστον τόσο λιγότερα pixel (απόφαση 15/12: 25 %).
 MIN_SAVING = 0.25
@@ -30,8 +30,8 @@ _MS = Fraction(1, 1000)
 _CS = Fraction(1, 100)
 
 
-class DeriveCancelled(Exception):
-    """Η δημιουργία σταμάτησε από ``cancel()``· δεν έμεινε αρχείο."""
+#: Η δημιουργία σταμάτησε από ``cancel()`` (σε οποιοδήποτε στάδιο)· δεν έμεινε αρχείο.
+DeriveCancelled = Cancelled
 
 
 @dataclass(frozen=True)
@@ -58,14 +58,14 @@ def derive(source: Path, target: Path, size: tuple[int, int], *,
     """Γράφει το αντίγραφο στο ``target``. ``None`` = βγήκε μεγαλύτερο σε bytes (δεν μένει).
     ``AnimError`` αν αποτύχει, ``DeriveCancelled`` αν ακυρωθεί."""
     source, target = Path(source), Path(target)
-    info = scan(source)
+    info = scan(source, cancel)             # διαφάνεια σε όλα τα καρέ, όχι μόνο στο πρώτο
     partial = target.with_name(target.name + ".part")
     try:
         if info.fmt == "gif":
             _gif(source, partial, size, cancel)
         else:
             _webm(source, partial, size, cancel, alpha=info.has_alpha)
-        made = scan(partial)
+        made = scan(partial, cancel)
         if made.frames != info.frames:
             raise AnimError(f"Το αντίγραφο έχει {made.frames} καρέ αντί για {info.frames}.")
         if info.has_alpha and not made.has_alpha:
@@ -74,6 +74,7 @@ def derive(source: Path, target: Path, size: tuple[int, int], *,
         if bytes_ >= source.stat().st_size:
             partial.unlink()
             return None
+        _check(cancel)                      # τελευταίος έλεγχος πριν κρατηθεί
         os.replace(partial, target)
         return Derived(target, made.width, made.height, bytes_, made.frames or 0)
     except BaseException:
