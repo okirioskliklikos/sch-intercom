@@ -111,7 +111,7 @@ class StageTests(TestCase):
 
     def wait_frame(self, stage, item_type="anim"):
         import time
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
         while time.monotonic() < deadline:
             self.paint(stage)
             items = [i for i in stage.items if i.step["type"] == item_type]
@@ -282,7 +282,7 @@ class StageTests(TestCase):
         self.assertAlmostEqual(w / h, 192 / 108, delta=0.05)
         self.clock.now += 0.2                                 # 5 καρέ των 40 ms αργότερα
         import time
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
         while item.frame.index == first and time.monotonic() < deadline:
             self.paint(stage)
             time.sleep(0.01)
@@ -343,7 +343,7 @@ class StageTests(TestCase):
         stage = self.stage()
         stage.show_step(1, image_step([0, 0, 0, 0], "anim"), self.apng, instant=True)
         import time
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 15        # αργό πρώτο φόρτωμα FFmpeg/antivirus στα Windows
         item = stage.items[0]
         while not item.failed and time.monotonic() < deadline:
             self.paint(stage)
