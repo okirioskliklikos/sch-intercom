@@ -1,4 +1,4 @@
-"""Σελίδα «Καταγραφές» του Director (Α4, PySide6).
+"""Σελίδα «Ιστορικό» του Director (Α4, PySide6).
 
 Mockup Α4 (``docs/mockups/live-announcement-a4.html`` #l-list/#l-open/#l-menu/#l-confirm),
 αποφάσεις χρήστη 2/12/2026:
@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
 from director import announcement_log as al
 from shared.ui import icons, theme
 
-PAGE_TITLE = "Καταγραφές"
+PAGE_TITLE = "Ιστορικό"
 COPY = "Αντιγραφή κειμένου"
 DELETE = "Διαγραφή…"
 DELETE_TITLE = "Διαγραφή καταγραφής"

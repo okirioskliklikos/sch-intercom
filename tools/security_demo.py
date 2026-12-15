@@ -31,7 +31,7 @@ C2627-Γ2 · Board1, χωρίς κωδικό· ο κλώνος «PC05» του �
 C2627-Γ1 · Board1 έχει «Νέα ταυτότητα στο <IP>…» για κάθε IP.
 
 Α4: --page home --text with | end | live | closed (πλαίσιο «Κείμενο» στην Κεντρική) και
---page logs [--logs list | open | confirm] (Καταγραφές με ενδεικτικές ανακοινώσεις).
+--page logs [--logs list | open | confirm] (Ιστορικό με ενδεικτικές ανακοινώσεις).
 
 Κλίμακα περιβάλλοντος: --scale 80 | 90 | 100 | 110 | 125 (προεπιλογή όπως η εφαρμογή).
 """
@@ -569,7 +569,7 @@ def main() -> None:
     parser.add_argument("--text", choices=("none", "with", "end", "live", "closed"),
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
     parser.add_argument("--logs", choices=("list", "open", "rooms", "confirm"), default="list",
-                        help="Α4: σελίδα «Καταγραφές»")
+                        help="Α4: σελίδα «Ιστορικό»")
     parser.add_argument("--order", choices=("none", "auto", "manual", "drag", "saved", "home"),
                         default="none",
                         help="σειρά αιθουσών (--page rooms): auto = λειτουργία σειράς, "

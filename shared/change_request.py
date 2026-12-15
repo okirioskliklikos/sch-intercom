@@ -204,7 +204,7 @@ class ChangeRequests:
 
     ``apply(client_id, room, name)``: η πραγματική αλλαγή στο μητρώο (ελέγχει και τον
     ρόλο Κύριος)· ``notify(client_id, status)``: ενημέρωση του Client αν είναι online.
-    ``on_event(kind, request)``: ``"submitted"`` / ``"decided"`` για τις Καταγραφές.
+    ``on_event(kind, request)``: ``"submitted"`` / ``"decided"`` για το Ιστορικό.
     """
 
     def __init__(self, path: Path | None, *, apply: Callable[[str, str, str], object]
@@ -352,10 +352,10 @@ class ChangeRequests:
         try:
             self.on_event(kind, request)
         except Exception as exc:  # noqa: BLE001 — η καταγραφή δεν σταματά το αίτημα
-            self.log(f"[Αλλαγές] Δεν γράφτηκε στις Καταγραφές: {exc}")
+            self.log(f"[Αλλαγές] Δεν γράφτηκε στο Ιστορικό: {exc}")
 
     def is_pending(self, client_id: str, created: float) -> bool:
-        """Για τις Καταγραφές: περιμένει ακόμα αυτό ακριβώς το αίτημα;"""
+        """Για το Ιστορικό: περιμένει ακόμα αυτό ακριβώς το αίτημα;"""
         with self._lock:
             request = self._items.get(client_id)
             return request is not None and request.state == PENDING and \

@@ -370,7 +370,7 @@ class RegistryTrust:
         self.reports = RegistryReports()
         #: 5C2: αιτήματα αλλαγής αίθουσας/ονόματος· ο broadcaster δίνεται με το ``attach``.
         self._broadcaster: AudioBroadcaster | None = None
-        #: Καταγραφές: γεγονότα υπολογιστών (απόφαση χρήστη 3/12/2026)· το ``main`` βάζει
+        #: Ιστορικό: γεγονότα υπολογιστών (απόφαση χρήστη 3/12/2026)· το ``main`` βάζει
         #: το ίδιο `AnnouncementLog` με το GUI. Χωρίς αυτό: τίποτα.
         self.events = ComputerEvents(None)
         self.changes = ChangeRequests(registry.path.with_name(CHANGES_FILE),
@@ -619,7 +619,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             log = AnnouncementLog(log_path(Path(registry_file).parent)).load()
         sequence = AnnouncementSequence(ConsoleControls(broadcaster), gate, chimes, log=log)
         sequence.runner = runner
-    # Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1): «confirm [αίθουσα ...]».
+    # Επιβεβαίωση ακρόασης (docs/anafores.md §7.1): «confirm [αίθουσα ...]».
     from director.chimes import PHASE_IDLE as _IDLE
     from director.confirm import ConfirmRequests
     from shared.confirm import SECONDS as _CONFIRM_SECONDS
@@ -801,7 +801,7 @@ def command_loop(broadcaster: AudioBroadcaster, stop: threading.Event,
             elif command == "revoke" and values and revoke is not None and (
                     len(values) == 1 or values[1:] == ["new-code"]):
                 if len(values) == 2:
-                    revoke(values[0], new_code=True)   # η γραμμή στις Καταγραφές το λέει
+                    revoke(values[0], new_code=True)   # η γραμμή στο Ιστορικό το λέει
                 else:
                     revoke(values[0])
                 print(f"Ανακλήθηκε ο Client {values[0]}", flush=True)
@@ -1055,7 +1055,7 @@ def main() -> None:
         if args.test_install_code:
             codes.regenerate(args.test_install_code)
         approvals = AutoApprovals(auto_approvals_path(args.registry_file))
-        # Καταγραφές: ένα αρχείο για ανακοινώσεις και γεγονότα υπολογιστών (GUI και χωρίς GUI).
+        # Ιστορικό: ένα αρχείο για ανακοινώσεις και γεγονότα υπολογιστών (GUI και χωρίς GUI).
         from director.announcement_log import AnnouncementLog, log_path
         event_log = AnnouncementLog(log_path(Path(args.registry_file).parent)).load()
         trust.events = ComputerEvents(event_log)

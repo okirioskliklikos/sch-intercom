@@ -56,7 +56,7 @@ MESSAGE_ANNOUNCEMENT_VOLUME = 10
 MESSAGE_SCENARIOS = 11
 #: Σενάρια (§5.1): JSON {op, run, …} — run/pause/duck/stop, στην ίδια FIFO ουρά με τα PCM.
 MESSAGE_SCENARIO = 12
-#: Επιβεβαίωση ακρόασης (docs/katagrafes.md §7.1): JSON {op: ask|done, id, …} (shared.confirm).
+#: Επιβεβαίωση ακρόασης (docs/anafores.md §7.1): JSON {op: ask|done, id, …} (shared.confirm).
 #: Χωρίς αλλαγή πρωτοκόλλου σύνδεσης· παλιότερος Client το αγνοεί.
 MESSAGE_CONFIRM = 13
 SCENARIO_OPS = ("run", "pause", "duck", "stop", "idle")

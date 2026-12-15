@@ -1,4 +1,4 @@
-"""Επιβεβαίωση ακρόασης στον Manager, χωρίς Qt (docs/katagrafes.md §7.1).
+"""Επιβεβαίωση ακρόασης στον Manager, χωρίς Qt (docs/anafores.md §7.1).
 
 Ο Manager ρωτά τις επιλεγμένες αίθουσες «Παρακαλώ, ακούσατε την τελευταία ανακοίνωση;» και
 μετρά για 2 λεπτά ποιες απάντησαν «Ναι». Αποφάσεις χρήστη 9–10/12/2026:
@@ -10,7 +10,7 @@
 - Το αίτημα επιτρέπεται και όσο γίνεται ανακοίνωση: τότε φεύγει **μετά** το τέλος της (μετά
   τον ήχο λήξης) και τα 2 λεπτά μετρούν από εκεί.
 - Τα ✓ / «—» και το πλαίσιο της Κεντρικής φεύγουν με νέα ανακοίνωση, με νέο αίτημα ή με ✕·
-  το αποτέλεσμα μένει στις Καταγραφές (``kind: "confirm"``).
+  το αποτέλεσμα μένει στο Ιστορικό (``kind: "confirm"``).
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ class ConfirmRequests:
                 self.log.confirm_begin(ident, question=entry["question"], rooms=delivered,
                                        undelivered=sorted(rooms - set(delivered)), start=now)
             except Exception as exc:  # noqa: BLE001 — η καταγραφή δεν σταματά το αίτημα
-                self.on_event(f"[Καταγραφές] {exc}")
+                self.on_event(f"[Ιστορικό] {exc}")
         if not delivered:
             self._finish(ident)
 
@@ -156,7 +156,7 @@ class ConfirmRequests:
             try:
                 self.log.confirm_end(ident, answers=answers, end=end)
             except Exception as exc:  # noqa: BLE001
-                self.on_event(f"[Καταγραφές] {exc}")
+                self.on_event(f"[Ιστορικό] {exc}")
 
     # --- χρόνος ------------------------------------------------------------------------
     def tick(self) -> None:
