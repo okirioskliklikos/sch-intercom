@@ -33,7 +33,8 @@ from typing import Iterator
 FORMATS = ("gif", "webm")
 #: Codec → decoder που κρατά τη διαφάνεια (ο ``vp9`` του FFmpeg την πετά).
 DECODERS = {"vp9": "libvpx-vp9", "vp8": "libvpx", "gif": "gif"}
-#: Ελάχιστη διάρκεια καρέ· 0/0,01 s στο GIF = 0,1 s, όπως στους browsers.
+#: Μόνο για GIF: ελάχιστη διάρκεια καρέ, και 0/0,01 s = 0,1 s, όπως στους browsers. Τα WebM
+#: κρατούν πάντα τους πραγματικούς χρόνους τους (π.χ. 60 fps = 16,7 ms ανά καρέ).
 MIN_FRAME_SECONDS = 0.02
 GIF_DEFAULT_SECONDS = 0.1
 DEFAULT_DEPTH = 4
@@ -160,10 +161,10 @@ class _Source:
         return None
 
     def clean(self, seconds: float | None) -> float:
-        if seconds is None or seconds <= 0:
-            seconds = GIF_DEFAULT_SECONDS if self.fmt == "gif" else self.period
-        if self.fmt == "gif" and seconds <= 0.011:
-            seconds = GIF_DEFAULT_SECONDS
+        if self.fmt != "gif":
+            return seconds if seconds is not None and seconds > 0 else self.period
+        if seconds is None or seconds <= 0.011:
+            return GIF_DEFAULT_SECONDS
         return max(MIN_FRAME_SECONDS, seconds)
 
 
@@ -253,6 +254,8 @@ class AnimPlayer:
         self._next: Frame | None = None
         self._ended = False
         self._started = False
+        self._lock = threading.Lock()
+        self._queued = 0                    # πραγματικά καρέ στην ουρά (χωρίς το σήμα τέλους)
         if start:
             self.start()
 
@@ -265,11 +268,23 @@ class AnimPlayer:
     def _put(self, item) -> bool:
         while not self._stop.is_set():
             try:
-                self._queue.put(item, timeout=0.05)
+                with self._lock:
+                    self._queue.put(item, timeout=0.05)
+                    if item is not _END:
+                        self._queued += 1
                 return True
             except queue.Full:
                 continue
         return False
+
+    def _got(self, item):
+        """Καταγραφή όσων βγήκαν από την ουρά· το σήμα τέλους κλείνει τον player."""
+        if item is _END:
+            self._ended = True
+            return None
+        with self._lock:
+            self._queued = max(0, self._queued - 1)
+        return item
 
     def _run(self) -> None:
         clock = 0.0
@@ -300,20 +315,22 @@ class AnimPlayer:
     # ------------------------------------------------------------ καταναλωτής
     def get(self, timeout: float | None = None) -> Frame | None:
         """Επόμενο καρέ με τη σειρά· None στο τέλος, σε σφάλμα ή αν λήξει το ``timeout``."""
-        if self._ended:
+        if self._ended or self._stop.is_set():
             return None
         try:
             item = self._queue.get(timeout=timeout)
         except queue.Empty:
             return None
-        if item is _END:
+        if self._stop.is_set():                 # ξύπνησε από το close()
             self._ended = True
             return None
-        return item
+        return self._got(item)
 
     def ready(self) -> bool:
-        """Υπάρχει ήδη τουλάχιστον ένα καρέ (για προετοιμασία πριν από μετάβαση)."""
-        return self._current is not None or self._next is not None or not self._queue.empty()
+        """Υπάρχει ήδη έτοιμο **καρέ** (όχι μόνο το σήμα τέλους ή σφάλματος)."""
+        if self._stop.is_set():
+            return False
+        return self._current is not None or self._next is not None or self._queued > 0
 
     @property
     def finished(self) -> bool:
@@ -336,16 +353,13 @@ class AnimPlayer:
         return self._current
 
     def _take(self) -> Frame | None:
-        if self._ended:
+        if self._ended or self._stop.is_set():
             return None
         try:
             item = self._queue.get_nowait()
         except queue.Empty:
             return None
-        if item is _END:
-            self._ended = True
-            return None
-        return item
+        return self._got(item)
 
     # ------------------------------------------------------------ τερματισμός
     def close(self, timeout: float = 2.0) -> bool:
@@ -356,6 +370,10 @@ class AnimPlayer:
             self._thread.join(timeout)
         self._drain()                       # ό,τι πρόλαβε να μπει: να μη μένουν καρέ στη μνήμη
         self._current = self._next = None
+        try:                                # ξυπνά καταναλωτή μπλοκαρισμένο σε get() χωρίς timeout
+            self._queue.put_nowait(_END)
+        except queue.Full:
+            pass
         return not self._thread.is_alive()
 
     def _drain(self) -> None:
@@ -363,6 +381,8 @@ class AnimPlayer:
             try:
                 self._queue.get_nowait()
             except queue.Empty:
+                with self._lock:
+                    self._queued = 0
                 return
 
     @property

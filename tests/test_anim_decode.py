@@ -10,7 +10,8 @@ from unittest import mock
 
 from shared import anim_decode
 from shared.anim_decode import AnimError, AnimPlayer, THREAD_NAME, fit_size, iter_frames, probe
-from shared.anim_selftest import make_gif, make_webm
+from shared.anim_selftest import make_gif, make_webm, reencode_webm
+from tools.anim_decode_live_test import realtime_verdict
 
 
 def _decoder_threads() -> list[threading.Thread]:
@@ -208,7 +209,8 @@ class AnimDecodeTests(unittest.TestCase):
         self.assertTrue(player.close(timeout=2))
         self.assertLess(time.monotonic() - started, 0.5)
         self.assertFalse(player.alive)
-        self.assertTrue(player._queue.empty())
+        self.assertEqual(player._queued, 0)                # κανένα καρέ δεν έμεινε στη μνήμη
+        self.assertLessEqual(player._queue.qsize(), 1)      # μόνο το σήμα αφύπνισης
         self.assertEqual(_decoder_threads(), [])
         self.assertTrue(player.close())               # δεύτερο close: χωρίς πρόβλημα
 
@@ -249,6 +251,70 @@ class AnimDecodeTests(unittest.TestCase):
         self.assertEqual(len(_decoder_threads()), 2)
         self.assertTrue(outgoing.close())
         self.assertTrue(incoming.close())
+
+    # ------------------------------------------------------------ διορθώσεις αξιολόγησης #126
+    def test_webm_60fps_keeps_real_timing(self):
+        # Όχι ελάχιστο 20 ms στα WebM: 60 καρέ στα 60 fps = 1 s, όχι 1,2 s.
+        path = make_webm(self.dir / "60fps.webm", 48, 32, 60, 60)
+        frames = list(iter_frames(path))
+        self.assertEqual(len(frames), 60)
+        self.assertAlmostEqual(sum(f.duration for f in frames), 1.0, delta=0.005)
+        self.assertTrue(all(f.duration < 0.02 for f in frames))
+
+    def test_reencode_keeps_duration(self):
+        small = reencode_webm(self.webm, self.dir / "small.webm", (48, 32))
+        self.assertAlmostEqual(probe(small).duration, probe(self.webm).duration, delta=0.002)
+        self.assertAlmostEqual(sum(f.duration for f in iter_frames(small)),
+                               sum(f.duration for f in iter_frames(self.webm)), delta=0.002)
+
+    def test_ready_false_for_missing_file(self):
+        player = AnimPlayer(self.dir / "δεν-υπάρχει.webm")
+        self.assertTrue(_wait(lambda: player.error is not None))
+        time.sleep(0.05)                             # το σήμα τέλους είναι ήδη στην ουρά
+        self.assertFalse(player.ready())
+        self.assertIsNone(player.frame_at(0.0))
+        self.assertTrue(player.finished)
+        self.assertTrue(player.close())
+
+    def test_ready_false_after_all_frames_taken(self):
+        with AnimPlayer(self.gif, loops=1, depth=8) as player:
+            self.assertTrue(_wait(player.ready))
+            frames = [player.get(timeout=5) for _ in range(4)]
+            self.assertTrue(all(frames))
+            self.assertTrue(_wait(lambda: player._queue.qsize() == 1))   # μόνο το τέλος
+            self.assertFalse(player.ready())
+
+    def test_close_wakes_blocked_get(self):
+        player = AnimPlayer(self.webm, start=False)      # δεν θα έρθει ποτέ καρέ
+        result = {}
+
+        def consumer():
+            result["frame"] = player.get()               # χωρίς timeout
+        thread = threading.Thread(target=consumer, daemon=True)
+        thread.start()
+        time.sleep(0.1)
+        self.assertTrue(thread.is_alive())
+        self.assertTrue(player.close())
+        thread.join(1.0)
+        self.assertFalse(thread.is_alive(), "η get() έμεινε μπλοκαρισμένη μετά το close()")
+        self.assertIsNone(result["frame"])
+        self.assertIsNone(player.get())                  # και μετά: αμέσως None
+        self.assertFalse(player.ready())
+
+    def test_close_wakes_blocked_get_while_decoding(self):
+        player = AnimPlayer(self.webm, loops=0, depth=2)
+        self.assertTrue(_wait(lambda: player._queue.full()))
+        self.assertTrue(player.close())
+        self.assertIsNone(player.get())
+
+    def test_live_benchmark_never_passes_without_frames(self):
+        self.assertFalse(realtime_verdict(False, 0, 180, 0, None))   # decoder δεν ξεκίνησε
+        self.assertFalse(realtime_verdict(True, 0, 180, 0, None))
+        self.assertFalse(realtime_verdict(True, 100, 150, 0, None))  # < 80%
+        self.assertFalse(realtime_verdict(True, 150, 150, 3, None))  # > 2 καθυστερήσεις
+        self.assertFalse(realtime_verdict(True, 150, 150, 0, AnimError("x")))
+        self.assertFalse(realtime_verdict(True, 0, 0, 0, None))
+        self.assertTrue(realtime_verdict(True, 145, 150, 2, None))
 
 
 if __name__ == "__main__":

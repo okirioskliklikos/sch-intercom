@@ -8,7 +8,8 @@ encoders, διαφάνεια και ημιδιαφάνεια, μεταβλητέ
 11. Ταχύτητα αποκωδικοποίησης σε πλήρες μέγεθος: PASS αν ≥ 25 καρέ/s.
 12. Ταχύτητα με σμίκρυνση σε περιοχή 1/3 του πλάτους (320×176): PASS αν ≥ 25 καρέ/s.
 13. Αναπαραγωγή σε πραγματικό χρόνο για 6 s με την κυλιόμενη ουρά (4 καρέ), όπως θα τη
-    ζητά η σκηνή στα 30 Hz: PASS αν ≤ 2 καρέ δεν ήταν έτοιμα εγκαίρως. Τυπώνει και CPU.
+    ζητά η σκηνή στα 30 Hz: PASS μόνο αν το πρώτο καρέ ήταν έτοιμο μέσα σε 2 s, φάνηκε
+    τουλάχιστον το 80% των αναμενόμενων καρέ και ≤ 2 δεν ήταν έτοιμα εγκαίρως. Τυπώνει και CPU.
 
 Χωρίς ``--file`` χρησιμοποιείται συνθετικό WebM με διαφάνεια· είναι πιο εύκολο από
 πραγματικό βίντεο, άρα οι αριθμοί είναι αισιόδοξοι. Με ``--file bear.webm`` μετρά το
@@ -33,6 +34,16 @@ from shared import anim_selftest  # noqa: E402
 TOTAL = 13
 MIN_FPS = 25.0
 SMALL = (320, 176)
+SECONDS = 6.0
+TICK_HZ = 30
+MIN_SHOWN = 0.8
+MAX_LATE = 2
+
+
+def realtime_verdict(ready: bool, shown: int, expected: int, late: int, error) -> bool:
+    """Κριτήριο του βήματος 13: ποτέ PASS χωρίς καρέ (π.χ. decoder που δεν ξεκίνησε)."""
+    return ready and error is None and expected > 0 and shown >= MIN_SHOWN * expected \
+        and late <= MAX_LATE
 
 
 def _measure(path: Path, size: tuple[int, int] | None) -> tuple[float, int, float]:
@@ -61,6 +72,7 @@ def extra_steps(file: Path | None):
 
         def full():
             fps, count, media = _measure(source(), None)
+            state["media_fps"] = count / media if media > 0 else 0
             return fps >= MIN_FPS, f"{fps:.0f} καρέ/s ({count} καρέ, {media:.1f} s βίντεο)"
         report.step("Ταχύτητα αποκωδικοποίησης σε πλήρες μέγεθος", full)
 
@@ -79,19 +91,23 @@ def extra_steps(file: Path | None):
                 deadline = time.perf_counter() + 2
                 while not player.ready() and time.perf_counter() < deadline:
                     time.sleep(0.005)
+                ready = player.ready()
                 start = time.perf_counter()
                 shown = set()
-                while (now := time.perf_counter() - start) < 6.0:
+                while ready and (now := time.perf_counter() - start) < SECONDS:
                     frame = player.frame_at(now)
                     if frame is not None:
                         shown.add((frame.loop, frame.index))
-                    time.sleep(1 / 30)
+                    time.sleep(1 / TICK_HZ)
                 late = player.underruns
                 error = player.error
             cpu = (time.process_time() - cpu0) / (time.perf_counter() - wall0) * 100
             cores = os.cpu_count() or 1
-            return late <= 2 and error is None, \
-                f"{len(shown)} διαφορετικά καρέ σε 6 s, μη έτοιμα {late}, " \
+            expected = int(min(TICK_HZ, state.get("media_fps") or TICK_HZ) * SECONDS)
+            ok = realtime_verdict(ready, len(shown), expected, late, error)
+            return ok, \
+                f"{'' if ready else 'ΔΕΝ ΞΕΚΙΝΗΣΕ · '}{len(shown)}/{expected} καρέ σε 6 s, " \
+                f"μη έτοιμα {late}, " \
                 f"CPU {cpu / cores:.1f}% του συστήματος ({cpu:.0f}% ενός πυρήνα, {cores} πυρήνες)"
         report.step("Αναπαραγωγή σε πραγματικό χρόνο με ουρά 4 καρέ", realtime)
     return steps

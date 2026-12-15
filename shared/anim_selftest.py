@@ -102,14 +102,18 @@ def reencode_webm(source: Path, target: Path, size: tuple[int, int]) -> Path:
         ctx.options = {"auto-alt-ref": "0", "crf": "24", "b": "0", "deadline": "realtime",
                        "cpu-used": "8"}
         clock = 0.0
+        durations: dict[int, int] = {}      # pts → ms· χωρίς αυτό χάνεται το τελευταίο καρέ
         for item in iter_frames(source, size):
             frame = av.VideoFrame.from_ndarray(item.rgba, format="rgba")
             frame.pts = round(clock * 1000)
             frame.time_base = Fraction(1, 1000)
             clock += item.duration
+            durations[frame.pts] = round(clock * 1000) - frame.pts
             for packet in stream.encode(frame):
+                packet.duration = durations.get(packet.pts, packet.duration)
                 out.mux(packet)
         for packet in stream.encode():
+            packet.duration = durations.get(packet.pts, packet.duration)
             out.mux(packet)
     return Path(target)
 
