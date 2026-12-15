@@ -114,23 +114,31 @@ def audio_seconds(data: bytes) -> float:
     return float(info.duration)
 
 
+def _check_audio(name: str, data: bytes) -> float:
+    if len(data) > MAX_AUDIO_BYTES:
+        raise _too_big(name, len(data), MAX_AUDIO_BYTES)
+    try:
+        seconds = audio_seconds(data)
+    except MediaError:
+        raise MediaError(f"«{name}» δεν διαβάζεται ως MP3.") from None
+    if seconds < 0.05:
+        raise MediaError(f"«{name}» δεν έχει ήχο.")
+    if seconds > MAX_AUDIO_SECONDS + 0.5:
+        raise MediaError(f"«{name}» διαρκεί πάνω από {MAX_AUDIO_SECONDS // 60} λεπτά.")
+    return seconds
+
+
 def prepare_audio(path: Path) -> Prepared:
     path = Path(path)
     if path.suffix.lower() != ".mp3":
         raise unsupported(path.name, "audio")
     data = _read(path, MAX_AUDIO_BYTES)
-    try:
-        seconds = audio_seconds(data)
-    except MediaError:
-        raise MediaError(f"«{path.name}» δεν διαβάζεται ως MP3.") from None
-    if seconds < 0.05:
-        raise MediaError(f"«{path.name}» δεν έχει ήχο.")
-    if seconds > MAX_AUDIO_SECONDS + 0.5:
-        raise MediaError(f"«{path.name}» διαρκεί πάνω από {MAX_AUDIO_SECONDS // 60} λεπτά.")
-    return Prepared(data, "mp3", "audio", seconds=seconds)
+    return Prepared(data, "mp3", "audio", seconds=_check_audio(path.name, data))
 
 
 def _check_svg(path: Path, data: bytes) -> Prepared:
+    if len(data) > MAX_SVG_BYTES:
+        raise _too_big(path.name, len(data), MAX_SVG_BYTES)
     try:
         root = ElementTree.fromstring(data)
     except ElementTree.ParseError as exc:
@@ -143,6 +151,15 @@ def _check_svg(path: Path, data: bytes) -> Prepared:
 
 
 # -- εικόνες (Qt) ------------------------------------------------------------------------------
+def sniff(data: bytes) -> str | None:
+    """Μορφή κινούμενης από το περιεχόμενο (όχι την κατάληξη): ``gif`` / ``webm`` / None."""
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"\x1a\x45\xdf\xa3":       # EBML (Matroska/WebM)
+        return "webm"
+    return None
+
+
 def is_apng(data: bytes) -> bool:
     """PNG με κινούμενη εικόνα (chunk ``acTL`` με > 1 καρέ πριν από τα δεδομένα εικόνας).
     Το Qt διαβάζει ένα τέτοιο αρχείο σιωπηλά ως το πρώτο του καρέ, γι' αυτό ελέγχεται εδώ."""
@@ -286,22 +303,19 @@ def prepare_visual(path: Path, kind: str) -> Prepared:
                          f"{KIND_LABELS[kind]}: {ACCEPTED[kind]}.")
     if suffix == "apng":
         raise MediaError(f"«{path.name}»: {APNG_MESSAGE}")
-    if suffix == "webm":
-        data = _read(path, MAX_ANIM_BYTES)
-        result = _animated(path, data)
-        assert result is not None
-        return result
-    if suffix == "gif":
-        data = _read(path, MAX_ANIM_BYTES)
+    if suffix not in ("png", "jpg", "jpeg", "gif", "webm"):
+        raise unsupported(path.name, kind)
+    # Το είδος αποφασίζεται από το περιεχόμενο: GIF/WebM με άλλη κατάληξη δεν χάνει την κίνηση
+    # (ούτε γίνεται σιωπηλά στατικό PNG), και GIF ενός καρέ με κατάληξη .webm γίνεται εικόνα.
+    data = _read(path, MAX_ANIM_BYTES if suffix in ("gif", "webm") else MAX_IMAGE_BYTES)
+    if sniff(data) is not None:
         result = _animated(path, data)
         if result is not None:
             return result
-        if len(data) > MAX_IMAGE_BYTES:
-            raise _too_big(path.name, len(data), MAX_IMAGE_BYTES)
-        return _still(path, _read_image(path.name, data), data)
-    if suffix not in ("png", "jpg", "jpeg"):
-        raise unsupported(path.name, kind)
-    data = _read(path, MAX_IMAGE_BYTES)
+    elif suffix == "webm":
+        raise MediaError(f"«{path.name}» δεν είναι έγκυρο WebM.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise _too_big(path.name, len(data), MAX_IMAGE_BYTES)
     return _still(path, _read_image(path.name, data), data)
 
 
@@ -329,9 +343,7 @@ def validate(data: bytes, entry: dict) -> None:
     if kind == "audio":
         if ext != "mp3":
             raise unsupported(name, kind)
-        if len(data) > MAX_AUDIO_BYTES:
-            raise _too_big(name, len(data), MAX_AUDIO_BYTES)
-        audio_seconds(data)
+        _check_audio(name, data)            # ίδια όρια με την προσθήκη (μέγεθος, διάρκεια)
         return
     if ext == "svg":
         if kind != "image":
@@ -358,6 +370,8 @@ def validate(data: bytes, entry: dict) -> None:
         return
     if ext not in ("png", "jpg", "gif"):
         raise unsupported(name, kind)
+    if sniff(data) == "webm":
+        raise MediaError(f"«{name}»: λάθος είδος εικόνας.")
     if len(data) > MAX_IMAGE_BYTES:
         raise _too_big(name, len(data), MAX_IMAGE_BYTES)
     read = _read_image(name, data)

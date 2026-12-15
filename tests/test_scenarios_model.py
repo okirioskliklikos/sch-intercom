@@ -351,12 +351,51 @@ class MediaTests(unittest.TestCase):
                (png, {"kind": "anim", "ext": "png"}),
                (webm, {"kind": "image", "ext": "webm"}),
                (b"RIFF", {"kind": "image", "ext": "webp"}),
-               (gif_bytes((2000, 10), frames=2), {"kind": "anim", "ext": "gif"})]
+               (gif_bytes((2000, 10), frames=2), {"kind": "anim", "ext": "gif"}),
+               (webm, {"kind": "image", "ext": "png"})]
         for data, entry in bad:
             entry = dict(entry, size=len(data), name="x")
             with self.assertRaises(media.MediaError, msg=entry):
                 media.check_stored(data, entry)
                 media.validate(data, entry)
+
+    def test_validate_applies_same_limits(self):
+        """Review ChatGPT 15/12: η εισαγωγή .sics δεν παρακάμπτει τα όρια της προσθήκης."""
+        from unittest import mock
+        mp3 = default_path("start").read_bytes()
+        entry = {"kind": "audio", "ext": "mp3", "size": len(mp3), "name": "μακρύ.mp3"}
+        with mock.patch.object(media, "audio_seconds", return_value=30 * 60 + 10):
+            with self.assertRaises(media.MediaError) as ctx:
+                media.validate(mp3, entry)
+            self.assertIn("30 λεπτά", str(ctx.exception))
+            with self.assertRaises(media.MediaError):          # ίδιο και στην προσθήκη
+                media.prepare(self.write("μακρύ.mp3", mp3), "audio")
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg">' + b" " * (2 * media.MB) + b"</svg>"
+        entry = {"kind": "image", "ext": "svg", "size": len(svg), "name": "μεγάλο.svg"}
+        with self.assertRaises(media.MediaError) as ctx:
+            media.validate(svg, entry)
+        self.assertIn("όριο 2 MB", str(ctx.exception))
+        with self.assertRaises(media.MediaError):
+            media.prepare(self.write("μεγάλο.svg", svg), "image")
+        silent = {"kind": "audio", "ext": "mp3", "size": 30, "name": "x.mp3"}
+        with self.assertRaises(media.MediaError):
+            media.validate(b"not mp3 at all" * 2 + b"xx", silent)
+
+    def test_content_decides_kind_not_extension(self):
+        """Review ChatGPT 15/12: λάθος κατάληξη δεν ρίχνει AssertionError ούτε χάνει την κίνηση."""
+        one = media.prepare(self.write("ένα.webm", gif_bytes()), "anim")
+        self.assertEqual((one.kind, one.ext), ("image", "png"))   # GIF ενός καρέ → εικόνα
+        moving = gif_bytes((64, 48), frames=2)
+        prepared = media.prepare(self.write("κίνηση.png", moving), "image")
+        self.assertEqual((prepared.kind, prepared.ext, prepared.frames), ("anim", "gif", 2))
+        self.assertEqual(prepared.data, moving)
+        webm = webm_bytes()
+        prepared = media.prepare(self.write("βίντεο.gif", webm), "anim")
+        self.assertEqual((prepared.kind, prepared.ext), ("anim", "webm"))
+        self.assertRejected("εικόνα.webm", png_bytes(), "anim", "WebM")
+        self.assertEqual(media.sniff(moving), "gif")
+        self.assertEqual(media.sniff(webm), "webm")
+        self.assertIsNone(media.sniff(png_bytes()))
 
     def test_no_pillow_in_app(self):
         """Η Pillow έφυγε από την εφαρμογή (15/12/2026)· μένει μόνο σε εργαλείο συντήρησης."""
