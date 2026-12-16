@@ -1065,12 +1065,19 @@ def main() -> None:
         last_seen = LastSeenStore(last_seen_path(args.registry_file))
         updates = make_update_server(args, trust)
         updates.runner.history = event_log
+        # Κλείσιμο (και επανεκκίνηση μετά από επαναφορά): τερματίζει και τη δημιουργία εφέ φάσματος.
+        runtime.callback(updates.spectrum_maker.stop)
+
+        def release_lock() -> None:
+            # Πριν από επαναφορά backup από το GUI: κανένα νέο αρχείο στον φάκελο σεναρίων.
+            updates.spectrum_maker.stop()
+            lock.close()
         if args.gui:
             from director.gui import run_gui
             restart = bool(run_gui(args, accept_clients=secure_accept,
                                    stream_microphone=stream_microphone,
                                    enrollment=enrollment, trust=trust, last_seen=last_seen,
-                                   release_lock=lock.close, updates=updates,
+                                   release_lock=release_lock, updates=updates,
                                    approvals=approvals, event_log=event_log))
             return
 
@@ -1249,6 +1256,11 @@ def make_update_server(args, trust):
     from director.scenarios import ScenarioStore, scenarios_dir
     scenario_store = ScenarioStore(scenarios_dir(args.registry_file.parent), sound_store)
     scenario_store.remove_unused()
+    # Εφέ φάσματος: τα βίντεο που λείπουν φτιάχνονται στο παρασκήνιο (PR 124).
+    from director.spectrum_video import SpectrumMaker
+    server.spectrum_maker = SpectrumMaker(scenario_store, log=server.log)
+    scenario_store.on_spectra = server.spectrum_maker.request
+    server.spectrum_maker.start()
 
     def room_of(client_id: str) -> str | None:
         entry = trust.registry.approved_entry(client_id)

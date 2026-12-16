@@ -42,6 +42,10 @@ PREVIEW = "Προεπισκόπηση σεναρίου"
 PREVIEW_STEP = "Προεπισκόπηση βήματος"
 LISTEN = "Ακρόαση"
 CHANGE = "Αλλαγή…"
+CHANGE_COLOR = "Αλλαγή…"
+CUSTOM_COLOR_TITLE = "Χρώμα εφέ φάσματος"
+CUSTOM_COLOR_TIP = "Δικό σας χρώμα…"
+SPECTRUM_PENDING = "Το εφέ ετοιμάζεται στον Manager (περίπου 1 λεπτό)."
 STEPS_TITLE = "Βήματα"
 ALL_ROOMS = "Όλες οι αίθουσες"
 SOME_ROOMS = "Συγκεκριμένες αίθουσες"
@@ -422,6 +426,38 @@ class _Swatch(_Clickable):
         painter.end()
 
 
+class SpectrumColorButton(QPushButton):
+    """Τρίτη επιλογή «Χρώματα»: «+» → διάλογος χρώματος· μετά δείχνει το χρώμα (mockup v3)."""
+
+    def __init__(self, color: str | None = None):
+        super().__init__("+")
+        self.setObjectName("tab")
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(CUSTOM_COLOR_TIP)
+        self.setFixedWidth(_px(40))
+        self.color: str | None = None
+        self.set_color(color)
+
+    def set_color(self, color: str | None) -> None:
+        self.color = color
+        self.setText("" if color else "+")
+        self.setChecked(color is not None)
+        self.update()
+
+    def paintEvent(self, event) -> None:   # noqa: N802 (Qt)
+        if self.color is None:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(QColor(theme.TEXT), 2))
+        painter.setBrush(QColor(self.color))
+        painter.drawRoundedRect(rect, 6, 6)
+        painter.end()
+
+
 # --- φόρμα βήματος -------------------------------------------------------------------------
 class StepForm(QWidget):
     """Τα πεδία ενός βήματος, στη θέση του στον πίνακα (mockups edit-step/text/image/clear)."""
@@ -467,6 +503,16 @@ class StepForm(QWidget):
             self._add("Στοίχιση", align)
             self._add("Μέγεθος", self._size_row())
             self._add("Εμφάνιση", self._hide_row())
+        if kind == "spectrum":
+            self._add("Χρώματα", self._palette_row())
+            self._add("Ένταση", self._intensity_row())
+            self.spectrum_note = _label(SPECTRUM_PENDING, "muted")
+            self.spectrum_note.setWordWrap(True)
+            self._add("", self.spectrum_note)
+            self._spectrum_timer = QTimer(self)
+            self._spectrum_timer.setInterval(2000)
+            self._spectrum_timer.timeout.connect(self._spectrum_state)
+            self._spectrum_state()
         if kind == "wait":
             seconds = QSpinBox()
             seconds.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
@@ -626,6 +672,84 @@ class StepForm(QWidget):
         layout.addStretch(1)
         self.hide_mode = mode
         return row
+
+    # -- Εφέ φάσματος (PR 124): χρώματα + ένταση, βίντεο που φτιάχνει ο Manager ---------------
+    def _palette_row(self) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(_px(10))
+        options = sc.check_spectrum(self.step)
+        palette = Segmented([(key, sc.SPECTRUM_PALETTE_LABELS[key])
+                             for key in sc.SPECTRUM_PALETTES if key != "custom"],
+                            options["palette"])
+        custom = SpectrumColorButton(options.get("color"))
+        palette.layout().insertWidget(len(palette.buttons), custom)
+        code = _label(options.get("color", "").upper(), "muted")
+        change = _pill(CHANGE_COLOR, "edit")
+        layout.addWidget(palette, 0)
+        layout.addWidget(code)
+        layout.addWidget(change)
+        layout.addStretch(1)
+
+        def show() -> None:
+            color = self.step.get("color") if self.step.get("palette") == "custom" else None
+            custom.set_color(color)
+            code.setText((color or "").upper())
+            code.setVisible(color is not None)
+            change.setVisible(color is not None)
+
+        def chosen(key: str) -> None:
+            self.step["palette"] = key
+            self.step.pop("color", None)
+            show()
+            self._spectrum_changed()
+
+        def pick() -> None:
+            from PySide6.QtWidgets import QColorDialog
+            start = QColor(self.step.get("color") or theme.SPECTRUM)
+            color = QColorDialog.getColor(start, self, CUSTOM_COLOR_TITLE)
+            if color.isValid():
+                self.step["palette"] = "custom"
+                self.step["color"] = color.name().lower()
+                palette.set_value("custom")
+            show()
+            if color.isValid():
+                self._spectrum_changed()
+
+        palette.changed.connect(chosen)
+        custom.clicked.connect(pick)
+        change.clicked.connect(pick)
+        show()
+        self.palette, self.custom_color = palette, custom
+        return row
+
+    def _intensity_row(self) -> QWidget:
+        intensity = Segmented([(key, sc.SPECTRUM_INTENSITY_LABELS[key])
+                               for key in sc.SPECTRUM_INTENSITIES],
+                              sc.check_spectrum(self.step)["intensity"])
+
+        def chosen(key: str) -> None:
+            self.step["intensity"] = key
+            self._spectrum_changed()
+        intensity.changed.connect(chosen)
+        self.intensity = intensity
+        return intensity
+
+    def _spectrum_changed(self) -> None:
+        self.changed.emit()
+        self._spectrum_state()
+
+    def _spectrum_state(self) -> None:
+        """Σημείωση «ετοιμάζεται» ώσπου ο Manager να φτιάξει το βίντεο αυτών των ρυθμίσεων· το
+        ζητά αμέσως, και για μη αποθηκευμένο βήμα, ώστε να παίζει στην Προεπισκόπηση."""
+        store = getattr(self.editor, "store", None)
+        ready = store is None or store.request_spectrum(self.step)
+        self.spectrum_note.setVisible(not ready)
+        if ready:
+            self._spectrum_timer.stop()
+        elif not self._spectrum_timer.isActive():
+            self._spectrum_timer.start()
 
     def _start_row(self) -> QWidget:
         row = QWidget()

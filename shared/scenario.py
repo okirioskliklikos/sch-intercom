@@ -55,6 +55,16 @@ MAX_TIMES = 48
 TEXT_SIZE = (70, 250, 100)
 IMAGE_SIZE = (10, 100, 100)
 FULL_AREA = [0, 0, 2, 2]
+#: Εφέ φάσματος (απόφαση 15/12/2026, PR 124): ο Manager το «ψήνει» σε WebM σε loop
+#: (director.spectrum_video) από τα χρώματα και την ένταση· οι Clients το παίζουν όπως κάθε WebM.
+SPECTRUM_PALETTES = ("violet", "alarm", "custom")
+SPECTRUM_PALETTE_LABELS = {"violet": "Βιολετί", "alarm": "Κόκκινο-πορτοκαλί",
+                           "custom": "Δικό σας χρώμα"}
+SPECTRUM_INTENSITIES = ("low", "mid", "high")
+SPECTRUM_INTENSITY_LABELS = {"low": "Χαμηλή", "mid": "Μεσαία", "high": "Υψηλή"}
+#: Αλλάζει όταν αλλάζει η εμφάνιση του βίντεο: τα παλιά ξαναφτιάχνονται αυτόματα.
+SPECTRUM_VERSION = 1
+_COLOR = re.compile(r"^#[0-9a-f]{6}$")
 _HEX16 = re.compile(r"^[0-9a-f]{16}$")
 _HEX8 = re.compile(r"^[0-9a-f]{8}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -189,11 +199,52 @@ def check_step(step, files: dict | None = None) -> dict:
         out["size"] = _number(step.get("size", default), low, high, "Μέγεθος", integer=True)
         hide = step.get("hide")
         out["hide"] = None if hide is None else _number(hide, 1, MAX_HIDE, "Σβήνει μετά από")
+    if kind == "spectrum":
+        out.update(check_spectrum(step))
+        sha = step.get("file")
+        if sha is not None:
+            # Το βίντεο που έφτιαξε ο Manager (μπαίνει/βγαίνει αυτόματα, ScenarioStore).
+            if not is_hash(sha) or (files is not None and (
+                    files.get(sha) is None or files[sha].get("kind") != "anim")):
+                raise ScenarioError("Εφέ φάσματος: μη έγκυρο βίντεο.")
+            out["file"] = sha
     if kind == "clear":
         out["area"] = check_area(step.get("area"), allow_none=True)
     if kind == "wait":
         out["seconds"] = _number(step.get("seconds", 60), 1, MAX_WAIT, "Αναμονή", integer=True)
     return out
+
+
+def check_spectrum(step: dict) -> dict:
+    """Χρώματα/ένταση του Εφέ φάσματος· παλιά βήματα χωρίς αυτά = Βιολετί, Μεσαία."""
+    palette = step.get("palette", "violet")
+    intensity = step.get("intensity", "mid")
+    if palette not in SPECTRUM_PALETTES or intensity not in SPECTRUM_INTENSITIES:
+        raise ScenarioError("Εφέ φάσματος: μη έγκυρα χρώματα ή ένταση.")
+    out = {"palette": palette, "intensity": intensity}
+    if palette == "custom":
+        color = step.get("color")
+        color = color.strip().lower() if isinstance(color, str) else ""
+        if not _COLOR.fullmatch(color):
+            raise ScenarioError("Εφέ φάσματος: διαλέξτε χρώμα.")
+        out["color"] = color
+    return out
+
+
+def spectrum_key(step: dict) -> str:
+    """Ταυτότητα του βίντεο ενός Εφέ φάσματος: ίδια ρύθμιση → ίδιο αρχείο (π.χ. «s1-alarm-high»,
+    «s1-custom-0e7490-mid»)."""
+    options = check_spectrum(step)
+    color = f"-{options['color'][1:]}" if options["palette"] == "custom" else ""
+    return f"s{SPECTRUM_VERSION}-{options['palette']}{color}-{options['intensity']}"
+
+
+def spectrum_label(step: dict) -> str:
+    """«Κόκκινο-πορτοκαλί · Υψηλή» / «#0E7490 · Μεσαία»."""
+    options = check_spectrum(step)
+    name = (options["color"].upper() if options["palette"] == "custom"
+            else SPECTRUM_PALETTE_LABELS[options["palette"]])
+    return f"{name} · {SPECTRUM_INTENSITY_LABELS[options['intensity']]}"
 
 
 def check_schedule(schedule, exception_ids: set[str] | None = None) -> dict:

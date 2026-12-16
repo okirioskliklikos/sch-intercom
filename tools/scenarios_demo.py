@@ -6,7 +6,8 @@
 Βγάζει (offscreen, χωρίς δίκτυο, σε προσωρινό φάκελο): library.png, steps.png, paused.png,
 running.png, menu.png (⋮ γραμμής), pause.png (διάλογος παύσης), editor.png, editor-step.png,
 editor-text.png, editor-sched.png, editor-add.png, preview.png (Προεπισκόπηση στο 0:21),
-step.png (Προεπισκόπηση βήματος), live.png / wait.png (Ζωντανή προβολή, στο ✋).
+step.png (Προεπισκόπηση βήματος), live.png / wait.png (Ζωντανή προβολή, στο ✋),
+editor-spectrum.png / editor-spectrum-custom.png (Εφέ φάσματος: Χρώματα + Ένταση).
 Χωρίς --out ανοίγει το παράθυρο (Linux/Windows) για δοκιμή με το χέρι.
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ if __package__ in (None, ""):
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
          "editor-text", "editor-sched", "editor-add", "exceptions", "preview", "step", "live",
          "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop", "transfer",
-         "editor-run")
+         "editor-run", "editor-spectrum", "editor-spectrum-custom")
 
 
 class DemoBroadcaster:
@@ -360,6 +361,14 @@ def main() -> int:
             window.refresh()
             if view == "editor-step":
                 page.editor.toggle_step(1)
+            elif view.startswith("editor-spectrum"):
+                # Εφέ φάσματος (PR 124): Χρώματα + Ένταση· «δικό σας χρώμα» με τιρκουάζ.
+                step = page.editor.scenario["steps"][2]
+                if view == "editor-spectrum":
+                    step.update(palette="alarm", intensity="high")
+                else:
+                    step.update(palette="custom", color="#0e7490", intensity="mid")
+                page.editor.toggle_step(2)
             elif view == "editor-text":
                 page.editor.toggle_step(8)
                 settle()

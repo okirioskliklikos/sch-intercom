@@ -10,12 +10,14 @@ Mockup ``senaria/client/v3``: λευκή σκηνή 16:9, 3×3 περιοχές 
   Client (απόφαση 9/12, §12.13). Σε μικρότερη σκηνή (Προεπισκόπηση, μισή οθόνη στην ανακοίνωση)
   μικραίνει ανάλογα. Εύρος 70–250 %.
 - Εικόνα / κινούμενη: χωρά στο ``μέγεθος %`` της περιοχής, κρατώντας τις αναλογίες.
-- Εφέ φάσματος: 18 μπάρες (ίδιες με το mockup) από τα επίπεδα του ήχου που παίζει
-  (``levels()`` → 18 τιμές 0–1) ή ήπια κίνηση χωρίς ήχο.
+- Εφέ φάσματος (απόφαση 15/12/2026, PR 124): το βίντεο WebM σε loop που έφτιαξε ο Manager
+  (director.spectrum_video), όπως μια κινούμενη εικόνα· χωρίς βίντεο ακόμη (ετοιμάζεται) δεν
+  δείχνει τίποτα. Δεν ακολουθεί ήχο.
 - Κείμενο με ζωντανή ανακοίνωση (σκηνή στενότερη, απόφαση 9/12): αναλογικό αλλά ποτέ κάτω από
   το 100 %· μικραίνει περισσότερο μόνο αν δεν χωρά στην περιοχή (``split_text_px``).
-- Ζωντανή ανακοίνωση (απόφαση 9/12, §12.31): το Εφέ φάσματος σβήνει (fade 300 ms), ώστε να
-  μη φαίνονται δύο φάσματα, και ξαναφαίνεται στο τέλος της αν το βήμα του τρέχει ακόμα.
+- Ζωντανή ανακοίνωση (απόφαση 16/12/2026): το Εφέ φάσματος-βίντεο συνεχίζει να παίζει (δύο
+  φάσματα, μόνο της ανακοίνωσης ακολουθεί τη φωνή). Το ``hide_spectrum`` (fade 300 ms) μένει
+  για βήματα που ακολουθούν ζωντανά τον ήχο (``LIVE_SPECTRUM``, επόμενο PR «Ανταπόκριση»).
 - Μεταβάσεις (απόφαση 9/12): fade 600 ms· νέο οπτικό σε περιοχή που επικαλύπτει παλιό → το
   παλιό σβήνει ολόκληρο (crossfade)· χωρίς slide/zoom.
 
@@ -29,14 +31,12 @@ Mockup ``senaria/client/v3``: λευκή σκηνή 16:9, 3×3 περιοχές 
 from __future__ import annotations
 
 from collections.abc import Callable
-import math
 from pathlib import Path
 import threading
 import time
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
-                           QPen)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QImageReader, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from shared import scenario as sc
@@ -56,9 +56,9 @@ TEXT_LINE = 1.3
 TEXT_COLOR = theme.TEXT
 GRID_COLOR = theme.SCENARIO_GRID
 HIGHLIGHT = theme.PRIMARY
-BARS = 18
-BAR_TOP = theme.SCENARIO_BAR_LIGHT
-BAR_MID = theme.SCENARIO_BAR
+#: Εφέ φάσματος που σβήνουν στη ζωντανή ανακοίνωση: μόνο όσα ακολουθούν ζωντανά τον ήχο
+#: (κανένα ακόμη· το βίντεο συνεχίζει, απόφαση 16/12/2026).
+LIVE_SPECTRUM = ("live",)
 FPS = 30
 #: Καρέ στην ουρά κάθε κινούμενης εικόνας (shared/anim_decode.py).
 ANIM_DEPTH = 4
@@ -307,7 +307,6 @@ class _Item:
         self.path = path
         self.born = born - 2 * FADE if instant else born
         self.dying: float | None = None
-        self.levels = [0.0] * BARS
         self.player = None                  # AnimPlayer (κινούμενη εικόνα)
         self.player_size: tuple[int, int] | None = None
         self.player_offset = 0.0            # χρόνος βήματος όταν ξεκίνησε ο πρώτος player
@@ -338,7 +337,8 @@ class _Item:
 
 
 class ScenarioStage(QWidget):
-    """Η σκηνή. ``levels``: callable → 18 επίπεδα 0–1 του ήχου (Εφέ φάσματος) ή None."""
+    """Η σκηνή. ``levels``: callable → 18 επίπεδα 0–1 του ήχου ή None (σήμερα δεν τα χρησιμοποιεί
+    κανένα βήμα· για την «Ανταπόκριση: Ζωντανά» του επόμενου PR)."""
 
     def __init__(self, parent: QWidget | None = None, *,
                  clock: Callable[[], float] = time.monotonic,
@@ -375,9 +375,9 @@ class ScenarioStage(QWidget):
         size = size or self.size()
         jobs, anims = [], []
         for step, path in items:
-            if path is None or step["type"] not in ("image", "anim"):
+            if path is None or step["type"] not in ("image", "anim", "spectrum"):
                 continue
-            if step["type"] == "anim":
+            if step["type"] in ("anim", "spectrum"):
                 anims.append(Path(path))
                 continue
             box = fit_box(area_rect(size.width(), size.height(), step["area"]), step, None)
@@ -539,7 +539,8 @@ class ScenarioStage(QWidget):
         spectrum = self.spectrum_factor()
         for item in self.items:
             alpha = item.opacity(now)
-            if item.step["type"] == "spectrum":
+            if item.step["type"] == "spectrum" and \
+                    item.step.get("response") in LIVE_SPECTRUM:
                 alpha *= spectrum
             if alpha <= 0:
                 continue
@@ -549,13 +550,11 @@ class ScenarioStage(QWidget):
             if kind == "text":
                 basis = self.text_basis if target == QRectF(self.rect()) else None
                 self._paint_text(painter, area, item.step, width, basis)
-            elif kind in ("image", "anim"):
+            elif kind in ("image", "anim", "spectrum"):
                 scale = 1.0
                 if target == QRectF(self.rect()) and self.text_basis and self.text_basis > width:
                     scale = self.text_basis / width
                 self._paint_media(painter, area, item, now, scale)
-            elif kind == "spectrum":
-                self._paint_spectrum(painter, area, item, now)
         painter.setOpacity(1.0)
         painter.restore()
 
@@ -584,7 +583,7 @@ class ScenarioStage(QWidget):
 
     def _paint_media(self, painter: QPainter, area: QRectF, item: _Item, now: float,
                      scale: float = 1.0) -> None:
-        if item.step["type"] == "anim":
+        if item.step["type"] in ("anim", "spectrum"):
             self._paint_anim(painter, area, item, now, scale)
             return
         box = fit_box(area, item.step, None)
@@ -681,36 +680,6 @@ class ScenarioStage(QWidget):
               flush=True)
         item.failed = True
         item.close_player()
-
-    def _paint_spectrum(self, painter: QPainter, area: QRectF, item: _Item, now: float) -> None:
-        rect = fit_box(area, item.step, QSize(300, 200))
-        live = self.levels() if self.levels is not None else None
-        if live is None:
-            # Χωρίς ήχο (Προεπισκόπηση σε σίγαση, μικρογραφία): ήπια κίνηση.
-            live = [0.25 + 0.2 * math.sin(now * 2.1 + i * 0.7) * math.sin(now * 0.9 + i * 0.3)
-                    for i in range(BARS)]
-        # Ομαλή κίνηση: γρήγορη άνοδος, πιο αργή πτώση.
-        for i in range(BARS):
-            target = max(0.0, min(1.0, float(live[i])))
-            current = item.levels[i]
-            item.levels[i] = current + (target - current) * (0.6 if target > current else 0.18)
-        slot = rect.width() / BARS
-        gradient = QLinearGradient(0, rect.top(), 0, rect.bottom())
-        gradient.setColorAt(0.0, QColor(BAR_TOP))
-        gradient.setColorAt(0.5, QColor(BAR_MID))
-        gradient.setColorAt(1.0, QColor(BAR_TOP))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        center = rect.center().y()
-        for i, level in enumerate(item.levels):
-            # Σχήμα όπως στο mockup: ψηλότερες στη μέση.
-            shape = 1 - abs(i - BARS / 2) / (BARS * 0.75)
-            bar_h = max(slot * 0.6, (0.12 + 0.88 * level) * shape * rect.height() * 0.9)
-            x = rect.x() + i * slot + slot * 0.2
-            path = QPainterPath()
-            path.addRoundedRect(QRectF(x, center - bar_h / 2, slot * 0.6, bar_h),
-                                slot * 0.3, slot * 0.3)
-            painter.drawPath(path)
 
     def dump(self) -> dict:
         return {"items": [{"key": item.key, "type": item.step["type"],
