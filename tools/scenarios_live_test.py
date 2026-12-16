@@ -198,6 +198,7 @@ class LiveTest:
         codes = [
             self.put("Δοκιμή εκτέλεσης", [
                 {"type": "chime_start", "start": "run"},
+                {"type": "step_end"},                   # PR 136: τα βήματα τα ορίζει ο χρήστης
                 {"type": "audio", "start": "after", "path": siren2.name, "title": "Σειρήνα"},
                 {"type": "image", "start": "with", "path": "θρανίο.png",
                  "title": "Κάτω από το θρανίο", "area": [0, 0, 2, 1]}]),

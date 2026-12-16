@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# «Τέλος βήματος» στα σενάρια (PR 135): unit tests + πραγματική δοκιμή 7 βημάτων (loopback).
+# «Τέλος βήματος» στα σενάρια (PR 136): unit tests + πραγματική δοκιμή 7 βημάτων (loopback).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PYTHON=python3

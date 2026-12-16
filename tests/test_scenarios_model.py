@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def earthquake_steps(audio1="a" * 64, audio2="b" * 64, image="c" * 64):
-    """Το «Άσκηση σεισμού» των mockups (επεξεργαστής v9, με «Τέλος βήματος» από το PR 135)."""
+    """Το «Άσκηση σεισμού» των mockups (επεξεργαστής v9, με «Τέλος βήματος» από το PR 136)."""
     return [
         {"type": "chime_start", "start": "run"},
         {"type": "step_end"},
@@ -82,7 +82,7 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(sc.time_text(timeline.duration), "0:45")
 
     def test_step_end_waits_for_whole_step(self):
-        """PR 135: τα βήματα τα ορίζει το «Τέλος βήματος»· το επόμενο αρχίζει όταν τελειώσουν
+        """PR 136: τα βήματα τα ορίζει το «Τέλος βήματος»· το επόμενο αρχίζει όταν τελειώσουν
         όλα του προηγούμενου, και το μακρύτερο ας ξεκίνησε «Μαζί»."""
         steps = [sc.check_step(s) for s in [
             {"type": "audio", "start": "run", "file": "a" * 64},          # 0 → 42
