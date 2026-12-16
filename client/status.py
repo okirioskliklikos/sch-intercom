@@ -66,7 +66,7 @@ class ClientStatus:
               "scale", "change",
               # 5C3: κλώνος που περιμένει όνομα {origin_room, origin_name, room, name, deadline}.
               "naming",
-              # Α3: animation του παραθύρου ανακοίνωσης {mode, auto}.
+              # Α3: animation του παραθύρου ανακοίνωσης {mode, manual, graphics, check}.
               "animation",
               # Α4: κείμενο της τρέχουσας ανακοίνωσης {id, mode, text} ή None.
               "live_text",
@@ -255,12 +255,10 @@ def info_rows(snap: dict, *, now: float | None = None) -> list[dict]:
                      "action": ACTION_SCALE})
         animation = snap.get("animation")
         if animation:
-            # Α3: κάτω από την Κλίμακα· αυτόματο «Απλό» με κίτρινη σημείωση (mockup info-auto).
-            rows.append({"label": "Animation",
-                         "value": ANIMATION_LABELS.get(animation.get("mode"), "—"),
-                         "note": animation_note(animation.get("auto")),
-                         "note_tone": "wait" if animation.get("auto") else "",
-                         "action": ACTION_ANIMATION})
+            # Α3: κάτω από την Κλίμακα· σημείωση από τον έλεγχο γραφικών (mockup 5-grafika).
+            value, note, tone = animation_row(animation)
+            rows.append({"label": "Animation", "value": value, "note": note,
+                         "note_tone": tone, "action": ACTION_ANIMATION})
     rows.append({"label": "Manager", "value": snap.get("manager") or "—"})
     if snap.get("fingerprint"):
         rows.append({"label": "Αποτύπωμα Manager",
@@ -290,36 +288,84 @@ ACTION_ANIMATION = "animation"
 ANIMATION_SPECTRUM = "spectrum"
 ANIMATION_SIMPLE = "simple"
 ANIMATION_LABELS = {ANIMATION_SPECTRUM: "Φάσμα", ANIMATION_SIMPLE: "Απλό"}
-ANIMATION_AUTO_NOTE = "· αυτόματα (Φάσμα > 15% CPU)"
-ANIMATION_GL_NOTE = "· αυτόματα (χωρίς OpenGL)"
-#: Γιατί μπήκε αυτόματα το «Απλό» (animation_auto.reason).
-ANIMATION_REASON_CPU = "cpu"
-ANIMATION_REASON_GL = "gl"
+#: Βαθμονόμηση γραφικών (#125): ο έλεγχος στην πρώτη εκκίνηση (client.graphics_check) γράφει
+#: ένα προφίλ ``graphics`` στο client-settings.json· η χειροκίνητη επιλογή κερδίζει πάντα,
+#: εκτός αν λείπει το OpenGL (τότε παίζει «Απλό» μέχρι τον επόμενο επανέλεγχο).
+GRAPHICS_OK = "ok"            # OpenGL με κάρτα γραφικών, «Φάσμα» κάτω από το όριο
+GRAPHICS_CPU = "cpu"          # «Φάσμα» πάνω από το όριο CPU
+GRAPHICS_TIMEOUT = "timeout"  # δεν τελείωσε στα 30 s
+GRAPHICS_NO_GL = "nogl"       # χωρίς OpenGL ή μόνο OpenGL λογισμικού (llvmpipe κ.λπ.)
+GRAPHICS_CRASH = "crash"      # ο οδηγός γραφικών «έσκασε» στον έλεγχο
+GRAPHICS_RUNTIME = "runtime"  # σφάλμα OpenGL σε πραγματική ανακοίνωση
+GRAPHICS_RESULTS = (GRAPHICS_OK, GRAPHICS_CPU, GRAPHICS_TIMEOUT, GRAPHICS_NO_GL,
+                    GRAPHICS_CRASH, GRAPHICS_RUNTIME)
+GRAPHICS_MISSING_GL = (GRAPHICS_NO_GL, GRAPHICS_CRASH, GRAPHICS_RUNTIME)
+#: Κατάσταση ελέγχου που δεν αποθηκεύεται: τρέχει / διακόπηκε από ανακοίνωση.
+CHECK_RUNNING = "running"
+CHECK_STOPPED = "stopped"
+NO_GL_TEXT = "Απουσία OpenGL"
 
 
-def clean_animation_auto(auto) -> dict | None:
-    """``animation_auto`` του client-settings.json: {reason, date[, percent]} ή None.
-
-    Παλιά μορφή {percent, date} (πριν από το «Φάσμα» σε GPU) = λόγος CPU.
-    """
-    if not isinstance(auto, dict):
+def clean_graphics(profile) -> dict | None:
+    """``graphics`` του client-settings.json: {result, date, renderer, vendor, percent,
+    software} ή None (δεν έγινε ακόμη έλεγχος ή άκυρο)."""
+    if not isinstance(profile, dict) or profile.get("result") not in GRAPHICS_RESULTS:
         return None
-    reason = auto.get("reason", ANIMATION_REASON_CPU)
-    date = str(auto.get("date") or "")
-    if reason == ANIMATION_REASON_GL:
-        return {"reason": reason, "date": date}
-    percent = auto.get("percent")
-    if reason != ANIMATION_REASON_CPU or isinstance(percent, bool) or \
-            not isinstance(percent, (int, float)):
+    percent = profile.get("percent")
+    if isinstance(percent, bool) or not isinstance(percent, (int, float)) or \
+            not 0 <= percent <= 1000:
+        percent = None
+    if profile["result"] in (GRAPHICS_OK, GRAPHICS_CPU) and percent is None:
+        return None             # μέτρηση χωρίς έγκυρο ποσοστό: άκυρο, ξανά έλεγχος
+    return {"result": profile["result"], "date": str(profile.get("date") or "")[:32],
+            "renderer": str(profile.get("renderer") or "")[:200],
+            "vendor": str(profile.get("vendor") or "")[:200],
+            "percent": None if percent is None else round(float(percent), 1),
+            "software": bool(profile.get("software"))}
+
+
+def gl_missing(profile: dict | None) -> bool:
+    return bool(profile) and profile["result"] in GRAPHICS_MISSING_GL
+
+
+def graphics_suggestion(profile: dict | None) -> str | None:
+    """Τι προτείνει ο έλεγχος (None: δεν έχει γίνει)."""
+    if not profile:
         return None
-    return {"reason": reason, "percent": float(percent), "date": date}
+    return ANIMATION_SPECTRUM if profile["result"] == GRAPHICS_OK else ANIMATION_SIMPLE
+
+
+def effective_animation(manual: str | None, profile: dict | None) -> str:
+    """Ποιο animation παίζει: χωρίς OpenGL πάντα «Απλό»· αλλιώς η χειροκίνητη επιλογή, αλλιώς
+    η πρόταση του ελέγχου, αλλιώς «Φάσμα» (μέχρι να τελειώσει ο πρώτος έλεγχος)."""
+    if gl_missing(profile):
+        return ANIMATION_SIMPLE
+    if manual in ANIMATION_LABELS:
+        return manual
+    return graphics_suggestion(profile) or ANIMATION_SPECTRUM
+
+
+def animation_row(animation: dict) -> tuple[str, str, str]:
+    """(τιμή, σημείωση, χρώμα σημείωσης) της γραμμής «Animation» (mockup 5-grafika r1–r5)."""
+    mode = animation.get("mode")
+    value = ANIMATION_LABELS.get(mode, "—")
+    profile = animation.get("graphics")
+    if animation.get("check") == CHECK_RUNNING:
+        return value, "· έλεγχος γραφικών σε εξέλιξη…", ""
+    if gl_missing(profile):
+        return value, f"· {NO_GL_TEXT}", ""
+    suggestion = graphics_suggestion(profile)
+    manual = animation.get("manual")
+    if manual in ANIMATION_LABELS and suggestion and manual != suggestion:
+        return value, f"· ο έλεγχος προτείνει «{ANIMATION_LABELS[suggestion]}»", "wait"
+    if manual not in ANIMATION_LABELS and mode == ANIMATION_SIMPLE and profile:
+        percent = profile.get("percent")
+        return value, ("· από έλεγχο" + (f" ({percent:.0f}% CPU)" if percent is not None
+                                         else "")), ""
+    return value, "", ""
+
+
 CHANGE_BUTTON = "Αλλαγή…"
-
-
-def animation_note(auto: dict | None) -> str:
-    if not auto:
-        return ""
-    return ANIMATION_GL_NOTE if auto.get("reason") == ANIMATION_REASON_GL else ANIMATION_AUTO_NOTE
 
 
 def scale_text(scale) -> str:

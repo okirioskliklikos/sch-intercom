@@ -131,6 +131,10 @@ class PopupDevice(ChimeDevice):
 
     visible = True
     extra: list[str] = []
+    #: #125: ο Client κάνει έλεγχο γραφικών (μόνο tools/graphics_check_live_test).
+    graphics_check = False
+    #: Επιπλέον μεταβλητές περιβάλλοντος του Client (μόνο δοκιμές).
+    extra_env: dict = {}
 
     @property
     def dump_file(self) -> Path:
@@ -150,6 +154,7 @@ class PopupDevice(ChimeDevice):
             fonts = windows_fonts_dir()
             if fonts:
                 env.setdefault("QT_QPA_FONTDIR", fonts)
+        env.update(self.extra_env)
         return env
 
     def start(self, trust: Path) -> Process:
@@ -157,7 +162,11 @@ class PopupDevice(ChimeDevice):
         self.dump_file.unlink(missing_ok=True)
         self.process = Process(["-m", "client.main", *self.args(trust), "--room", ROOM,
                                 "--test-report", str(self.report),
-                                "--status-dump", str(self.dump_file), *self.extra],
+                                "--status-dump", str(self.dump_file),
+                                # #125: ο έλεγχος γραφικών έχει δικό του live test
+                                # (tools/graphics_check_live_test)· εδώ μένει εκτός.
+                                *([] if self.graphics_check else ["--test-no-graphics-check"]),
+                                *self.extra],
                                label=f"Client {self.name}", env=self.env())
         self.process.wait_for("Client ID:", timeout=30)
         return self.process
@@ -319,8 +328,9 @@ class LiveTest:
         after_start = (opened - info["start"]["t"]) / 1e6
         before_voice = (info["first"] - opened) / 1e6
         # Το συμβάν «chime» γράφεται αφού ανοίξει η ροή ήχου· στα Windows αυτό (και η πρώτη
-        # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, ενώ το παράθυρο ανοίγει με την εντολή.
-        ok = -0.8 <= after_start <= 1.0 and before_voice > 1.5 and \
+        # αποκωδικοποίηση του MP3) παίρνει ~0.4 s, σε εικονική μηχανή έως ~0.9 s, ενώ το
+        # παράθυρο ανοίγει με την εντολή.
+        ok = -1.2 <= after_start <= 1.0 and before_voice > 1.5 and \
             data["popup"]["mode"] == pp.SPECTRUM
         popup = data["popup"]
         screen = popup.get("screen") or ["?", "?"]
@@ -370,16 +380,15 @@ class LiveTest:
         return 0.7 <= delay <= 2.0, f"έκλεισε {delay:.2f} s μετά το τέλος του ήχου λήξης"
 
     def s07(self):
-        settings = self.one.settings()
-        last = ((self.one.dump() or {}).get("animation") or {}).get("last")
-        if settings.get("spectrum_checks") != 1 or not last:
-            return False, f"χωρίς μέτρηση: {settings}"
-        seconds, percent = last
-        ok = percent <= pp.CPU_LIMIT and settings.get("animation") == pp.SPECTRUM
+        load = self.load.get("spectrum")
+        if not load:
+            return False, "χωρίς μέτρηση"
+        percent, seconds = load
         renderer = (getattr(self, "gl", None) or {}).get("renderer", "—")
-        return ok, (f"CPU του Client με «Φάσμα» (GPU: {renderer}): {percent:.1f}% του υπολογιστή "
-                    f"σε {seconds:.0f} s, {os.cpu_count()} πυρήνες (όριο {pp.CPU_LIMIT:.0f}%, "
-                    f"μέτρηση 1/{pp.SPECTRUM_CHECKS})")
+        return percent <= pp.CPU_LIMIT, (
+            f"CPU του Client με «Φάσμα» (GPU: {renderer}): {percent:.1f}% του υπολογιστή "
+            f"σε {seconds:.0f} s, {os.cpu_count()} πυρήνες (όριο ελέγχου γραφικών "
+            f"{pp.CPU_LIMIT:.0f}%)")
 
     def s08(self):
         began = now_us()
@@ -395,52 +404,49 @@ class LiveTest:
         return ok, f"άνοιξε, χωρίς ήχο λήξης· έκλεισε {delay:.2f} s μετά τη λήξη"
 
     def s09(self):
-        # Ψεύτικο όριο CPU: η επόμενη χρήση του «Φάσματος» «ξεπερνά» και περνά μόνιμα στο «Απλό».
-        self.start_client("--test-cpu-limit", "0.0001")
-        began = self.announce()
-        data = self.closed_after(began)
-        # Η ειδοποίηση και η γραμμή των Πληροφοριών ενημερώνονται σε διαφορετικά καρέ του Qt.
-        data = self.wait(lambda d: d["toasts"] and any(
-            r["label"] == "Animation" and r["value"] == "Απλό"
-            for r in d["window"]["info_rows"]), 5) or data
+        # #125: ο κανόνας 15% στις 3 πρώτες εμφανίσεις έφυγε: η ανακοίνωση δεν αλλάζει τη ρύθμιση.
         settings = self.one.settings()
-        row = next((r for r in (data or {}).get("window", {}).get("info_rows", [])
+        data = self.one.dump() or {}
+        row = next((r for r in data.get("window", {}).get("info_rows", [])
                     if r["label"] == "Animation"), {})
-        ok = (settings.get("animation") == pp.SIMPLE and settings.get("animation_auto")
-              and settings.get("spectrum_checks") == 2 and data is not None
-              and data["toasts"] == [[pp.TOAST_TITLE, pp.TOAST_TEXT]]
-              and row.get("value") == "Απλό" and row.get("note") == pp.AUTO_NOTE)
-        return ok, (f"ρύθμιση: {settings.get('animation')}, ειδοποίηση: "
-                    f"{len((data or {}).get('toasts') or [])}, Πληροφορίες: "
-                    f"{row.get('value', '—')} {row.get('note', '')}")
+        ok = (settings.get("animation_manual") is None and settings.get("graphics") is None
+              and "spectrum_checks" not in settings and "animation_auto" not in settings
+              and (data.get("animation") or {}).get("mode") == pp.SPECTRUM
+              and row.get("value") == "Φάσμα" and "toasts" not in data)
+        return ok, (f"ρύθμιση: {settings.get('animation_manual')}, προφίλ: "
+                    f"{settings.get('graphics')}, Ρυθμίσεις: {row.get('value', '—')} "
+                    f"{row.get('note', '')}")
 
     def s10(self):
+        self.one.stop()
+        self.one.settings_file.write_text(json.dumps({"animation_manual": pp.SIMPLE}),
+                                          encoding="utf-8")
+        self.start_client()
         began = self.announce(talk=TALK)
         data = self.closed_after(began)
         self.load["simple"] = announcement_cpu(self.one.events(began))
-        settings = self.one.settings()
-        ok = (data is not None and data["popup"]["mode"] == pp.SIMPLE
-              and len(data["toasts"]) == 1 and settings.get("spectrum_checks") == 2)
-        return ok, ("επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση και χωρίς νέα ειδοποίηση· "
-                    + usage_text(data))
+        ok = data is not None and data["popup"]["mode"] == pp.SIMPLE
+        return ok, "ανακοίνωση με «Απλό» (επιλογή στις Ρυθμίσεις)· " + usage_text(data)
 
     def s11(self):
-        # Σαν υπολογιστής χωρίς OpenGL: κατευθείαν «Απλό», μόνιμα, χωρίς ειδοποίηση.
+        # Σφάλμα OpenGL στην ανακοίνωση: «Απουσία OpenGL» μέχρι τον επόμενο έλεγχο γραφικών.
         self.one.stop()
-        self.one.settings_file.write_text(json.dumps({"animation": pp.SPECTRUM,
-                                                      "spectrum_checks": 3}), encoding="utf-8")
+        self.one.settings_file.write_text(json.dumps({"animation_manual": pp.SPECTRUM}),
+                                          encoding="utf-8")
         self.start_client("--test-no-gl")
-        data = self.wait(lambda d: d["animation"]["mode"] == pp.SIMPLE)
         began = self.announce(talk=1.0)
         closed = self.closed_after(began)
+        data = self.wait(lambda d: any(r["label"] == "Animation" and r["note"]
+                                       for r in d["window"]["info_rows"]), 5) or closed
         settings = self.one.settings()
         row = next((r for r in (data or {}).get("window", {}).get("info_rows", [])
                     if r["label"] == "Animation"), {})
-        ok = (data is not None and closed is not None and closed["popup"]["mode"] == pp.SIMPLE
-              and (settings.get("animation_auto") or {}).get("reason") == "gl"
-              and row.get("note") == st.ANIMATION_GL_NOTE and closed["toasts"] == [])
-        return ok, (f"Ρυθμίσεις: {row.get('value', '—')} {row.get('note', '')}, χωρίς "
-                    f"ειδοποίηση· {usage_text(closed)}")
+        ok = (closed is not None and closed["popup"]["mode"] == pp.SIMPLE
+              and (settings.get("graphics") or {}).get("result") == st.GRAPHICS_RUNTIME
+              and settings.get("animation_manual") == pp.SPECTRUM
+              and row.get("value") == "Απλό" and row.get("note") == f"· {st.NO_GL_TEXT}")
+        return ok, (f"Ρυθμίσεις: {row.get('value', '—')} {row.get('note', '')}, επιλογή "
+                    f"χρήστη {settings.get('animation_manual')} (μένει)· {usage_text(closed)}")
 
     def s12(self):
         process = self.one.process
@@ -469,8 +475,8 @@ class LiveTest:
 
     def s14(self):
         self.one.stop()
-        self.one.settings_file.write_text(json.dumps({"animation": pp.SPECTRUM,
-                                                      "spectrum_checks": 3}), encoding="utf-8")
+        self.one.settings_file.write_text(json.dumps({"animation_manual": pp.SPECTRUM}),
+                                          encoding="utf-8")
         self.start_client()
         print("\n    ▶ Ανακοίνωση με «Φάσμα» και μετά με «Απλό». Κοιτάξτε το παράθυρο στο κέντρο "
               "της οθόνης.", flush=True)
@@ -478,8 +484,8 @@ class LiveTest:
         self.closed_after(0)
         time.sleep(2)
         self.one.stop()
-        self.one.settings_file.write_text(json.dumps({"animation": pp.SIMPLE,
-                                                      "spectrum_checks": 3}), encoding="utf-8")
+        self.one.settings_file.write_text(json.dumps({"animation_manual": pp.SIMPLE}),
+                                          encoding="utf-8")
         self.start_client()
         self.announce(talk=3.0)
         time.sleep(3)
@@ -495,12 +501,11 @@ class LiveTest:
             ("Παίρνει την εστίαση και δεν κλείνει με ✕ όσο παίζει η ανακοίνωση", self.s04),
             ("Το animation τρέχει (≥ 15 καρέ/s)", self.s05),
             ("Κλείνει μόνο του ~1 s μετά τον ήχο λήξης", self.s06),
-            ("Μέτρηση CPU του «Φάσματος» ≤ 15%", self.s07),
+            ("CPU του «Φάσματος» στην ανακοίνωση ≤ 25%", self.s07),
             ("Λήξη μέσα στον ήχο έναρξης: ανοίγει και κλείνει χωρίς ήχο λήξης", self.s08),
-            ("Πάνω από το όριο: μόνιμα «Απλό», μία ειδοποίηση, σημείωση στις Ρυθμίσεις",
-             self.s09),
-            ("Επόμενη ανακοίνωση με «Απλό», χωρίς νέα μέτρηση/ειδοποίηση", self.s10),
-            ("Χωρίς OpenGL: κατευθείαν μόνιμα «Απλό», χωρίς ειδοποίηση", self.s11),
+            ("Χωρίς κανόνα CPU στην ανακοίνωση: η ρύθμιση δεν αλλάζει (#125)", self.s09),
+            ("«Απλό» από τις Ρυθμίσεις", self.s10),
+            ("Σφάλμα OpenGL: «Απλό» με «Απουσία OpenGL», η επιλογή μένει", self.s11),
             ("Ο Client έμεινε σταθερός", self.s12),
             ("Επιβάρυνση του animation (σύγκριση με ανακοίνωση χωρίς παράθυρο)", self.s13),
         ]

@@ -826,8 +826,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help=argparse.SUPPRESS)
     # Μόνο για τις αυτόματες δοκιμές 4.4: γεγονότα λήψης/αναπαραγωγής σε αρχείο JSONL.
     parser.add_argument("--test-report", type=Path, default=None, help=argparse.SUPPRESS)
-    # Α3, μόνο για την πραγματική δοκιμή: όριο % CPU του «Φάσματος» (αντί για 10%).
+    # #125, μόνο για τις πραγματικές δοκιμές: όριο % CPU του ελέγχου γραφικών (αντί για 25%),
+    # καθυστέρηση του πρώτου ελέγχου και Client χωρίς έλεγχο γραφικών.
     parser.add_argument("--test-cpu-limit", type=float, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--test-graphics-delay", type=float, default=None,
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--test-no-graphics-check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--test-no-gl", action="store_true", help=argparse.SUPPRESS)
     # Α3, μόνο για την πραγματική δοκιμή: ανακοίνωση χωρίς παράθυρο (βάση για την CPU).
     parser.add_argument("--test-no-popup", action="store_true", help=argparse.SUPPRESS)
@@ -848,7 +852,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def make_popup_parts(data_folder: Path, status: st.ClientStatus, *,
                      cpu_limit: float | None = None, no_gl: bool = False,
-                     no_window: bool = False) -> dict:
+                     no_window: bool = False, graphics_check: bool = True,
+                     graphics_delay: float | None = None) -> dict:
     """Α3: δείγματα που παίζουν, «παίζει ακόμη» και ρύθμιση animation (χωρίς Qt)."""
     try:
         from client import popup
@@ -863,10 +868,14 @@ def make_popup_parts(data_folder: Path, status: st.ClientStatus, *,
     def save(**fields) -> None:
         save_settings(data_folder, **fields)
 
-    choice = popup.AnimationChoice(settings, save=save,
-                                   limit=popup.CPU_LIMIT if cpu_limit is None else cpu_limit)
-    status.update(animation={"mode": choice.mode, "auto": choice.auto})
+    choice = popup.AnimationChoice(settings, save=save)
+    status.update(animation=choice.snapshot())
     parts = {"taps": popup.Taps(), "presence": popup.Presence(), "choice": choice}
+    # #125: έλεγχος γραφικών σε ξεχωριστή διεργασία (πρώτη εκκίνηση και «Επανέλεγχος»).
+    if graphics_check:
+        from client.graphics_check import FIRST_DELAY, GraphicsCheck
+        parts["graphics"] = GraphicsCheck(choice, limit=cpu_limit)
+        parts["graphics_delay"] = FIRST_DELAY if graphics_delay is None else graphics_delay
     if no_gl:
         parts["gl"] = lambda: None      # μόνο δοκιμές: σαν υπολογιστής χωρίς OpenGL
     if no_window:
@@ -1081,7 +1090,9 @@ def main() -> None:
            and importlib.util.find_spec("PySide6") is not None)
     # Α3: παράθυρο ανακοίνωσης μόνο με γραφικό περιβάλλον (και numpy).
     popup_parts = make_popup_parts(data_folder, status, cpu_limit=args.test_cpu_limit,
-                                   no_gl=args.test_no_gl, no_window=args.test_no_popup) \
+                                   no_gl=args.test_no_gl, no_window=args.test_no_popup,
+                                   graphics_check=not args.test_no_graphics_check,
+                                   graphics_delay=args.test_graphics_delay) \
         if gui else \
         {"taps": None, "presence": None, "choice": None}
     naming: dict = {"wait": False, "event": threading.Event(), "values": None}
@@ -1143,6 +1154,9 @@ def main() -> None:
     # Σενάρια: όσο τρέχει σενάριο, ούτε ενημερώσεις ούτε λήψεις (όπως στις ανακοινώσεις).
     busy_state = BusyState(announcement, lambda: players["scenario"] is not None
                            and players["scenario"].busy)
+    # #125: ο έλεγχος γραφικών σταματά αμέσως σε ανακοίνωση ή σενάριο.
+    if popup_parts.get("graphics") is not None:
+        popup_parts["graphics"].busy = lambda: busy_state.active
     layout = Layout()
     try:
         installed = layout.current_version()

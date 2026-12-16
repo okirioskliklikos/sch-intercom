@@ -7,9 +7,9 @@
 - :class:`LevelMeter` και :class:`Ripples`: το «Απλό» (κύματα από τον κόκκινο κύκλο, mockup
   A3 / βίντεο apl-omilia-3, τιμές που κλείδωσε ο χρήστης 1/12/2026).
 - :class:`Spectrum` και :func:`ribbon`: το «Φάσμα» (μωβ κορδέλα, demo 33).
-- :class:`CpuMeter` και :class:`AnimationChoice`: μέτρηση CPU μόνο στις πρώτες
-  :data:`SPECTRUM_CHECKS` χρήσεις του «Φάσματος»· πάνω από 15% → **μόνιμα** «Απλό»
-  (απόφαση χρήστη 1/12/2026).
+- :class:`CpuMeter` (μέτρηση CPU της διεργασίας) και :class:`AnimationChoice`: ποιο
+  animation παίζει, από τη χειροκίνητη επιλογή και τον έλεγχο γραφικών
+  (``client.graphics_check``, #125, απόφαση χρήστη 15/12/2026).
 - :class:`Presence`: πότε κλείνει το παράθυρο (1 s αφού τελειώσει ο ήχος λήξης).
 """
 from __future__ import annotations
@@ -101,35 +101,13 @@ LABELS = st.ANIMATION_LABELS
 DESCRIPTIONS = {SPECTRUM: "Κορδέλα που ακολουθεί τη φωνή",
                 SIMPLE: "Κύματα που ακολουθούν την ένταση, ελάχιστη επιβάρυνση"}
 DEFAULT_MODE = SPECTRUM
-#: Όριο CPU του «Φάσματος» (% όλου του υπολογιστή) και πόσες φορές μετριέται.
-CPU_LIMIT = 15.0  # όλης της διεργασίας του Client (απόφαση χρήστη 2/12/2026, ήταν 10)
-SPECTRUM_CHECKS = 3
-#: Ελάχιστη διάρκεια μέτρησης· πιο σύντομη εμφάνιση δεν μετρά ως χρήση.
-CPU_MIN_SECONDS = 3.0
-AUTO_NOTE = st.ANIMATION_AUTO_NOTE
+#: Έλεγχος γραφικών (#125): πάνω από τόσο % CPU όλου του υπολογιστή προτείνεται «Απλό»
+#: (απόφαση χρήστη 15/12/2026· ο έλεγχος κάνει FFT και σχεδίαση, όχι λήψη/αναπαραγωγή ήχου).
+CPU_LIMIT = 25.0
 DIALOG_TITLE = "Animation ανακοίνωσης"
 DIALOG_INTRO = "Τι δείχνει το παράθυρο της ανακοίνωσης σε αυτόν τον υπολογιστή."
 DIALOG_NOTE = "Ισχύει από την επόμενη ανακοίνωση."
 DIALOG_APPLY = "Εφαρμογή"
-TOAST_TITLE = "Το animation άλλαξε σε «Απλό»"
-TOAST_TEXT = ("Το «Φάσμα» χρειαζόταν πάνω από 15% της CPU σε αυτόν τον υπολογιστή. "
-              "Μπορείτε να το επιλέξετε ξανά από τις Ρυθμίσεις.")
-
-
-def auto_text(auto: dict) -> str:
-    """Η κίτρινη σημείωση του διαλόγου όταν το «Απλό» μπήκε αυτόματα."""
-    if auto.get("reason") == st.ANIMATION_REASON_GL:
-        return ("Ενεργοποιήθηκε αυτόματα το «Απλό», γιατί αυτός ο υπολογιστής δεν υποστηρίζει "
-                "OpenGL, που χρειάζεται το «Φάσμα».")
-    when = auto.get("date") or ""
-    try:
-        day = _dt.date.fromisoformat(when)
-        when = f"{day.day}/{day.month}/{day.year}"
-    except ValueError:
-        pass
-    measured = f" (μετρήθηκε {when}: {auto.get('percent', 0):.0f}%)" if when else ""
-    return ("Ενεργοποιήθηκε αυτόματα το «Απλό», γιατί το «Φάσμα» χρειάζεται πάνω από 15% "
-            f"της CPU σε αυτόν τον υπολογιστή{measured}.")
 
 
 # --- Δείγματα που παίζουν ------------------------------------------------------------------
@@ -423,123 +401,117 @@ class CpuMeter:
         return wall, 100.0 * (self.process_time() - cpu0) / (wall * self.cpus)
 
 
-REASON_CPU = st.ANIMATION_REASON_CPU
-REASON_GL = st.ANIMATION_REASON_GL
-
-
-def clean_auto(auto) -> dict | None:
-    return st.clean_animation_auto(auto)
-
-
-def clean_settings(data: dict) -> dict:
-    """Οι ρυθμίσεις animation από το client-settings.json (άκυρες τιμές → προεπιλογές)."""
-    mode = data.get("animation")
-    auto = data.get("animation_auto")
-    checks = data.get("spectrum_checks")
-    auto = clean_auto(auto)
-    return {"animation": mode if mode in MODES else DEFAULT_MODE,
-            "animation_auto": auto,
-            "spectrum_checks": checks if type(checks) is int and 0 <= checks <= SPECTRUM_CHECKS
-            else 0}
-
-
 class AnimationChoice:
-    """Ποιο animation παίζει και ο κανόνας CPU.
+    """Ποιο animation παίζει (#125, απόφαση χρήστη 15/12/2026).
 
-    - Μέτρηση μόνο στις πρώτες :data:`SPECTRUM_CHECKS` χρήσεις του «Φάσματος» (≥ 3 s).
-    - Πάνω από :data:`CPU_LIMIT` → μόνιμα «Απλό», ``on_auto`` μία φορά (ειδοποίηση).
-    - Αν ο χρήστης ξαναδιαλέξει «Φάσμα», δεν ξαναμετράται ποτέ.
+    - ``manual``: η επιλογή του χρήστη στον διάλογο (None = ακολουθεί τον έλεγχο). Κερδίζει
+      πάντα· ο επανέλεγχος αλλάζει μόνο την πρόταση.
+    - ``graphics``: το προφίλ του ελέγχου γραφικών (status.clean_graphics) ή None.
+    - Χωρίς OpenGL (από τον έλεγχο ή σφάλμα σε ανακοίνωση) παίζει «Απλό» μέχρι τον επόμενο
+      επανέλεγχο· η χειροκίνητη επιλογή μένει αποθηκευμένη.
+    - ``check``: τρέχει / διακόπηκε (δεν αποθηκεύεται).
 
     ``save(**fields)`` γράφει στο client-settings.json.
     """
 
     def __init__(self, settings: dict | None = None, *,
                  save: Callable[..., object] | None = None,
-                 on_auto: Callable[[dict], None] | None = None,
-                 today: Callable[[], _dt.date] = _dt.date.today,
-                 limit: float = CPU_LIMIT):
-        data = clean_settings(settings or {})
-        self.mode: str = data["animation"]
-        self.auto: dict | None = data["animation_auto"]
-        self.checks: int = data["spectrum_checks"]
+                 now: Callable[[], _dt.datetime] = _dt.datetime.now):
+        settings = settings or {}
+        manual = settings.get("animation_manual")
+        self.manual: str | None = manual if manual in MODES else None
+        self.graphics: dict | None = st.clean_graphics(settings.get("graphics"))
+        self.check: str | None = None
         self.save = save
-        self.on_auto = on_auto
-        #: Αλλαγή χωρίς ειδοποίηση (π.χ. χωρίς OpenGL): το GUI ενημερώνει τις Πληροφορίες.
+        self.now = now
+        #: Κάθε αλλαγή (επιλογή, προφίλ, έλεγχος): το GUI ενημερώνει τις Ρυθμίσεις.
         self.on_change: Callable[[], None] | None = None
-        self.today = today
-        #: Όριο % CPU (μόνο οι πραγματικές δοκιμές το αλλάζουν, κρυφό --test-cpu-limit).
-        self.limit = limit
-        #: Τελευταία μέτρηση (διάρκεια s, % CPU), για τις δοκιμές και το log.
-        self.last: tuple[float, float] | None = None
         self._lock = threading.Lock()
+
+    @property
+    def mode(self) -> str:
+        with self._lock:
+            return st.effective_animation(self.manual, self.graphics)
+
+    @property
+    def suggestion(self) -> str | None:
+        with self._lock:
+            return st.graphics_suggestion(self.graphics)
+
+    @property
+    def gl_missing(self) -> bool:
+        with self._lock:
+            return st.gl_missing(self.graphics)
+
+    @property
+    def needs_check(self) -> bool:
+        """Πρώτη εκκίνηση (ή διακοπή του πρώτου ελέγχου): δεν υπάρχει έγκυρο προφίλ."""
+        with self._lock:
+            return self.graphics is None
 
     def snapshot(self) -> dict:
         with self._lock:
-            return {"mode": self.mode, "auto": dict(self.auto) if self.auto else None,
-                    "checks": self.checks,
-                    "last": [round(v, 2) for v in self.last] if self.last else None}
-
-    @property
-    def should_measure(self) -> bool:
-        with self._lock:
-            return self.mode == SPECTRUM and self.checks < SPECTRUM_CHECKS
+            return {"mode": st.effective_animation(self.manual, self.graphics),
+                    "manual": self.manual,
+                    "graphics": dict(self.graphics) if self.graphics else None,
+                    "check": self.check}
 
     def choose(self, mode: str) -> None:
-        """Επιλογή του χρήστη από τον διάλογο."""
+        """Επιλογή του χρήστη από τον διάλογο (κερδίζει πάντα την πρόταση)."""
         if mode not in MODES:
             raise ValueError(mode)
         with self._lock:
-            self.mode = mode
-            self.auto = None
-            if mode == SPECTRUM:
-                self.checks = SPECTRUM_CHECKS   # ο χρήστης το θέλει: χωρίς νέα μέτρηση
+            self.manual = mode
         self._persist()
+        self._changed()
+
+    def set_check(self, state: str | None) -> None:
+        with self._lock:
+            self.check = state
+        self._changed()
+
+    def set_graphics(self, profile: dict) -> None:
+        """Αποτέλεσμα ελέγχου γραφικών· η χειροκίνητη επιλογή δεν αλλάζει."""
+        profile = st.clean_graphics(profile)
+        if profile is None:
+            raise ValueError("άκυρο προφίλ γραφικών")
+        with self._lock:
+            self.graphics = profile
+            self.check = None
+        self._persist()
+        self._changed()
 
     def no_gl(self, detail: str = "") -> None:
-        """Χωρίς OpenGL (ή σφάλμα shader): κατευθείαν και μόνιμα «Απλό», χωρίς ειδοποίηση."""
+        """Σφάλμα OpenGL σε ανακοίνωση: «Απουσία OpenGL» μέχρι τον επόμενο επανέλεγχο."""
         with self._lock:
-            if self.mode != SPECTRUM:
+            if st.gl_missing(self.graphics):
                 return
-            self.mode = SIMPLE
-            self.auto = {"reason": REASON_GL, "date": self.today().isoformat()}
+            old = self.graphics or {}
+            self.graphics = {"result": st.GRAPHICS_RUNTIME,
+                             "date": self.now().isoformat(timespec="minutes"),
+                             "renderer": old.get("renderer", ""),
+                             "vendor": old.get("vendor", ""), "percent": None,
+                             "software": False}
         self._persist()
-        print(f"[Client] «Φάσμα» χωρίς OpenGL ({detail or '—'}) → μόνιμα «Απλό»", flush=True)
-        if self.on_change is not None:
-            self.on_change()
+        print(f"[Client] OpenGL: {detail or 'σφάλμα'} → «Απλό» μέχρι τον επόμενο έλεγχο γραφικών",
+              flush=True)
+        self._changed()
 
-    def measured(self, seconds: float, percent: float) -> bool:
-        """Αποτέλεσμα μίας χρήσης του «Φάσματος»· True αν πέρασε μόνιμα στο «Απλό»."""
-        with self._lock:
-            if self.mode != SPECTRUM or self.checks >= SPECTRUM_CHECKS \
-                    or seconds < CPU_MIN_SECONDS:
-                return False
-            self.checks += 1
-            self.last = (seconds, percent)
-            switched = percent > self.limit
-            if switched:
-                self.mode = SIMPLE
-                self.auto = {"reason": REASON_CPU, "percent": round(percent, 1),
-                             "date": self.today().isoformat()}
-            auto = dict(self.auto) if self.auto else None
-        self._persist()
-        print(f"[Client] «Φάσμα»: CPU {percent:.1f}% σε {seconds:.0f} s (μέτρηση {self.checks}/"
-              f"{SPECTRUM_CHECKS})" + (" → μόνιμα «Απλό»" if switched else ""), flush=True)
-        if switched and self.on_auto is not None:
+    def _changed(self) -> None:
+        if self.on_change is not None:
             try:
-                self.on_auto(auto)
-            except Exception:  # noqa: BLE001 — η ειδοποίηση δεν σταματά τίποτα
+                self.on_change()
+            except Exception:  # noqa: BLE001 — η ενημέρωση του GUI δεν σταματά τίποτα
                 pass
-        return switched
 
     def _persist(self) -> None:
         if self.save is None:
             return
         with self._lock:
-            fields = {"animation": self.mode, "animation_auto": self.auto,
-                      "spectrum_checks": self.checks}
+            fields = {"animation_manual": self.manual, "graphics": self.graphics}
         try:
             self.save(**fields)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, KeyError) as exc:
             print(f"[Client] Δεν αποθηκεύτηκε η ρύθμιση animation: {exc}", flush=True)
 
 
@@ -604,4 +576,4 @@ def fit_scale(base: float, screen_width: float) -> float:
 
 
 __all__ = ["AnimationChoice", "AudioTap", "CpuMeter", "IdleBumps", "LevelMeter", "Presence",
-           "Ripples", "Spectrum", "Taps", "auto_text", "clean_settings", "fit_scale", "level_of", "ribbon"]
+           "Ripples", "Spectrum", "Taps", "fit_scale", "level_of", "ribbon"]

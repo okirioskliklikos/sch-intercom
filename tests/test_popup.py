@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import array
 import datetime as dt
+import json
 import math
 from pathlib import Path
 import random
@@ -209,95 +210,117 @@ class CpuTests(TestCase):
         self.assertFalse(meter.running)
 
 
+OK_PROFILE = {"result": "ok", "date": "2026-12-15T22:31", "renderer": "Intel UHD 620",
+              "vendor": "Intel", "percent": 9.0, "software": False}
+CPU_PROFILE = dict(OK_PROFILE, result="cpu", percent=31.0)
+NOGL_PROFILE = dict(OK_PROFILE, result="nogl", percent=None, renderer="llvmpipe",
+                    software=True)
+
+
 class ChoiceTests(TestCase):
+    """#125: χειροκίνητη επιλογή + προφίλ του ελέγχου γραφικών (χωρίς κανόνα 3 εμφανίσεων)."""
+
     def make(self, settings=None):
-        self.saved, self.notified = [], []
+        self.saved = []
         return pp.AnimationChoice(settings, save=lambda **f: self.saved.append(f),
-                                  on_auto=self.notified.append,
-                                  today=lambda: dt.date(2026, 12, 1))
+                                  now=lambda: dt.datetime(2026, 12, 15, 22, 40))
 
     def test_defaults_and_cleaning(self):
-        choice = self.make({"animation": "rainbow", "spectrum_checks": 9,
-                            "animation_auto": "x"})
-        self.assertEqual((choice.mode, choice.checks, choice.auto), (pp.SPECTRUM, 0, None))
-        self.assertTrue(choice.should_measure)
+        choice = self.make({"animation_manual": "rainbow", "graphics": {"result": "x"}})
+        self.assertEqual((choice.mode, choice.manual, choice.graphics), (pp.SPECTRUM, None, None))
+        self.assertTrue(choice.needs_check)
+        self.assertIsNone(choice.suggestion)
+        self.assertIsNone(st.clean_graphics({"result": "ok", "percent": True}))
 
-    def test_only_first_three_uses_are_measured(self):
-        choice = self.make()
-        for _ in range(3):
-            self.assertFalse(choice.measured(20.0, 4.0))
-        self.assertEqual(choice.checks, 3)
-        self.assertFalse(choice.should_measure)
-        self.assertFalse(choice.measured(20.0, 50.0))   # μετά τις 3: ποτέ ξανά
-        self.assertEqual(choice.mode, pp.SPECTRUM)
-        self.assertEqual(self.notified, [])
+    def test_profile_without_percent_rejected_and_rechecked(self):
+        """Ανασκόπηση PR 133 #2: «ok»/«cpu» χωρίς έγκυρο ποσοστό → άκυρο, νέος έλεγχος."""
+        for bad in ({"result": "ok"}, {"result": "cpu"}, {"result": "ok", "percent": "9"},
+                    {"result": "cpu", "percent": None}, {"result": "ok", "percent": -1}):
+            self.assertIsNone(st.clean_graphics(bad), bad)
+            choice = self.make({"graphics": bad})
+            self.assertIsNone(choice.graphics)
+            self.assertTrue(choice.needs_check)
+            self.assertEqual(st.animation_row(choice.snapshot())[0], "Φάσμα")
+        self.assertIsNotNone(st.clean_graphics({"result": "nogl"}))   # χωρίς ποσοστό: σωστό
 
-    def test_short_use_does_not_count(self):
-        choice = self.make()
-        self.assertFalse(choice.measured(pp.CPU_MIN_SECONDS - .1, 80.0))
-        self.assertEqual(choice.checks, 0)
-        self.assertEqual(self.saved, [])
+    def test_suggestion_from_profile(self):
+        self.assertEqual(self.make({"graphics": OK_PROFILE}).mode, pp.SPECTRUM)
+        choice = self.make({"graphics": CPU_PROFILE})
+        self.assertEqual((choice.mode, choice.suggestion), (pp.SIMPLE, pp.SIMPLE))
+        self.assertFalse(choice.needs_check)
 
-    def test_over_limit_switches_permanently_and_notifies_once(self):
-        choice = self.make()
-        self.assertFalse(choice.measured(10.0, 6.0))
-        self.assertTrue(choice.measured(10.0, 17.04))
-        self.assertEqual(choice.mode, pp.SIMPLE)
-        self.assertEqual(choice.auto, {"reason": "cpu", "percent": 17.0, "date": "2026-12-01"})
-        self.assertEqual(len(self.notified), 1)
-        self.assertEqual(self.saved[-1], {"animation": "simple",
-                                          "animation_auto": {"reason": "cpu", "percent": 17.0,
-                                                             "date": "2026-12-01"},
-                                          "spectrum_checks": 2})
-        self.assertFalse(choice.measured(10.0, 50.0))    # στο «Απλό» δεν μετράει
-        self.assertEqual(len(self.notified), 1)
-
-    def test_user_picks_spectrum_again_without_new_measuring(self):
-        choice = self.make({"animation": "simple", "spectrum_checks": 1,
-                            "animation_auto": {"percent": 17, "date": "2026-12-01"}})
+    def test_manual_choice_wins_over_suggestion_and_recheck(self):
+        choice = self.make({"graphics": CPU_PROFILE})
         choice.choose(pp.SPECTRUM)
-        self.assertEqual((choice.mode, choice.auto, choice.checks), (pp.SPECTRUM, None, 3))
-        self.assertFalse(choice.should_measure)
-        choice.choose(pp.SIMPLE)
-        self.assertEqual((choice.mode, choice.auto), (pp.SIMPLE, None))
+        self.assertEqual((choice.mode, choice.manual), (pp.SPECTRUM, pp.SPECTRUM))
+        self.assertEqual(self.saved[-1], {"animation_manual": "spectrum",
+                                          "graphics": st.clean_graphics(CPU_PROFILE)})
+        choice.set_graphics(dict(CPU_PROFILE, percent=40.0))       # επανέλεγχος
+        self.assertEqual((choice.mode, choice.manual), (pp.SPECTRUM, pp.SPECTRUM))
         with self.assertRaises(ValueError):
             choice.choose("rainbow")
 
-    def test_settings_file_round_trip(self):
-        folder = Path(tempfile.mkdtemp())
-        self.assertEqual(load_settings(folder)["animation"], "spectrum")
-        choice = pp.AnimationChoice(load_settings(folder),
-                                    save=lambda **f: save_settings(folder, **f),
-                                    today=lambda: dt.date(2026, 12, 1))
-        choice.measured(5.0, 17.0)
-        again = pp.AnimationChoice(load_settings(folder))
-        self.assertEqual((again.mode, again.checks), (pp.SIMPLE, 1))
-        self.assertEqual(again.auto["percent"], 17.0)
+    def test_no_gl_forces_simple_but_keeps_manual_choice(self):
+        choice = self.make({"animation_manual": "spectrum", "graphics": NOGL_PROFILE})
+        self.assertEqual((choice.mode, choice.manual, choice.gl_missing),
+                         (pp.SIMPLE, pp.SPECTRUM, True))
+        choice.set_graphics(OK_PROFILE)                              # κάρτα γραφικών ξανά
+        self.assertEqual(choice.mode, pp.SPECTRUM)
 
-    def test_no_gl_is_permanent_without_notification(self):
-        choice = self.make()
+    def test_runtime_gl_error_until_next_check(self):
+        choice = self.make({"graphics": OK_PROFILE})
         changed = []
         choice.on_change = lambda: changed.append(choice.mode)
-        choice.no_gl("χωρίς OpenGL")
-        self.assertEqual((choice.mode, choice.auto), (pp.SIMPLE, {"reason": "gl",
-                                                                   "date": "2026-12-01"}))
-        self.assertEqual((self.notified, changed), ([], [pp.SIMPLE]))
-        self.assertEqual(self.saved[-1]["animation_auto"]["reason"], "gl")
-        choice.no_gl()                                   # ήδη «Απλό»: τίποτα
+        choice.no_gl("σφάλμα OpenGL")
+        self.assertEqual(choice.mode, pp.SIMPLE)
+        self.assertEqual(choice.graphics["result"], st.GRAPHICS_RUNTIME)
+        self.assertEqual(choice.graphics["renderer"], "Intel UHD 620")
+        self.assertEqual(choice.graphics["date"], "2026-12-15T22:40")
+        self.assertEqual(changed, [pp.SIMPLE])
+        choice.no_gl()                                               # ήδη χωρίς OpenGL
         self.assertEqual(len(changed), 1)
-        self.assertIn("OpenGL", pp.auto_text(choice.auto))
+        choice.set_graphics(OK_PROFILE)
+        self.assertEqual(choice.mode, pp.SPECTRUM)
 
-    def test_old_auto_format_means_cpu(self):
-        choice = self.make({"animation": "simple",
-                            "animation_auto": {"percent": 17, "date": "2026-12-01"}})
-        self.assertEqual(choice.auto, {"reason": "cpu", "percent": 17.0, "date": "2026-12-01"})
-        self.assertIsNone(st.clean_animation_auto({"reason": "cpu"}))
-        self.assertIsNone(st.clean_animation_auto({"reason": "x", "percent": 3}))
+    def test_check_state_is_not_saved(self):
+        choice = self.make()
+        choice.set_check(st.CHECK_RUNNING)
+        self.assertEqual(choice.snapshot()["check"], st.CHECK_RUNNING)
+        self.assertEqual(self.saved, [])
+        choice.set_graphics(OK_PROFILE)
+        self.assertIsNone(choice.check)
+        with self.assertRaises(ValueError):
+            choice.set_graphics({"result": "?"})
 
-    def test_auto_text(self):
-        text = pp.auto_text({"percent": 17.0, "date": "2026-12-01"})
-        self.assertIn("(μετρήθηκε 1/12/2026: 17%)", text)
-        self.assertTrue(text.startswith("Ενεργοποιήθηκε αυτόματα το «Απλό»"))
+    def test_settings_file_round_trip(self):
+        folder = Path(tempfile.mkdtemp())
+        self.assertEqual(load_settings(folder)["animation_manual"], None)
+        choice = pp.AnimationChoice(load_settings(folder),
+                                    save=lambda **f: save_settings(folder, **f))
+        choice.set_graphics(CPU_PROFILE)
+        choice.choose(pp.SPECTRUM)
+        again = pp.AnimationChoice(load_settings(folder))
+        self.assertEqual((again.mode, again.manual, again.graphics["percent"]),
+                         (pp.SPECTRUM, pp.SPECTRUM, 31.0))
+
+    def test_old_settings_migrate(self):
+        """Παλιά αρχεία (κανόνας 15%): «Απλό» χωρίς αυτόματο = επιλογή χρήστη· τα άλλα
+        ξανά από τον έλεγχο, και τα παλιά κλειδιά φεύγουν στην αποθήκευση."""
+        folder = Path(tempfile.mkdtemp())
+        file = folder / "client-settings.json"
+        cases = [({"animation": "simple", "spectrum_checks": 3}, "simple"),
+                 ({"animation": "simple", "animation_auto": {"percent": 17}}, None),
+                 ({"animation": "spectrum", "spectrum_checks": 2}, None)]
+        for old, manual in cases:
+            file.write_text(json.dumps(old), encoding="utf-8")
+            settings = load_settings(folder)
+            self.assertEqual((settings["animation_manual"], settings["graphics"]),
+                             (manual, None), old)
+        save_settings(folder, ui_scale=90)
+        data = json.loads(file.read_text(encoding="utf-8"))
+        self.assertNotIn("animation_auto", data)
+        self.assertNotIn("spectrum_checks", data)
+        self.assertIsNone(data["animation_manual"])
 
 
 class PresenceTests(TestCase):
@@ -328,19 +351,32 @@ class PresenceTests(TestCase):
 
 class StatusRowTests(TestCase):
     def test_animation_row_under_scale(self):
-        snap = st.ClientStatus(room="C2627-Γ1", name="Board1", scale=90,
-                               animation={"mode": "simple",
-                                          "auto": {"percent": 17.0}}).snapshot()
-        rows = st.info_rows(snap)
-        labels = [row["label"] for row in rows]
-        self.assertEqual(labels.index("Animation"), labels.index("Κλίμακα") + 1)
-        row = rows[labels.index("Animation")]
-        self.assertEqual((row["value"], row["note"], row["note_tone"], row["action"]),
-                         ("Απλό", "· αυτόματα (Φάσμα > 15% CPU)", "wait", st.ACTION_ANIMATION))
-        snap["animation"] = {"mode": "spectrum", "auto": None}
-        row = [r for r in st.info_rows(snap) if r["label"] == "Animation"][0]
-        self.assertEqual((row["value"], row["note"]), ("Φάσμα", ""))
-        snap["animation"] = None                   # χωρίς παράθυρο (π.χ. χωρίς numpy)
+        """Γραμμή «Animation» (mockup 5-grafika r1–r5)."""
+        def row_for(**animation):
+            snap = st.ClientStatus(room="C2627-Γ1", name="Board1", scale=90,
+                                   animation=animation).snapshot()
+            rows = st.info_rows(snap)
+            labels = [row["label"] for row in rows]
+            self.assertEqual(labels.index("Animation"), labels.index("Κλίμακα") + 1)
+            row = rows[labels.index("Animation")]
+            self.assertEqual(row["action"], st.ACTION_ANIMATION)
+            return row["value"], row["note"], row["note_tone"]
+
+        ok, cpu, nogl = (st.clean_graphics(p) for p in (OK_PROFILE, CPU_PROFILE, NOGL_PROFILE))
+        self.assertEqual(row_for(mode="spectrum", manual=None, graphics=ok, check=None),
+                         ("Φάσμα", "", ""))
+        self.assertEqual(row_for(mode="simple", manual=None, graphics=cpu, check=None),
+                         ("Απλό", "· από έλεγχο (31% CPU)", ""))
+        self.assertEqual(row_for(mode="spectrum", manual="spectrum", graphics=cpu, check=None),
+                         ("Φάσμα", "· ο έλεγχος προτείνει «Απλό»", "wait"))
+        self.assertEqual(row_for(mode="simple", manual="spectrum", graphics=nogl, check=None),
+                         ("Απλό", "· Απουσία OpenGL", ""))
+        self.assertEqual(row_for(mode="spectrum", manual=None, graphics=None,
+                                 check=st.CHECK_RUNNING),
+                         ("Φάσμα", "· έλεγχος γραφικών σε εξέλιξη…", ""))
+        self.assertEqual(row_for(mode="simple", manual="simple", graphics=ok, check=None),
+                         ("Απλό", "· ο έλεγχος προτείνει «Φάσμα»", "wait"))
+        snap = st.ClientStatus(animation=None).snapshot()   # χωρίς παράθυρο (π.χ. χωρίς numpy)
         self.assertNotIn("Animation", [r["label"] for r in st.info_rows(snap)])
 
 
@@ -401,7 +437,7 @@ class PopupWindowTests(TestCase):
         self.clock = Clock()
         self.taps = pp.Taps(clock=self.clock)
         self.presence = pp.Presence(clock=self.clock)
-        self.choice = pp.AnimationChoice(settings, today=lambda: dt.date(2026, 12, 1))
+        self.choice = pp.AnimationChoice(settings)
         popup = AnnouncementPopup(self.taps, self.choice, self.presence, clock=self.clock,
                                   cpu=cpu, rng=random.Random(5), gl=gl)
         self.addCleanup(popup.deleteLater)
@@ -428,7 +464,7 @@ class PopupWindowTests(TestCase):
         from unittest import mock
         from PySide6.QtCore import QRect
         from PySide6.QtGui import QGuiApplication
-        popup = self.make({"animation": "simple"})
+        popup = self.make({"animation_manual": "simple"})
         font_pt = popup.font().pointSizeF()
         screen = QGuiApplication.primaryScreen()
         with mock.patch.object(type(screen), "availableGeometry",
@@ -444,7 +480,7 @@ class PopupWindowTests(TestCase):
 
     def test_close_is_ignored_while_announcement_plays(self):
         """✕/Alt+F4 όσο παίζει η ανακοίνωση: τίποτα· μετά το τέλος: κρύβει."""
-        popup = self.make({"animation": "simple"})
+        popup = self.make({"animation_manual": "simple"})
         self.presence.set_active(True)
         popup.begin()
         self.assertFalse(popup.close())          # το ✕ του συστήματος → closeEvent
@@ -469,7 +505,7 @@ class PopupWindowTests(TestCase):
         self.assertGreaterEqual(popup.dump()["close_blocked"], 2)
 
     def test_opens_animates_and_closes_after_sound(self):
-        popup = self.make({"animation": "simple"})
+        popup = self.make({"animation_manual": "simple"})
         self.presence.set_active(True)
         popup.begin()
         self.assertTrue(popup.isVisible())
@@ -487,7 +523,7 @@ class PopupWindowTests(TestCase):
         self.assertFalse(popup.isVisible())
         self.assertFalse(popup.timer.isActive())
 
-    def test_without_opengl_spectrum_becomes_simple_for_good(self):
+    def test_without_opengl_spectrum_becomes_simple_until_next_check(self):
         wall, cpu = Clock(0.0), Clock(0.0)
         meter = pp.CpuMeter(process_time=cpu, clock=wall, cpus=1)
         popup = self.make(cpu=meter)                    # gl() → None
@@ -496,7 +532,7 @@ class PopupWindowTests(TestCase):
         self.assertEqual(popup.mode, pp.SIMPLE)
         self.assertFalse(meter.running)
         self.assertEqual(self.choice.mode, pp.SIMPLE)
-        self.assertEqual(self.choice.auto["reason"], "gl")
+        self.assertEqual(self.choice.graphics["result"], st.GRAPHICS_RUNTIME)
         self.assertIsNone(popup.stage)
         popup.finish()
 
@@ -534,18 +570,17 @@ class PopupWindowTests(TestCase):
         self.assertNotEqual(first, sample(1 / pp.FPS))
 
     @skipUnless(HAVE_GL, "χωρίς OpenGL (π.χ. offscreen· το .sh τρέχει τα tests σε Xvfb)")
-    def test_spectrum_on_gpu_measures_cpu_and_switches(self):
+    def test_spectrum_on_gpu_without_runtime_cpu_rule(self):
+        """#125: ο κανόνας 15% στις 3 πρώτες εμφανίσεις φεύγει· η CPU της ανακοίνωσης δεν
+        αλλάζει πια το animation (το κάνει μόνο ο έλεγχος γραφικών)."""
         from client.qt_spectrum_gl import SpectrumGL, gl_info
         wall, cpu = Clock(0.0), Clock(0.0)
         meter = pp.CpuMeter(process_time=cpu, clock=wall, cpus=1)
         popup = self.make(cpu=meter, gl=gl_info)
-        switched = []
-        self.choice.on_auto = switched.append
         self.presence.set_active(True)
         popup.begin()
         self.assertEqual(popup.mode, pp.SPECTRUM)
         self.assertIsInstance(popup.stage, SpectrumGL)
-        self.assertTrue(meter.running)
         self.taps.voice.write(tone(1000, .3))
         popup.tick()
         self.assertGreater(float(popup._ribbon.max()), 0)
@@ -556,16 +591,12 @@ class PopupWindowTests(TestCase):
         purple = sum(1 for x in range(0, image.width(), 3) for y in range(0, image.height(), 3)
                      if image.pixelColor(x, y).blue() > image.pixelColor(x, y).green() + 40)
         self.assertGreater(purple, 50)
-        wall.now, cpu.now = 10.0, 2.0             # 20%
-        popup.dismiss()                           # κρύβεται, η μέτρηση κλείνει
+        popup.dismiss()
         self.assertFalse(popup.isVisible())
         self.assertTrue(popup.dismissed)
-        self.assertEqual(self.choice.mode, pp.SIMPLE)
-        self.assertEqual(len(switched), 1)
-        popup.begin()                             # επόμενη ανακοίνωση: «Απλό», χωρίς μέτρηση
-        self.assertEqual(popup.mode, pp.SIMPLE)
-        self.assertFalse(popup.stage.isVisible())
-        self.assertFalse(meter.running)
+        self.assertEqual(self.choice.mode, pp.SPECTRUM)
+        popup.begin()                             # επόμενη ανακοίνωση: πάλι «Φάσμα»
+        self.assertEqual(popup.mode, pp.SPECTRUM)
         popup.finish()
 
     def test_shader_failure_falls_back_to_simple(self):
@@ -574,14 +605,14 @@ class PopupWindowTests(TestCase):
         popup.begin()
         popup._gl_failed("0:1: error")
         self.assertEqual((popup.mode, self.choice.mode), (pp.SIMPLE, pp.SIMPLE))
-        self.assertEqual(self.choice.auto["reason"], "gl")
+        self.assertEqual(self.choice.graphics["result"], st.GRAPHICS_RUNTIME)
         self.assertFalse(popup.stage.isVisible())
         popup.tick()
         self.assertTrue(popup._ripples)
         popup.finish()
 
-    def test_reselect_spectrum_after_shader_failure_gets_new_stage(self):
-        """Επανεπιλογή «Φάσμα» μετά από αποτυχία shader: νέο widget OpenGL, όχι το
+    def test_recheck_after_shader_failure_gets_new_stage(self):
+        """Επανέλεγχος με κάρτα γραφικών μετά από αποτυχία shader: νέο widget OpenGL, όχι το
         αποτυχημένο (ok=False, δεν ζωγραφίζει)· νέα αποτυχία → πάλι «Απλό»."""
         popup = self.make(gl=lambda: {"renderer": "test"})
         self.presence.set_active(True)
@@ -590,7 +621,9 @@ class PopupWindowTests(TestCase):
         failed.ok = False
         popup._gl_failed("0:1: error")
         popup.finish()
-        self.choice.choose(pp.SPECTRUM)           # ο χρήστης ξαναδιαλέγει «Φάσμα»
+        self.choice.choose(pp.SPECTRUM)           # χωρίς OpenGL: παίζει ακόμη «Απλό»
+        self.assertEqual(self.choice.mode, pp.SIMPLE)
+        self.choice.set_graphics(OK_PROFILE)      # «Επανέλεγχος»: υπάρχει κάρτα γραφικών
         popup.begin()
         self.assertEqual(popup.mode, pp.SPECTRUM)
         self.assertIsNotNone(popup.stage)
@@ -640,16 +673,33 @@ class TrayPopupTests(TestCase):
         cls.app = setup_application()
 
     def make(self, settings=None, gl=lambda: {"renderer": "test", "vendor": "v",
-                                              "version": "2.1"}):
+                                              "version": "2.1"}, *, graphics=True):
         from client.qt_client import ClientTray
         folder = Path(tempfile.mkdtemp())
         self.saved = []
-        choice = pp.AnimationChoice(settings, save=lambda **f: self.saved.append(f),
-                                    today=lambda: dt.date(2026, 12, 1))
+        choice = pp.AnimationChoice(settings, save=lambda **f: self.saved.append(f))
+        self.checks = []
         parts = {"taps": pp.Taps(), "presence": pp.Presence(), "choice": choice,
-                 "gl": gl}
+                 "gl": gl, "graphics_delay": 4.0}
+        if graphics:
+            test = self
+
+            class FakeCheck:          # client.graphics_check.GraphicsCheck χωρίς διεργασία
+                limit = pp.CPU_LIMIT
+                last = None
+                scale = None
+
+                def start(self, reason, delay=0.0):
+                    test.checks.append((reason, delay))
+                    choice.set_check(st.CHECK_RUNNING)
+                    return True
+
+                def cancel(self):
+                    return False
+
+            parts["graphics"] = FakeCheck()
         status = st.ClientStatus(room="C2627-Γ1", name="Board1", scale=100,
-                                 animation={"mode": choice.mode, "auto": choice.auto})
+                                 animation=choice.snapshot())
         history = st.History(folder / st.HISTORY_FILE).load()
         tray = ClientTray(status, history, tray_available=True, popup=parts,
                           dump_file=folder / "dump.json")
@@ -661,8 +711,11 @@ class TrayPopupTests(TestCase):
         self.app.processEvents()
         self.app.processEvents()
 
+    def rows(self, tray):
+        return {r["label"]: r for r in tray.window.dump()["info_rows"]}
+
     def test_live_since_opens_popup(self):
-        status, tray, parts = self.make()
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
         parts["presence"].set_active(True)
         status.update(live_since=time.time())
         self.flush()
@@ -670,62 +723,228 @@ class TrayPopupTests(TestCase):
         self.assertTrue(tray.dump()["popup"]["visible"])
         tray.popup.finish()
 
-    def test_auto_switch_toast_once_and_info_row(self):
+    def test_first_start_runs_check_once(self):
         status, tray, parts = self.make()
-        parts["choice"].measured(10.0, 25.0)
+        self.assertEqual(self.checks, [("first", 4.0)])
         self.flush()
-        self.assertEqual(tray.toasts, [(pp.TOAST_TITLE, pp.TOAST_TEXT)])
-        rows = {r["label"]: r for r in tray.window.dump()["info_rows"]}
-        self.assertEqual(rows["Animation"]["value"], "Απλό")
-        self.assertEqual(rows["Animation"]["note"], pp.AUTO_NOTE)
-        parts["choice"].measured(10.0, 25.0)
-        self.assertEqual(len(tray.toasts), 1)
+        self.assertEqual(self.rows(tray)["Animation"]["note"], "· έλεγχος γραφικών σε εξέλιξη…")
+        parts["choice"].set_graphics(CPU_PROFILE)          # από το thread του ελέγχου
+        self.flush()
+        row = self.rows(tray)["Animation"]
+        self.assertEqual((row["value"], row["note"]), ("Απλό", "· από έλεγχο (31% CPU)"))
+        self.assertEqual(self.saved[-1]["graphics"]["result"], "cpu")
+        self.make({"graphics": OK_PROFILE})                # υπάρχει προφίλ: όχι ξανά
+        self.assertEqual(self.checks, [])
 
     def test_animation_dialog(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
         from client.qt_client import AnimationDialog
-        status, tray, parts = self.make({"animation": "simple", "spectrum_checks": 1,
-                                         "animation_auto": {"percent": 17,
-                                                            "date": "2026-12-01"}})
+        status, tray, parts = self.make({"graphics": CPU_PROFILE})
         seen = {}
 
         def hook(dialog):
             self.assertIsInstance(dialog, AnimationDialog)
             self.assertFalse(dialog.windowIcon().isNull())
             self.assertEqual(dialog.windowTitle(), pp.DIALOG_TITLE)
-            self.assertIsNotNone(dialog.note)
-            seen["note"] = dialog.note_text.text()
             self.assertEqual(dialog.chosen, pp.SIMPLE)
             self.assertEqual(dialog.cards[pp.SIMPLE].property("selected"), True)
+            self.assertTrue(dialog.note.isHidden())         # ίδια με την πρόταση
+            self.assertIn("31% CPU (όριο 25%)", dialog.check_text.text())
+            self.assertIn("15/12/2026 22:31", dialog.check_title.text())
             # «Άκυρο» τέρμα δεξιά (κανόνας χρήστη 1/12/2026).
             dialog.show()
             self.flush()
             order = sorted((dialog.cancel, dialog.accept_button),
                            key=lambda b: b.mapTo(dialog, b.rect().topLeft()).x())
             self.assertEqual([b.text() for b in order], [pp.DIALOG_APPLY, "Άκυρο"])
-            from PySide6.QtCore import Qt
-            from PySide6.QtTest import QTest
             QTest.mouseClick(dialog.cards[pp.SPECTRUM], Qt.MouseButton.LeftButton)
             self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            self.assertFalse(dialog.note.isHidden())        # mockup d3
+            self.assertIn("προτείνει «Απλό»", dialog.note_text.text())
+            # «Επανέλεγχος»: κουμπί ανενεργό όσο τρέχει, νέο αποτέλεσμα στη θέση του.
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            self.flush()
+            self.assertEqual(self.checks, [("manual", 0.0)])
+            self.assertFalse(dialog.recheck.isEnabled())
+            self.assertIn("Έλεγχος σε εξέλιξη", dialog.check_text.text())
+            parts["choice"].set_graphics(dict(CPU_PROFILE, percent=35.0))
+            self.flush()
+            self.assertTrue(dialog.recheck.isEnabled())
+            self.assertIn("35% CPU", dialog.check_text.text())
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)    # η επιλογή μένει
+            seen["dump"] = tray.dump()["animation_dialog"]
             return 1
 
         tray.dialog_hook = hook
         tray.action(st.ACTION_ANIMATION)
-        self.assertIn("17%", seen["note"])
-        self.assertEqual(parts["choice"].snapshot(),
-                         {"mode": pp.SPECTRUM, "auto": None, "checks": pp.SPECTRUM_CHECKS,
-                          "last": None})
-        self.assertEqual(status.snapshot()["animation"], {"mode": pp.SPECTRUM, "auto": None})
-        self.assertEqual(self.saved[-1]["animation"], pp.SPECTRUM)
-
-    def test_no_opengl_at_start_means_simple_with_note(self):
-        status, tray, parts = self.make(gl=lambda: None)
+        self.assertEqual(seen["dump"]["chosen"], pp.SPECTRUM)
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
+        self.assertEqual(self.saved[-1]["animation_manual"], pp.SPECTRUM)
         self.flush()
-        self.assertEqual(parts["choice"].mode, pp.SIMPLE)
-        self.assertEqual(tray.toasts, [])
-        self.assertIsNone(tray.dump()["gl"])
-        rows = {r["label"]: r for r in tray.window.dump()["info_rows"]}
-        self.assertEqual((rows["Animation"]["value"], rows["Animation"]["note"]),
-                         ("Απλό", st.ANIMATION_GL_NOTE))
+        row = self.rows(tray)["Animation"]
+        self.assertEqual((row["value"], row["note"], row["note_tone"]),
+                         ("Φάσμα", "· ο έλεγχος προτείνει «Απλό»", "wait"))
+
+    def test_dialog_accept_same_as_suggestion_keeps_following_check(self):
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+        tray.dialog_hook = lambda dialog: 1
+        self.assertIsNone(tray.animation_dialog())
+        self.assertIsNone(parts["choice"].manual)
+
+    def test_no_opengl_spectrum_card_disabled_and_choice_kept(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"animation_manual": "spectrum",
+                                         "graphics": NOGL_PROFILE}, gl=lambda: None)
+        self.flush()
+        row = self.rows(tray)["Animation"]
+        self.assertEqual((row["value"], row["note"]), ("Απλό", "· Απουσία OpenGL"))
+
+        def hook(dialog):
+            card = dialog.cards[pp.SPECTRUM]
+            self.assertFalse(card.available)
+            self.assertEqual(card.text.text(), "Απουσία OpenGL")
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            dialog.show()
+            QTest.mouseClick(card, Qt.MouseButton.LeftButton)
+            self.assertEqual(dialog.chosen, pp.SIMPLE)       # δεν πατιέται
+            self.assertIn("llvmpipe", dialog.check_text.text())
+            self.assertTrue(dialog.note.isHidden())
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertIsNone(tray.animation_dialog())
+        self.assertEqual(parts["choice"].manual, pp.SPECTRUM)  # δεν σβήνεται
+
+    def test_recheck_without_click_follows_new_result(self):
+        """Ανασκόπηση PR 133 #1α: αυτόματο «Φάσμα», ο επανέλεγχος δίνει 32% → «Απλό»· χωρίς
+        πάτημα κάρτας το «Εφαρμογή» δεν αποθηκεύει χειροκίνητο «Φάσμα»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            dialog.show()
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(CPU_PROFILE, percent=32.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)       # ακολουθεί το νέο αποτέλεσμα
+            self.assertFalse(dialog.user_chosen)
+            self.assertTrue(dialog.note.isHidden())
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertIsNone(tray.animation_dialog())
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SIMPLE, None))
+        self.assertFalse(any("animation_manual" in f and f["animation_manual"]
+                             for f in self.saved))
+
+    def test_recheck_restores_opengl_keeps_manual_spectrum(self):
+        """Ανασκόπηση PR 133 #1β: χειροκίνητο «Φάσμα» + Απουσία OpenGL, ο επανέλεγχος βρίσκει
+        OpenGL (12%)· χωρίς πάτημα κάρτας δεν αποθηκεύεται χειροκίνητο «Απλό»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"animation_manual": "spectrum",
+                                         "graphics": NOGL_PROFILE})
+
+        def hook(dialog):
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            dialog.show()
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=12.0))
+            self.flush()
+            self.assertTrue(dialog.cards[pp.SPECTRUM].available)
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertIsNone(tray.animation_dialog())
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
+
+    def test_click_spectrum_then_nogl_then_gl_keeps_spectrum(self):
+        """Ανασκόπηση PR 133 (2η): χειροκίνητο «Φάσμα», πάτημα «Φάσμα», επανέλεγχος → Απουσία
+        OpenGL (δείχνει «Απλό»), δεύτερος επανέλεγχος → OpenGL· το «Εφαρμογή» κρατά «Φάσμα»."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"animation_manual": "spectrum",
+                                         "graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SPECTRUM], Qt.MouseButton.LeftButton)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(NOGL_PROFILE)
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)       # προσωρινά, χωρίς OpenGL
+            self.assertEqual(dialog.picked, pp.SPECTRUM)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=12.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SPECTRUM)
+            return 1
+
+        tray.dialog_hook = hook
+        tray.animation_dialog()
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SPECTRUM, pp.SPECTRUM))
+        self.assertFalse(any(f.get("animation_manual") == pp.SIMPLE for f in self.saved))
+
+    def test_click_spectrum_accept_while_nogl_keeps_spectrum(self):
+        """Αν το «Εφαρμογή» πατηθεί όσο λείπει το OpenGL, μένει η επιλογή «Φάσμα» (παίζει
+        «Απλό» μέχρι τον επόμενο έλεγχο)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SPECTRUM], Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(NOGL_PROFILE)
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            return 1
+
+        tray.dialog_hook = hook
+        tray.animation_dialog()
+        snap = parts["choice"].snapshot()
+        self.assertEqual((snap["mode"], snap["manual"]), (pp.SIMPLE, pp.SPECTRUM))
+
+    def test_click_then_recheck_keeps_user_click(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+
+        def hook(dialog):
+            dialog.show()
+            QTest.mouseClick(dialog.cards[pp.SIMPLE], Qt.MouseButton.LeftButton)
+            QTest.mouseClick(dialog.recheck, Qt.MouseButton.LeftButton)
+            parts["choice"].set_graphics(dict(OK_PROFILE, percent=5.0))
+            self.flush()
+            self.assertEqual(dialog.chosen, pp.SIMPLE)
+            return 1
+
+        tray.dialog_hook = hook
+        self.assertEqual(tray.animation_dialog(), pp.SIMPLE)
+        self.assertEqual(parts["choice"].manual, pp.SIMPLE)
+
+    def test_stopped_check_keeps_previous_result(self):
+        status, tray, parts = self.make({"graphics": OK_PROFILE})
+        parts["choice"].set_check(st.CHECK_STOPPED)
+
+        def hook(dialog):
+            self.assertIn("διακόπηκε", dialog.check_text.text())
+            self.assertIn("9% CPU", dialog.check_text.text())
+            self.assertEqual(dialog.check_text.property("tone"), "wait")
+            self.assertTrue(dialog.recheck.isEnabled())
+            return 0
+
+        tray.dialog_hook = hook
+        tray.action(st.ACTION_ANIMATION)
 
     def test_no_popup_without_parts(self):
         from client.qt_client import ClientTray
