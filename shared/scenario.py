@@ -20,9 +20,11 @@ from datetime import date
 CHIME_STEPS = {"chime_start": "start", "chime_end": "end", "alarm": "alarm"}
 AUDIO_STEPS = ("chime_start", "chime_end", "alarm", "audio")
 VISUAL_STEPS = ("text", "image", "anim", "spectrum")
-INSTANT_STEPS = ("clear", "manual")
+INSTANT_STEPS = ("clear", "step_end", "manual")
+#: Γραμμές που κλείνουν το τρέχον βήμα (φάση).
+STEP_BREAKS = ("step_end", "manual")
 STEP_TYPES = ("chime_start", "chime_end", "alarm", "audio", "text", "image", "anim",
-              "spectrum", "clear", "wait", "manual")
+              "spectrum", "clear", "wait", "step_end", "manual")
 #: Είδος αρχείου που χρειάζεται κάθε βήμα με αρχείο.
 FILE_KINDS = {"audio": "audio", "image": "image", "anim": "anim"}
 STARTS = ("run", "after", "with")
@@ -35,10 +37,13 @@ TYPE_LABELS = {
     "chime_start": "Ήχος έναρξης", "chime_end": "Ήχος λήξης", "alarm": "Συναγερμός",
     "audio": "Αρχείο ήχου", "text": "Κείμενο", "image": "Εικόνα",
     "anim": "Κινούμενη εικόνα", "spectrum": "Εφέ φάσματος",
-    "clear": "Καθαρισμός περιοχής", "wait": "Αναμονή", "manual": "Χειροκίνητη συνέχεια",
+    "clear": "Καθαρισμός περιοχής", "wait": "Αναμονή", "step_end": "Τέλος βήματος",
+    "manual": "Χειροκίνητη συνέχεια",
 }
 START_LABELS = {"run": "Με την εκτέλεση", "after": "Μετά το προηγούμενο",
                 "with": "Μαζί με το προηγούμενο"}
+#: Από το Βήμα 2 και μετά το «run» μετρά από την αρχή του βήματος.
+START_LABELS_LATER = {**START_LABELS, "run": "Με την αρχή του βήματος"}
 DAY_SHORT = ("Δε", "Τρ", "Τε", "Πε", "Πα", "Σα", "Κυ")
 DAY_ABBR = ("Δευ", "Τρι", "Τετ", "Πεμ", "Παρ", "Σαβ", "Κυρ")
 ROW_NAMES = ("Πάνω", "Κέντρο", "Κάτω")
@@ -513,46 +518,60 @@ def step_duration(step: dict, files: dict, sounds: dict | None = None) -> float 
 
 
 def timeline(steps: list[dict], durations: list[float | None]) -> Timeline:
-    """Χρονοδιάγραμμα (docs/scenarios.md §2.2)."""
+    """Χρονοδιάγραμμα (docs/scenarios.md §2.2).
+
+    Τα βήματα (φάσεις) τα ορίζει ο χρήστης: κάθε «Τέλος βήματος» (και κάθε «Χειροκίνητη
+    συνέχεια») κλείνει το τρέχον βήμα. Το επόμενο βήμα αρχίζει όταν τελειώσει ό,τι έπαιζε στο
+    προηγούμενο (οπτικό που μένει δεν κρατά).
+    """
     segments = [Segment(0)]
     phases = 0
-    prev: Row | None = None          # προηγούμενη γραμμή στο ίδιο τμήμα
-    phase_end = 0.0                  # τέλος της τρέχουσας φάσης
-    pending = False                  # η φάση άνοιξε από στιγμιαία γραμμή: η επόμενη ανήκει σε αυτήν
+    current = 0                      # αριθμός του ανοιχτού βήματος (0 = κανένα ακόμη)
+    closed = True                    # το προηγούμενο βήμα έκλεισε: η επόμενη γραμμή ανοίγει νέο
+    prev: Row | None = None          # προηγούμενη γραμμή στο ίδιο βήμα
+    phase_begin = 0.0                # αρχή του τρέχοντος βήματος (θέση στο τμήμα)
+    phase_end = 0.0                  # τέλος όλων των γραμμών του τρέχοντος βήματος
+    group_end = 0.0                  # τέλος της προηγούμενης γραμμής και όσων ήταν «Μαζί»
     for index, (step, duration) in enumerate(zip(steps, durations)):
         segment = segments[-1]
-        mode = step.get("start", "after")
-        delay = float(step.get("delay", 0) or 0)
-        if mode == "run" or (mode == "with" and prev is None):
-            start = delay
-        elif mode == "with":
-            start = prev.start + delay
+        kind = step["type"]
+        breaker = kind in STEP_BREAKS
+        if breaker:
+            start, phase, first = phase_end, current, False
         else:
-            start = phase_end + delay
-        instant = step["type"] in INSTANT_STEPS
-        joined = mode == "with" and prev is not None
-        if joined:
-            phase, first = prev.phase, False
-        elif pending:
-            phase, first = phases, False
-            pending = False
-        else:
-            phases += 1
-            phase, first = phases, True
-            phase_end = start
+            if closed:
+                phases += 1
+                current, closed, first = phases, False, True
+                phase_begin = group_end = phase_end
+                prev = None
+            else:
+                first = False
+            mode = step.get("start", "after")
+            delay = float(step.get("delay", 0) or 0)
+            if mode == "run" or (mode == "with" and prev is None):
+                start = phase_begin + delay
+            elif mode == "with":
+                start = prev.start + delay
+            else:
+                start = group_end + delay
+            phase = current
         is_open = duration is None
-        length = 0.0 if (is_open or instant) else max(0.0, float(duration))
+        length = 0.0 if (is_open or kind in INSTANT_STEPS) else max(0.0, float(duration))
         row = Row(index, step, segment.index, start, start + length, phase, first,
                   open=is_open, duration=length)
         segment.rows.append(row)
-        phase_end = max(phase_end, row.end)
         segment.end = max(segment.end, row.end)
-        if instant and first:
-            pending = True
-        if step["type"] == "manual":
-            segments.append(Segment(segment.index + 1))
-            prev, phase_end = None, 0.0
+        if breaker:
+            closed = True
+            if kind == "manual":
+                segments.append(Segment(segment.index + 1))
+                phase_end = 0.0
             continue
+        if mode != "with" or prev is None:
+            group_end = row.end
+        else:
+            group_end = max(group_end, row.end)
+        phase_end = max(phase_end, row.end)
         prev = row
     if not segments[-1].rows and len(segments) > 1:
         segments.pop()

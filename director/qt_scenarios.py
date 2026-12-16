@@ -129,6 +129,47 @@ def _pill(text: str, icon: str | None = None, *, tone: str | None = None,
     return button
 
 
+class ToggleSwitch(QPushButton):
+    """Διακόπτης «ενεργό / ανενεργό» (πράσινο όταν είναι ενεργό), χωρίς κείμενο."""
+
+    def __init__(self, checked: bool, tooltip: str = ""):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(_px(36), _px(20))
+        self.setToolTip(tooltip)
+        self.setStyleSheet("border: none; background: transparent;")
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = rect.height() / 2
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.CONNECTED if self.isChecked() else theme.CONTROL_BORDER))
+        painter.drawRoundedRect(rect, radius, radius)
+        knob = rect.height() - _px(6)
+        x = rect.right() - _px(3) - knob if self.isChecked() else rect.left() + _px(3)
+        painter.setBrush(QColor(theme.CARD_BG))
+        painter.drawEllipse(QRectF(x, rect.top() + _px(3), knob, knob))
+        painter.end()
+
+
+def _icon_button(icon: str, color: str, tooltip: str) -> QPushButton:
+    """Τετράγωνο κουμπί μόνο με εικονίδιο (Εκτέλεση / Διακοπή στη βιβλιοθήκη)."""
+    button = QPushButton()
+    button.setObjectName("pill")
+    button.setProperty("compact", "true")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setToolTip(tooltip)
+    button.setIcon(icons.icon(icon, color, disabled_color=theme.CONTROL_BORDER, size=_px(16)))
+    button.setIconSize(QSize(_px(16), _px(16)))
+    button.setFixedSize(_px(32), _px(30))
+    button.setStyleSheet(f"QPushButton {{ padding: 0; border-radius: {_px(6)}px; }}")
+    return button
+
+
 def _fit_bold(button: QPushButton) -> None:
     from director.qt_gui import fit_tab_text
     fit_tab_text(button)
@@ -522,14 +563,16 @@ class StepForm(QWidget):
             seconds.setValue(int(step.get("seconds", 60)))
             seconds.valueChanged.connect(lambda v: self._set("seconds", int(v)))
             self._add("Διάρκεια", seconds, stretch=False)
-        if kind != "manual":
+        if kind not in sc.STEP_BREAKS:
             self._add("Έναρξη", self._start_row())
             if getattr(self, "preview_button", None) is not None:
                 self.grid.addWidget(self.preview_button, self.row, 1, 1, 2,
                                     Qt.AlignmentFlag.AlignRight)
                 self.row += 1
         else:
-            note = _label("Το σενάριο σταματά εδώ ώσπου να πατηθεί «Συνέχεια» στον Manager.",
+            note = _label("Το σενάριο σταματά εδώ ώσπου να πατηθεί «Συνέχεια» στον Manager."
+                          if kind == "manual" else
+                          "Το επόμενο βήμα αρχίζει όταν τελειώσει ό,τι παίζει σε αυτό.",
                           "muted")
             note.setWordWrap(True)
             self._add("", note)
@@ -751,18 +794,27 @@ class StepForm(QWidget):
         elif not self._spectrum_timer.isActive():
             self._spectrum_timer.start()
 
+    def start_labels(self) -> dict:
+        """«Με την εκτέλεση» στο Βήμα 1, «Με την αρχή του βήματος» από το Βήμα 2."""
+        timeline = sc.timeline(self.editor.steps, [sc.step_duration(step, self.editor.files(),
+                                                                     self.editor.store.sound_seconds())
+                                                   for step in self.editor.steps])
+        row = timeline.rows[self.index]
+        return sc.START_LABELS if row.phase <= 1 else sc.START_LABELS_LATER
+
     def _start_row(self) -> QWidget:
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(_px(14))
-        start = QPushButton(sc.START_LABELS[self.step["start"]])
+        labels = self.start_labels()
+        start = QPushButton(labels[self.step["start"]])
         start.setObjectName("pill")
         start.setCursor(Qt.CursorShape.PointingHandCursor)
         start.setIcon(icons.icon("chevron_down", theme.TEXT, size=_px(14)))
         start.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         items = []
-        for key, text in sc.START_LABELS.items():
+        for key, text in labels.items():
             items.append(_action(text, "check" if key == self.step["start"] else "chevron_right",
                                  lambda k=key: self._start(k, start)))
         start.setMenu(_menu(start, items))
@@ -787,7 +839,7 @@ class StepForm(QWidget):
 
     def _start(self, key: str, button: QPushButton) -> None:
         self.step["start"] = key
-        button.setText(sc.START_LABELS[key])
+        button.setText(self.start_labels()[key])
         self.changed.emit()
 
 
@@ -831,12 +883,13 @@ class StepRow(_Clickable):
         super().__init__()
         self.setObjectName("stepRow")
         self.line = line
-        _repolish(self, open="true" if opened else "false")
+        _repolish(self, open="true" if opened else "false",
+                  marker="true" if line.get("marker") else "false")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(_px(6), _px(4), _px(4), _px(4))
         layout.setSpacing(_px(10))
         muted = state == "past"
-        current = state == "current"
+        current = state == "current" and not line.get("marker")
         if editor is not None:
             self.grip = _icon("grip", theme.CONTROL_BORDER, 16)
             self.grip.setCursor(Qt.CursorShape.SizeVerCursor)
@@ -848,28 +901,36 @@ class StepRow(_Clickable):
         layout.addWidget(number)
         self.number = number
         color = theme.CONNECTED if current else (theme.CONTROL_BORDER if muted else theme.TEXT)
-        layout.addWidget(_icon(line["icon"], color, 18))
+        marker = bool(line.get("marker"))
+        if not marker:                      # «Τέλος βήματος»: χωρίς εικονίδιο, στο κέντρο
+            layout.addWidget(_icon(line["icon"], color, 18))
         self.title = _label()
         self.title.setObjectName("stepTitle")
         self.title.setTextFormat(Qt.TextFormat.RichText)
         weight = "font-weight:600;" if current else ""
-        tone = f"color:{theme.TEXT_MUTED};" if muted else ""
+        tone = f"color:{theme.TEXT_MUTED};" if muted or line.get("marker") else ""
         self.title.setText(f'<span style="{weight}{tone}">{html.escape(line["title"])}</span>'
                            f'<span style="color:{theme.TEXT_MUTED};{weight}">'
                            f'{html.escape(line["detail"])}</span>')
         self.title.setMinimumWidth(1)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        if marker:
+            self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setToolTip(line["title"] + line["detail"])
         _repolish(self.title, open="true" if opened else "false")
         layout.addWidget(self.title, 1)
         start = _label(line["start"], "muted" if not current else None)
         start.setFixedWidth(_px(START_W))
+        self.start = start
         if current:
             start.setStyleSheet("font-weight: 600;")
         layout.addWidget(start)
         span = SpanLabel(muted=muted, bold=current)
         span.set_span(line["span"])
         layout.addWidget(span)
+        if marker:
+            start.hide()
+            span.hide()
         self.span = span
         self.more = None
         if editor is not None:
@@ -1263,6 +1324,7 @@ class EditorView(QWidget):
                               scheduled=self.scenario["mode"] == "scheduled")
         for row, line in zip(self.rows, lines):
             row.number.setText(line["number"])
+            row.start.setText(line["start"])
             row.span.set_span(line["span"])
             row.line = line
 
@@ -1468,29 +1530,35 @@ class LibraryRow(_Clickable):
             self.schedule.setToolTip("Ζωντανή προβολή")
             self.schedule.mousePressEvent = lambda _e: page.live_view()
         layout.addWidget(self.schedule, SCHEDULE_STRETCH)
+        # Διακόπτης «ενεργό» (μόνο τα προγραμματισμένα) και κουμπί ▶ / ■ χωρίς κείμενο.
+        action = QWidget()
+        action.setFixedWidth(_px(ACTION_W))
+        box = QHBoxLayout(action)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(_px(12))
+        box.addStretch(1)
+        self.toggle = None
+        if row["mode"] == "scheduled":
+            self.toggle = ToggleSwitch(not paused, "Ενεργό: τρέχει με το πρόγραμμα"
+                                       if not paused else "Ανενεργό: δεν τρέχει με το πρόγραμμα")
+            self.toggle.clicked.connect(
+                lambda on: page.resume(row["id"]) if on else page.ask_pause(row["id"]))
+            box.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         if row["running"]:
-            self.action = _pill(STOP, "stop", tone="stop")
+            self.action = _icon_button("stop_fill", theme.LIVE, STOP)
             self.action.clicked.connect(page.ask_stop)
-        elif paused:
-            self.action = _pill(RESUME, "play", tone="resume")
-            self.action.clicked.connect(lambda: page.resume(row["id"]))
         else:
-            self.action = _pill(RUN, "play", tone="run")
+            self.action = _icon_button("play", theme.PRIMARY, RUN)
             self.action.clicked.connect(lambda: page.run(row["id"]))
             self.action.setEnabled(page.can_run(row))
-        self.action.setFixedWidth(_px(ACTION_W))
-        layout.addWidget(self.action)
+        box.addWidget(self.action, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(action)
         from director.qt_security import _menu_button
         items = [_action("Προεπισκόπηση", "eye", lambda: page.preview(row["id"])),
                  _action("Επεξεργασία", "edit", lambda: page.edit(row["id"]),
                          enabled=not row["running"])]
         if row["running"]:
             items.insert(0, _action("Ζωντανή προβολή", "eye", page.live_view))
-        if row["mode"] == "scheduled":
-            if paused:
-                items.append(_action("Συνέχιση", "play", lambda: page.resume(row["id"])))
-            else:
-                items.append(_action("Παύση…", "pause", lambda: page.ask_pause(row["id"])))
         items += [_action("Διπλότυπο", "copy", lambda: page.duplicate(row["id"])),
                   _action("Εξαγωγή…", "export", lambda: page.export(row["id"])),
                   None,
@@ -1654,7 +1722,7 @@ class LibraryView(QWidget):
         box = QFrame()
         box.setObjectName("scSteps")
         inner = QVBoxLayout(box)
-        inner.setContentsMargins(_px(8), 0, 0, 0)
+        inner.setContentsMargins(_px(8), 0, 0, 2)          # 2 px: η μπλε γραμμή από κάτω
         inner.setSpacing(0)
         lines = sv.step_lines(scenario["steps"], self.page.store.doc()["files"],
                               self.page.store.sound_seconds(),
@@ -1664,7 +1732,10 @@ class LibraryView(QWidget):
             if row["running"] and status is not None:
                 state = ("past" if line["phase"] < status.phase else
                          "current" if line["phase"] == status.phase else "normal")
-            inner.addWidget(StepRow(line, opened=False, editor=None, state=state))
+            step_row = StepRow(line, opened=False, editor=None, state=state)
+            if line is lines[-1]:           # η μπλε γραμμή του πλαισίου κλείνει τη λίστα
+                _repolish(step_row, last="true")
+            inner.addWidget(step_row)
         if not lines:
             inner.addWidget(_label("Χωρίς βήματα.", "muted"))
         outer.addWidget(box)
@@ -1967,7 +2038,7 @@ class ScenariosPage(QStackedWidget):
         dialog = PauseDialog(self.store.get(scenario_id), self, today=self.today())
         if self.exec_dialog(dialog) == 1:
             self.store.set_paused(scenario_id, dialog.value())
-            self.refresh(force=True)
+        self.refresh(force=True)            # «Άκυρο»: ο διακόπτης ξαναγίνεται ενεργός
 
     def resume(self, scenario_id: str) -> None:
         self.store.set_paused(scenario_id, None)
