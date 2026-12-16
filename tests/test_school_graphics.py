@@ -85,6 +85,17 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(len(sg.derive_lines(lines)), 2)
 
 
+class QuickEditTests(unittest.TestCase):
+    """Ένα κλικ στην κονσόλα των Windows (QuickEdit) πάγωνε τη μέτρηση: το script το
+    κλείνει πριν από οτιδήποτε άλλο."""
+
+    def test_main_disables_quick_edit_first(self):
+        with mock.patch.object(sg, "disable_quick_edit") as off, \
+                self.assertRaises(SystemExit):
+            sg.main(["--file", "/δεν/υπάρχει.webm"])
+        off.assert_called_once_with()
+
+
 class StageDumpTests(unittest.TestCase):
     def test_stage_dump_counts_frames_and_late(self):
         from shared.ui.scenario_stage import ScenarioStage
