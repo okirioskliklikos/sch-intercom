@@ -121,6 +121,43 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(timeline.phase_at(0, 6.2), 2)
         self.assertEqual(timeline.phase_start(2), (0, 6))
 
+    def test_trailing_manual_and_step_end_no_empty_segment(self):
+        """Review PR 136: κανένα κενό τμήμα στο τέλος (ούτε «Συνέχεια» για το τίποτα)."""
+        steps = [sc.check_step(s) for s in [
+            {"type": "wait", "start": "run", "seconds": 5},
+            {"type": "manual"},
+            {"type": "step_end"},
+            {"type": "step_end"},
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        self.assertEqual(len(timeline.segments), 1)
+        self.assertEqual(len(timeline.rows), 4)              # όλες οι γραμμές στον πίνακα
+        self.assertEqual(timeline.phases, 1)
+        self.assertEqual(timeline.duration, 5)
+        self.assertFalse(sc.is_empty(steps))
+        self.assertTrue(sc.is_empty([sc.check_step({"type": "step_end"})] * 2))
+        self.assertTrue(sc.is_empty([]))
+        only = sc.timeline([sc.check_step({"type": "step_end"})], [0.0])
+        self.assertEqual((only.phases, len(only.segments)), (0, 1))
+
+    def test_console_start_labels(self):
+        """Review PR 136: η κονσόλα γράφει «Με την αρχή του βήματος» από το Βήμα 2."""
+        from director.scenarios import describe
+
+        class Store:
+            @staticmethod
+            def timeline(scenario):
+                return sc.timeline(scenario["steps"], [5.0, 0.0, 5.0])
+        steps = [sc.check_step(s) for s in [
+            {"type": "wait", "start": "run", "seconds": 5}, {"type": "step_end"},
+            {"type": "wait", "start": "run", "seconds": 5}]]
+        text = describe(Store, {"name": "Δοκιμή", "mode": "manual", "rooms": None,
+                                "schedule": None, "steps": steps})
+        lines = text.splitlines()
+        self.assertIn("Με την εκτέλεση", lines[1])
+        self.assertNotIn("Με την", lines[2])                  # «Τέλος βήματος»: χωρίς Έναρξη
+        self.assertIn("Με την αρχή του βήματος", lines[3])
+
     def test_without_step_end_one_step(self):
         steps = [sc.check_step(s) for s in [
             {"type": "chime_start", "start": "run"},

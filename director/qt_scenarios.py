@@ -1920,7 +1920,7 @@ class ScenariosPage(QStackedWidget):
 
     def open_preview(self, scenario: dict, step_index: int | None) -> None:
         from director.qt_scenario_view import ScenarioViewer
-        if not scenario.get("steps"):
+        if step_index is None and sc.is_empty(scenario.get("steps") or []):
             self.inform(self, "Προεπισκόπηση", "Το σενάριο δεν έχει βήματα.")
             return
         kind = "preview" if step_index is None else "step"

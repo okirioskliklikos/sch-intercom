@@ -667,8 +667,10 @@ def describe(store: ScenarioStore, scenario: dict) -> str:
     for row in timeline.rows:
         number = str(row.phase) if row.phase_first else ""
         span = sc.span_text(row, scheduled=scenario["mode"] == "scheduled")
+        labels = sc.START_LABELS if row.phase <= 1 else sc.START_LABELS_LATER
+        start = "" if row.step["type"] in sc.STEP_BREAKS else labels[row.step["start"]]
         lines.append(f"  {number:>3}  {sc.step_title(row.step)[:60]:<60}  "
-                     f"{sc.START_LABELS[row.step['start']]:<24} {span}")
+                     f"{start:<24} {span}")
     return "\n".join(lines)
 
 

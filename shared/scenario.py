@@ -576,9 +576,23 @@ def timeline(steps: list[dict], durations: list[float | None]) -> Timeline:
             group_end = max(group_end, row.end)
         phase_end = max(phase_end, row.end)
         prev = row
-    if not segments[-1].rows and len(segments) > 1:
-        segments.pop()
+    # Χειροκίνητη συνέχεια χωρίς τίποτα μετά (ή μόνο με «Τέλος βήματος»): κανένα κενό τμήμα
+    # και καμία «Συνέχεια» για το τίποτα (review PR 136)· οι γραμμές μένουν στο προηγούμενο.
+    while len(segments) > 1 and all(row.step["type"] in STEP_BREAKS
+                                    for row in segments[-1].rows):
+        last = segments.pop()
+        previous = segments[-1]
+        for row in last.rows:
+            row.segment = previous.index
+            row.start = row.end = row.phase_begin = previous.end
+            previous.rows.append(row)
     return Timeline(segments, phases)
+
+
+def is_empty(steps: list[dict]) -> bool:
+    """Χωρίς καμία ενέργεια (μόνο «Τέλος βήματος» / «Χειροκίνητη συνέχεια»): κενό σενάριο
+    («Βήμα 0/0», review PR 136)· δεν εκτελείται."""
+    return all(step["type"] in STEP_BREAKS for step in steps)
 
 
 def scenario_timeline(scenario: dict, files: dict, sounds: dict | None = None) -> Timeline:

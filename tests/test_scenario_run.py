@@ -196,6 +196,26 @@ class RunnerTests(Base):
         self.assertEqual(self.broadcaster.frames[-1][1]["why"], "stopped")
         self.assertFalse(self.runner.stop())
 
+    def test_only_step_end_is_empty(self):
+        """Review PR 136: μόνο «Τέλος βήματος» = κενό σενάριο («Βήμα 0/0»), δεν εκτελείται."""
+        empty = self.store.save_scenario({"name": "Μόνο τέλη",
+                                          "steps": [{"type": "step_end"}, {"type": "step_end"}]})
+        with self.assertRaisesRegex(RunnerError, "δεν έχει βήματα"):
+            self.runner.start(empty["id"])
+        self.assertIsNone(self.runner.status())
+
+    def test_trailing_manual_needs_no_continue(self):
+        """Review PR 136: «Αναμονή, Χειροκίνητη συνέχεια, Τέλος βήματος» στο τέλος: τέλος χωρίς
+        «Συνέχεια» για το τίποτα."""
+        tail = self.store.save_scenario({"name": "Ουρά", "steps": [
+            {"type": "audio", "start": "run", "file": self.audio},
+            {"type": "manual"}, {"type": "step_end"}]})
+        self.runner.attach(self.broadcaster)
+        self.runner.start(tail["id"])
+        self.clock.now += 60
+        self.runner.tick()
+        self.assertIsNone(self.runner.status())
+
     def test_detach_stops(self):
         self.runner.start(self.quake["id"])
         self.runner.detach()

@@ -96,7 +96,7 @@ def library_rows(store, status=None, *, today: date | None = None) -> list[dict]
             "rooms": sc.rooms_text(_ordered(scenario["rooms"]), short_room),
             "rooms_full": sc.rooms_text(_ordered(scenario["rooms"])),
             "schedule": (status.label if running else sc.schedule_text(scenario, today)),
-            "running": running, "paused": paused, "empty": not scenario["steps"]})
+            "running": running, "paused": paused, "empty": sc.is_empty(scenario["steps"])})
     return rows
 
 

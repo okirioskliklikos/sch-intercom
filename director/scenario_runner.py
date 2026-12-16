@@ -251,7 +251,7 @@ class ScenarioRunner:
             raise RunnerError("Το σενάριο δεν βρέθηκε.")
         resolved = self.store.catalog_entry(scenario_id)
         entry, files = resolved
-        if not scenario["steps"]:
+        if sc.is_empty(scenario["steps"]):
             raise RunnerError("Το σενάριο δεν έχει βήματα.")
         with self._lock:
             if self._run is not None:
