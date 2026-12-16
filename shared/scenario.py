@@ -450,6 +450,7 @@ class Row:
     phase_first: bool       # η γραμμή ανοίγει τη φάση (δείχνει αριθμό στη στήλη #)
     open: bool = False
     duration: float = 0.0
+    phase_begin: float = 0.0  # πότε αρχίζει το βήμα της γραμμής (τέλος του προηγούμενου)
 
 
 @dataclass
@@ -477,7 +478,7 @@ class Timeline:
         current = 0
         for seg in self.segments[:segment + 1]:
             for row in seg.rows:
-                if seg.index < segment or row.start <= position + 1e-6:
+                if seg.index < segment or min(row.start, row.phase_begin) <= position + 1e-6:
                     current = max(current, row.phase)
         return max(1, current) if self.phases else 0
 
@@ -493,7 +494,8 @@ class Timeline:
         rows = [row for row in self.rows if row.phase == phase]
         if not rows:
             return None
-        return rows[0].segment, min(row.start for row in rows if row.segment == rows[0].segment)
+        return rows[0].segment, min(min(row.start, row.phase_begin)
+                                    for row in rows if row.segment == rows[0].segment)
 
 
 def step_duration(step: dict, files: dict, sounds: dict | None = None) -> float | None:
@@ -558,7 +560,8 @@ def timeline(steps: list[dict], durations: list[float | None]) -> Timeline:
         is_open = duration is None
         length = 0.0 if (is_open or kind in INSTANT_STEPS) else max(0.0, float(duration))
         row = Row(index, step, segment.index, start, start + length, phase, first,
-                  open=is_open, duration=length)
+                  open=is_open, duration=length,
+                  phase_begin=start if breaker else phase_begin)
         segment.rows.append(row)
         segment.end = max(segment.end, row.end)
         if breaker:

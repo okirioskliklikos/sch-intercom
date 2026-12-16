@@ -76,12 +76,18 @@ class ViewModelTests(unittest.TestCase):
         lines = sv.step_lines(quake["steps"], self.store.doc()["files"],
                               self.store.sound_seconds())
         self.assertEqual([line["number"] for line in lines],
-                         ["1", "2", "", "", "3", "4", "", "5", ""])
-        self.assertEqual(lines[1]["detail"], " · σεισμός-έναρξη.mp3")
-        self.assertEqual(lines[1]["span"], "0:03 → 0:45")
-        self.assertEqual(lines[2]["span"], "")          # «Μαζί με το προηγούμενο»
-        self.assertEqual(lines[5]["span"], "")          # στιγμιαίο (καθαρισμός)
+                         ["1", "", "2", "", "", "", "3", "", "4", "", "", "5", ""])
+        self.assertEqual(lines[2]["detail"], " · σεισμός-έναρξη.mp3")
+        self.assertEqual(lines[2]["span"], "0:03 → 0:45")
+        self.assertEqual(lines[3]["span"], "")          # «Μαζί με το προηγούμενο»
+        self.assertEqual(lines[8]["span"], "")          # στιγμιαίο (καθαρισμός)
         self.assertEqual(lines[0]["span"], "✋ → 0:03")
+        # «Τέλος βήματος»: γραμμή-σημάδι χωρίς Έναρξη/διάστημα, στο κέντρο.
+        self.assertEqual((lines[1]["title"], lines[1]["marker"], lines[1]["start"],
+                          lines[1]["span"]), ("-- Τέλος βήματος --", True, "", ""))
+        # Από το Βήμα 2 το «Με την εκτέλεση» μετρά από την αρχή του βήματος.
+        self.assertEqual(lines[8]["start"], "Με την αρχή του βήματος")
+        self.assertEqual(lines[0]["start"], "Με την εκτέλεση")
 
     def test_missing_text(self):
         self.assertEqual(sv.missing_text(["Γ2"]), "Λείπουν αρχεία στην αίθουσα Γ2")
@@ -177,10 +183,18 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.store.get(bell)["schedule"]["paused"], "forever")
         row = self.row(page, "Κουδούνι λήξης μαθήματος")
         self.assertTrue(row.row["paused"])
-        self.assertEqual(row.action.text(), "Συνέχιση")
-        row.action.click()
+        self.assertFalse(row.toggle.isChecked())               # διακόπτης «ανενεργό»
+        self.assertEqual((row.action.text(), row.action.toolTip()), ("", "Εκτέλεση"))
+        row.toggle.click()                                     # ενεργό ξανά, χωρίς διάλογο
         self.assertIsNone(self.store.get(bell)["schedule"]["paused"])
-        self.assertEqual(self.row(page, "Κουδούνι λήξης μαθήματος").action.text(), "Εκτέλεση")
+        row = self.row(page, "Κουδούνι λήξης μαθήματος")
+        self.assertTrue(row.toggle.isChecked())
+        # Κλείσιμο του διακόπτη → διάλογος παύσης· «Άκυρο» τον αφήνει ενεργό.
+        self.answers = [0]
+        row.toggle.click()
+        self.assertIsNone(self.store.get(bell)["schedule"]["paused"])
+        self.assertTrue(self.row(page, "Κουδούνι λήξης μαθήματος").toggle.isChecked())
+        self.assertIsNone(self.row(page, "Εθνικός ύμνος").toggle)   # χειροκίνητο: χωρίς διακόπτη
 
     def test_duplicate_delete_export_import(self):
         page = self.page()
@@ -306,8 +320,8 @@ class PageTests(unittest.TestCase):
             row = next(r for r in page.library.rows if r.row["mode"] == "scheduled")
             banner = page.library.table.itemAt(page.library.table.count() - 1).widget()
             resume = banner.findChild(QPushButton)
-            self.assertEqual(resume.width(), row.action.width())
-            self.assertEqual(row.action.text(), "Εκτέλεση")
+            self.assertEqual(resume.width(), row.action.parentWidget().width())
+            self.assertEqual(row.action.toolTip(), "Εκτέλεση")
             resume.click()
             window.tray.refresh()
             self.assertFalse(automatic.paused)

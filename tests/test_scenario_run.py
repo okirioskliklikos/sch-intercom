@@ -370,9 +370,9 @@ class PlayerTests(Base):
         # ήχος έναρξης (από τους ήχους ανακοινώσεων: δεν υπάρχει εδώ → παραλείπεται)
         self.clock.now += 3.5
         self.player.tick()
-        self.assertIn(("play", 1, 0.0), self.mixer.calls)
-        self.assertIn(("show", 2, False), self.listener.events)
+        self.assertIn(("play", 2, 0.0), self.mixer.calls)
         self.assertIn(("show", 3, False), self.listener.events)
+        self.assertIn(("show", 4, False), self.listener.events)
         self.assertIn(("phase", 2, "Έναρξη άσκησης σεισμού"), self.listener.events)
         self.mixer.voices.clear()
         self.clock.now += 200
@@ -387,9 +387,9 @@ class PlayerTests(Base):
         self.clock.now += 7        # ήχος έναρξης 3,2 s + 3,8 s από τη σειρήνα (6,7 s)
         frame = self.broadcaster.join_hooks[0]("late", ROOM)[0]
         self.player.command(decode_scenario(frame[20:]))
-        self.assertIn(("play", 1, 3.8), [c[:3] for c in self.mixer.calls])
+        self.assertIn(("play", 2, 3.8), [c[:3] for c in self.mixer.calls])
         shown = [e for e in self.listener.events if e[0] == "show"]
-        self.assertEqual({e[1] for e in shown}, {2, 3})
+        self.assertEqual({e[1] for e in shown}, {3, 4})
         self.assertTrue(all(e[2] for e in shown))          # χωρίς animation
 
     def test_late_join_tick_race_never_restarts_audio(self):
@@ -406,7 +406,7 @@ class PlayerTests(Base):
         self.player._restore = racing
         self.player.command(decode_scenario(frame[20:]))
         plays = [c[:3] for c in self.mixer.calls if c[0] == "play"]
-        self.assertEqual(plays, [("play", 1, 3.8)])
+        self.assertEqual(plays, [("play", 2, 3.8)])
 
     def test_stop_plays_end_sound(self):
         self.runner.start(self.quake["id"])
@@ -429,7 +429,7 @@ class PlayerTests(Base):
         self.player.tick()
         self.runner.announcement_ended()
         self.command()
-        self.assertIn(("play", 1, 2.8), self.mixer.calls)
+        self.assertIn(("play", 2, 2.8), self.mixer.calls)
 
     def test_old_version_without_segment_ends_locally(self):
         """Εύρημα review 10/12/2026: η νέα έκδοση έχει «Χειροκίνητη συνέχεια», ο Client έχει
@@ -462,9 +462,9 @@ class PlayerTests(Base):
     def test_visible_at_clear_and_replace(self):
         timeline = sc.timeline(self.cache.scenario(self.quake["id"])["steps"],
                                [s["dur"] for s in self.cache.scenario(self.quake["id"])["steps"]])
-        self.assertEqual({r.index for r in visible_at(timeline, 0, 50)}, {2, 3})
+        self.assertEqual({r.index for r in visible_at(timeline, 0, 50)}, {3, 4})
         self.assertEqual({r.index for r in visible_at(timeline, 0, 72)}, set())
-        self.assertEqual({r.index for r in visible_at(timeline, 0, 200)}, {8})
+        self.assertEqual({r.index for r in visible_at(timeline, 0, 200)}, {12})
 
 
 class MixerTests(unittest.TestCase):
