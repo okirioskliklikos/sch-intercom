@@ -110,6 +110,96 @@ def anim_delta(before: dict | None, after: dict | None) -> list[dict]:
     return rows
 
 
+# Αποτέλεσμα του μικρότερου αντιγράφου (βήματα 9–10): χωριστά, όχι μόνο «PASS».
+COPY_MADE = "made"              # φτιάχτηκε
+COPY_NOT_NEEDED = "not-needed"  # κερδίζει < 25% pixel: ο κανόνας λέει χωρίς αντίγραφο
+COPY_REJECTED = "rejected"      # βγήκε μεγαλύτερο σε bytes και απορρίφθηκε
+COPY_FAILED = "failed"          # σφάλμα FFmpeg
+COPY_TIMEOUT = "timeout"        # δεν τελείωσε στον χρόνο αναμονής
+COPY_TEXT = {COPY_MADE: "φτιάχτηκε", COPY_NOT_NEEDED: "δεν χρειάζεται (κέρδος < 25%)",
+             COPY_REJECTED: "ΑΠΟΡΡΙΦΘΗΚΕ (βγήκε μεγαλύτερο)", COPY_FAILED: "ΑΠΕΤΥΧΕ",
+             COPY_TIMEOUT: "ΛΗΞΗ ΧΡΟΝΟΥ ΑΝΑΜΟΝΗΣ"}
+
+
+def copy_outcome(line: str) -> str | None:
+    """Αποτέλεσμα από ένα μήνυμα του ``client.anim_derive``."""
+    if "δεν βγήκε μικρότερο" in line:
+        return COPY_REJECTED
+    if "Δεν φτιάχτηκε" in line:
+        return COPY_FAILED
+    if "αντίγραφο" in line and "διακόπηκε" not in line:
+        return COPY_MADE
+    return None
+
+
+def copies_verdict(outcomes: list[str], expected: int) -> tuple[bool, str]:
+    """PASS μόνο αν φτιάχτηκαν όσα αντίγραφα περιμένει ο κανόνας (κανένα, αν κανένα)."""
+    made = outcomes.count(COPY_MADE)
+    if expected == 0:
+        return not any(o in (COPY_FAILED,) for o in outcomes), COPY_TEXT[COPY_NOT_NEEDED]
+    if made >= expected:
+        return True, COPY_TEXT[COPY_MADE]
+    worst = next((o for o in (COPY_FAILED, COPY_REJECTED) if o in outcomes), COPY_TIMEOUT)
+    return False, COPY_TEXT[worst]
+
+
+def expected_mode(client_gl: dict | None) -> str:
+    """Τι πρέπει να παίξει το «Φάσμα» του Client: χωρίς OpenGL ο Client δείχνει «Απλό»
+    (σωστή συμπεριφορά, περιορισμός υλικού, όχι αποτυχία)."""
+    return pp.SPECTRUM if client_gl else pp.SIMPLE
+
+
+def announcement_verdict(result: dict, wanted: str, *, runtime_gl: bool = False) -> tuple[bool, str]:
+    """PASS μόνο με έγκυρη μέτρηση CPU, καρέ στο παράθυρο, χωρίς κενά ήχου και με το
+    animation που έπρεπε. ``runtime_gl``: το OpenGL απέτυχε στην ανακοίνωση και ο Client
+    γύρισε σωστά στο «Απλό» (περιορισμός υλικού)."""
+    mode = result.get("mode")
+    if result.get("cpu") is None or not result.get("seconds"):
+        return False, "χωρίς έγκυρη μέτρηση CPU (λείπουν οι ήχοι έναρξης/λήξης)"
+    if not result.get("fps"):
+        return False, "το παράθυρο δεν έδειξε καρέ"
+    if result.get("gaps"):
+        return False, f"κενά ήχου {result['gaps']}"
+    if mode == wanted:
+        fallback = wanted == pp.SIMPLE and result.get("asked") == pp.SPECTRUM
+        return True, " (χωρίς OpenGL: σωστά «Απλό», περιορισμός υλικού)" if fallback else ""
+    if wanted == pp.SPECTRUM and mode == pp.SIMPLE and runtime_gl:
+        return True, " (σφάλμα OpenGL στην ανακοίνωση: σωστά «Απλό», περιορισμός υλικού)"
+    return False, f"έπαιξε «{pp.LABELS.get(mode, mode)}» αντί για «{pp.LABELS.get(wanted, wanted)}»"
+
+
+def decode_ok(rows: list[dict]) -> bool:
+    """Βήμα 8: «ΔΕΝ προλαβαίνει» είναι όριο του υλικού (μέτρηση, PASS)· σφάλμα ή κανένα
+    καρέ είναι αποτυχία."""
+    return bool(rows) and all(r.get("error") is None and r.get("shown", 0) > 0 for r in rows)
+
+
+def over_verdict(over: dict, wanted: str, voice: bool) -> tuple[bool, str]:
+    """Κριτήριο του βήματος 11 (ανακοίνωση πάνω από σενάριο)· (PASS, προβλήματα)."""
+    problems = []
+    if not voice:
+        problems.append("δεν ακούστηκε φωνή")
+    if over.get("cpu") is None:
+        problems.append("χωρίς μέτρηση CPU")
+    if over.get("mode") != wanted:
+        problems.append(f"παράθυρο «{pp.LABELS.get(over.get('mode'), over.get('mode'))}» αντί "
+                        f"για «{pp.LABELS.get(wanted, wanted)}»")
+    if (over.get("popup_frames") or 0) <= 0:
+        problems.append("το παράθυρο ανακοίνωσης δεν κινήθηκε")
+    if wanted == pp.SPECTRUM and (over.get("gpu_frames") or 0) <= 0:
+        problems.append("το «Φάσμα» δεν ζωγράφισε καρέ")
+    rows = over.get("anims") or []
+    for kind, label in (("anim", "η κινούμενη εικόνα"), ("spectrum", "το Εφέ φάσματος")):
+        mine = [r for r in rows if r.get("type") == kind]
+        if not mine or any(r["shown"] <= 0 or r.get("failed") for r in mine):
+            problems.append(f"{label} του σεναρίου σταμάτησε")
+    if over.get("gaps"):
+        problems.append(f"κενά ήχου {over['gaps']}")
+    if over.get("underflows"):
+        problems.append(f"underflow κάρτας ήχου {over['underflows']}")
+    return not problems, "; ".join(problems)
+
+
 def anim_label(row: dict) -> str:
     if row.get("type") == "spectrum":
         return "Εφέ φάσματος"
@@ -338,6 +428,7 @@ class SchoolTest(LiveTest):
         result = {"cpu": None if load is None else round(load[0], 1),
                   "seconds": None if load is None else round(load[1], 1), "gaps": gaps}
         popup = (data or {}).get("popup") or {}
+        result["mode"] = popup.get("mode")
         if popup.get("closed_t") and popup.get("opened_t"):
             seconds = (popup["closed_t"] - popup["opened_t"]) / 1e6
             result["fps"] = round(popup.get("frames", 0) / max(seconds, 0.1), 1)
@@ -443,21 +534,27 @@ class SchoolTest(LiveTest):
         print("\n    ▶ Ανακοινώσεις στο κέντρο της οθόνης (βήματα 5–7). Μην πατάτε τίποτα.",
               flush=True)
         data, info, result = self.measure_announcement("spectrum")
-        mode = ((data or {}).get("popup") or {}).get("mode")
+        mode = result.get("mode")
         if data is None or info["start"] is None:
             return False, f"δεν άνοιξε/έκλεισε το παράθυρο: {self.popup()}"
-        note = " (αναγκαστικά: OpenGL λογισμικού)" if self.forced else ""
-        return mode == pp.SPECTRUM and result["gaps"] == 0, (
+        wanted = expected_mode(self.data.get("client_gl"))
+        result["asked"] = pp.SPECTRUM
+        runtime = (self.one.settings().get("graphics") or {}).get("result") == \
+            st.GRAPHICS_RUNTIME
+        ok, why = announcement_verdict(result, wanted, runtime_gl=runtime)
+        note = (" (αναγκαστικά: OpenGL λογισμικού)" if self.forced and mode == pp.SPECTRUM
+                else "") + why
+        return ok, (
             f"«{pp.LABELS.get(mode, mode)}»{note}: CPU του Client {result['cpu']}% σε "
             f"{result['seconds']} s, {result.get('fps')} καρέ/s ({result.get('gpu_fps')} από "
             f"την GPU), κενά ήχου {result['gaps']}, {self.cores()} πυρήνες")
 
     def s06_simple(self):
         self.restart({"animation_manual": pp.SIMPLE})
-        data, _info, result = self.measure_announcement("simple")
-        mode = ((data or {}).get("popup") or {}).get("mode")
-        return mode == pp.SIMPLE and result["gaps"] == 0, (
-            f"«Απλό»: CPU του Client {result['cpu']}% σε {result['seconds']} s, "
+        _data, _info, result = self.measure_announcement("simple")
+        ok, why = announcement_verdict(result, pp.SIMPLE)
+        return ok, (
+            f"«Απλό»{why}: CPU του Client {result['cpu']}% σε {result['seconds']} s, "
             f"{result.get('fps')} καρέ/s, κενά ήχου {result['gaps']}")
 
     def s07_none(self):
@@ -527,11 +624,12 @@ class SchoolTest(LiveTest):
                          + f" · αναπαραγωγή {len(shown)}/{expected} καρέ, μη έτοιμα {late}, "
                          f"CPU {cpu:.1f}% → {'προλαβαίνει' if keeps else 'ΔΕΝ προλαβαίνει'}")
         self.data["decode"] = rows
-        return all(r["error"] is None for r in rows), " | ".join(lines)
+        # «ΔΕΝ προλαβαίνει» = όριο του υλικού (μέτρηση)· κανένα καρέ ή σφάλμα = αποτυχία.
+        return decode_ok(rows), " | ".join(lines)
 
     def s09_stage(self):
         from shared.anim_decode import probe
-        from shared.anim_derive import derive, target_size
+        from shared.anim_derive import DeriveCancelled, derive, target_size
         from shared.ui.scenario_stage import ScenarioStage
         from tools.anim_stage_live_test import anim_step
         window = self.data["pc"]["scenario_window"]
@@ -541,18 +639,29 @@ class SchoolTest(LiveTest):
         target = target_size((info.width, info.height), stage_px)
         result: dict = {"stage": list(stage_px)}
         derived = None
+        outcome = COPY_NOT_NEEDED
         if target is not None:
             started = time.perf_counter()
-            made = derive(source, self.root / "αντίγραφο.webm", target)
+            deadline = time.monotonic() + DERIVE_WAIT
+            try:
+                made = derive(source, self.root / "αντίγραφο.webm", target,
+                              cancel=lambda: time.monotonic() > deadline)
+            except DeriveCancelled:
+                made, outcome = None, COPY_TIMEOUT
+            else:
+                outcome = COPY_MADE if made is not None else COPY_REJECTED
             result["derive_seconds"] = round(time.perf_counter() - started, 1)
             if made is not None:
                 derived = made.path
                 result["derived"] = {"size": [made.width, made.height], "bytes": made.size}
+        result["copy"] = outcome
+        copy_ok, copy_text = copies_verdict([outcome], 1 if target is not None else 0)
         self.stage = ScenarioStage()
         self.stage.resize(*window)
         self.stage.setWindowTitle("Μέτρηση γραφικών: σκηνή σεναρίου")
         self.stage.show()
         parts = []
+        played_ok = True
         for label, path in (("αρχικό", source), ("αντίγραφο", derived)):
             if path is None:
                 continue
@@ -564,16 +673,18 @@ class SchoolTest(LiveTest):
             shown = run["shown"][id(item)]
             expected = int(25 * (PLAY_SECONDS - 0.6))
             result[label] = {"cpu": round(run["cpu"], 1), "shown": shown, "late": late,
-                             "decode": list(item.player_size or ())}
+                             "decode": list(item.player_size or ()), "failed": item.failed}
+            played_ok = played_ok and shown > 0 and not item.failed
             parts.append(f"{label} {path.stat().st_size / 1e6:.1f} MB: CPU {run['cpu']:.1f}%, "
                          f"{shown} καρέ (~{expected}), μη έτοιμα {late}")
         self.stage.reset()
         self.stage.hide()
         self.data["stage"] = result
         made_text = (f"αντίγραφο {result['derived']['size'][0]}×{result['derived']['size'][1]} "
-                     f"σε {result['derive_seconds']} s" if derived is not None
-                     else "χωρίς αντίγραφο (δεν κερδίζει ≥ 25%)")
-        return True, f"σκηνή {stage_px[0]}×{stage_px[1]} · {made_text} · " + " · ".join(parts)
+                     f"{copy_text} σε {result['derive_seconds']} s" if derived is not None
+                     else f"αντίγραφο: {copy_text}")
+        return copy_ok and played_ok, (f"σκηνή {stage_px[0]}×{stage_px[1]} · {made_text} · "
+                                       + " · ".join(parts))
 
     def put_scenario(self) -> int:
         """Το σενάριο του βήματος 10, όπως το ``python -m director.scenarios put`` (ίδια
@@ -633,6 +744,9 @@ class SchoolTest(LiveTest):
                 break
             time.sleep(0.5)
         derive_seconds = max(0.0, last - put_at - arrived)
+        outcomes = [o for o in map(copy_outcome, derive_lines(self.one.process.lines[mark:]))
+                    if o is not None]
+        copy_ok, copy_text = copies_verdict(outcomes, len(expected))
         print("\n    ▶ Σενάριο στην οθόνη (βήματα 10–11): κινούμενοι κύκλοι, Εφέ φάσματος, "
               "κείμενο και μουσική. Μετά ανακοίνωση από πάνω.", flush=True)
         began = now_us()
@@ -655,15 +769,23 @@ class SchoolTest(LiveTest):
         made = [line.split("[Σενάρια]", 1)[1].strip()
                 for line in derive_lines(self.one.process.lines[mark:])]
         self.data["scenario"]["derive_log"] = made
+        self.data["scenario"]["copies"] = {"expected": len(expected), "outcomes": outcomes,
+                                           "ok": copy_ok}
+        webm = [r for r in rows if r["type"] == "anim"]
+        spectrum = [r for r in rows if r["type"] == "spectrum"]
+        # Παίζει το αντίγραφο όταν ο κανόνας το ζητά (αλλιώς το αρχικό).
+        plays_copy = bool(webm) and all(r["derived"] == bool(expected) for r in webm)
         anims = " · ".join(f"{anim_label(r)} "
                            f"{(r['decode'] or ['?', '?'])[0]}×{(r['decode'] or ['?', '?'])[1]}: "
                            f"{r['shown']} καρέ σε {MEASURE_SECONDS:.0f} s, μη έτοιμα {r['late']}"
                            for r in rows)
-        ok = bool(shown) and len(rows) >= 2 and all(r["shown"] > 0 and not r["failed"]
-                                                     for r in rows)
+        ok = (bool(shown) and bool(webm) and bool(spectrum) and cpu is not None
+              and all(r["shown"] > 0 and not r["failed"] for r in rows)
+              and copy_ok and plays_copy)
         cpu_text = "—" if cpu is None else f"{cpu:.1f}%"
-        return ok, (f"έφτασε σε {arrived:.0f} s, αντίγραφα σε {derive_seconds:.0f} s · CPU του "
-                    f"Client {cpu_text} · {anims}")
+        return ok, (f"έφτασε σε {arrived:.0f} s · αντίγραφο: {copy_text} σε "
+                    f"{derive_seconds:.0f} s{'' if plays_copy else ' (ΔΕΝ παίζει το αναμενόμενο)'}"
+                    f" · CPU του Client {cpu_text} · {anims or 'ΚΑΜΙΑ κινούμενη εικόνα'}")
 
     def expected_copies(self) -> list[str]:
         """Ποια αρχεία του σεναρίου θα μικρύνει ο Client (ίδιος κανόνας: ≥ 25% λιγότερα
@@ -685,11 +807,33 @@ class SchoolTest(LiveTest):
         return names
 
     def s11_announce_over(self):
+        """Ανακοίνωση πάνω από το σενάριο. PASS μόνο αν: έγκυρη μέτρηση CPU, το παράθυρο
+        ανακοίνωσης έπαιξε το αναμενόμενο animation (καρέ, και από την GPU για «Φάσμα»), η
+        κινούμενη εικόνα και το Εφέ φάσματος του σεναρίου συνέχισαν να παίζουν όσο μιλούσε
+        η φωνή (§3.6), και ο ήχος της φωνής δεν είχε κενά ούτε underflow της κάρτας ήχου."""
+        from tools.chime_live_test import START_SECONDS
         if not getattr(self, "scenario_began", None):
             return False, "δεν έτρεξε σενάριο στο βήμα 10"
-        mark = self.one.process.mark()
+        state: dict = {}
         before = self.one.dump() or {}
-        began = self.announce(talk=TALK)
+        started = time.monotonic()
+
+        def watch():
+            data = self.one.dump() or {}
+            popup = data.get("popup") or {}
+            if popup.get("visible"):
+                state.setdefault("popup_first", popup)
+                state["popup_last"] = popup
+            # Η φωνή αρχίζει μετά τον ήχο έναρξης: από εκεί μετρούν σενάριο και underflow.
+            if "voice_mark" not in state and time.monotonic() - started > START_SECONDS + 0.5:
+                state["voice_mark"] = self.one.process.mark()
+                state["voice_before"] = data
+                state["voice_t"] = time.monotonic()
+            state["voice_after"] = data
+
+        began = self.announce(talk=TALK, watch=watch)
+        voice_end = self.one.process.mark()
+        voice_seconds = time.monotonic() - state.get("voice_t", time.monotonic())
         time.sleep(5)                                   # ήχος λήξης
         after = self.one.dump() or {}
         events = self.one.events(began)
@@ -698,20 +842,28 @@ class SchoolTest(LiveTest):
         plays = [e["t"] for e in events if e["ev"] == "play"]
         gaps = sum(1 for e in events if e["ev"] == "underrun" and plays
                    and e.get("t", plays[0]) >= plays[0])
-        underflows = sum(1 for line in self.one.process.lines[mark:] if "underflow" in line)
-        rows = anim_delta((before.get("scenario") or {}).get("stage"),
-                          (after.get("scenario") or {}).get("stage"))
-        popup = self.popup()
+        underflows = sum(1 for line in self.one.process.lines[state.get("voice_mark", 0):voice_end]
+                         if "underflow" in line) if "voice_mark" in state else 0
+        rows = anim_delta(((state.get("voice_before") or {}).get("scenario") or {}).get("stage"),
+                          ((state.get("voice_after") or {}).get("scenario") or {}).get("stage"))
+        first, last = state.get("popup_first") or {}, state.get("popup_last") or {}
+        frames = (last.get("frames") or 0) - (first.get("frames") or 0)
+        gpu = (last.get("gl_frames") or 0) - (first.get("gl_frames") or 0)
+        mode = last.get("mode")
         self.m.command("scenario stop", "[Σενάρια] Διακοπή")
+        wanted = expected_mode(self.data.get("client_gl"))
         self.data["over"] = {"cpu": None if load is None else round(load, 1), "gaps": gaps,
-                             "underflows": underflows, "anims": rows,
-                             "mode": popup.get("mode")}
-        late = sum(r["late"] for r in rows)
-        ok = bool(plays) and gaps == 0 and load is not None
-        return ok, (f"«{pp.LABELS.get(popup.get('mode'), popup.get('mode'))}» πάνω από το "
-                    f"σενάριο: CPU του Client {self.data['over']['cpu']}%, κενά ήχου {gaps}, "
-                    f"underflow κάρτας ήχου {underflows}, καρέ σεναρίου που δεν ήταν έτοιμα "
-                    f"{late}")
+                             "underflows": underflows, "anims": rows, "mode": mode,
+                             "popup_frames": frames, "gpu_frames": gpu,
+                             "voice_s": round(voice_seconds, 1)}
+        verdict_ok, problems = over_verdict(self.data["over"], wanted, bool(plays))
+        moving = " · ".join(f"{anim_label(r)} {r['shown'] / max(voice_seconds, 0.1):.0f} καρέ/s"
+                            f", μη έτοιμα {r['late']}" for r in rows) or "—"
+        return verdict_ok, (f"«{pp.LABELS.get(mode, mode)}» πάνω από το σενάριο "
+                            f"({frames} καρέ, {gpu} από την GPU): CPU του Client "
+                            f"{self.data['over']['cpu']}%, κενά ήχου {gaps}, underflow κάρτας "
+                            f"ήχου {underflows} · σενάριο όσο μιλά η φωνή: {moving}"
+                            + (f" · ΠΡΟΒΛΗΜΑ: {problems}" if problems else ""))
 
     def s12_stable(self):
         process = self.one.process

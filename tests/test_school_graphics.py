@@ -220,5 +220,93 @@ class ClientDumpTests(unittest.TestCase):
         tray.tray.hide()
 
 
+class VerdictTests(unittest.TestCase):
+    """Review 16/12: κανένα PASS χωρίς έγκυρη μέτρηση· όριο υλικού ≠ αποτυχία."""
+
+    GOOD = {"mode": pp.SPECTRUM, "cpu": 4.2, "seconds": 8.1, "fps": 24.9, "gaps": 0}
+
+    def test_announcement_needs_cpu_measurement(self):
+        for broken in ({"cpu": None}, {"seconds": None}, {"seconds": 0}):
+            ok, why = sg.announcement_verdict(dict(self.GOOD, **broken), pp.SPECTRUM)
+            self.assertFalse(ok, broken)
+            self.assertIn("CPU", why)
+
+    def test_announcement_needs_frames_and_clean_audio(self):
+        self.assertFalse(sg.announcement_verdict(dict(self.GOOD, fps=0), pp.SPECTRUM)[0])
+        self.assertFalse(sg.announcement_verdict(dict(self.GOOD, fps=None), pp.SPECTRUM)[0])
+        self.assertFalse(sg.announcement_verdict(dict(self.GOOD, gaps=2), pp.SPECTRUM)[0])
+        self.assertEqual(sg.announcement_verdict(self.GOOD, pp.SPECTRUM), (True, ""))
+
+    def test_no_opengl_simple_is_pass(self):
+        """Χωρίς OpenGL ο Client δείχνει σωστά «Απλό»: PASS (περιορισμός υλικού)."""
+        wanted = sg.expected_mode(None)
+        self.assertEqual(wanted, pp.SIMPLE)
+        self.assertEqual(sg.expected_mode({"renderer": "Intel"}), pp.SPECTRUM)
+        result = dict(self.GOOD, mode=pp.SIMPLE, asked=pp.SPECTRUM)
+        ok, why = sg.announcement_verdict(result, wanted)
+        self.assertTrue(ok)
+        self.assertIn("περιορισμός υλικού", why)
+
+    def test_runtime_gl_failure_vs_wrong_mode(self):
+        result = dict(self.GOOD, mode=pp.SIMPLE)
+        ok, why = sg.announcement_verdict(result, pp.SPECTRUM, runtime_gl=True)
+        self.assertTrue(ok)
+        self.assertIn("σφάλμα OpenGL", why)
+        self.assertFalse(sg.announcement_verdict(result, pp.SPECTRUM)[0])   # χωρίς αιτία
+
+    def test_copy_outcomes(self):
+        self.assertEqual(sg.copy_outcome("[Σενάρια] «a5»: αντίγραφο 862×484, 9 bytes"),
+                         sg.COPY_MADE)
+        self.assertEqual(sg.copy_outcome("[Σενάρια] «a5»: το μικρότερο αντίγραφο δεν βγήκε "
+                                         "μικρότερο σε bytes· παίζει το αρχικό."),
+                         sg.COPY_REJECTED)
+        self.assertEqual(sg.copy_outcome("[Σενάρια] Δεν φτιάχτηκε μικρότερο αντίγραφο του "
+                                         "«a5»: x· παίζει το αρχικό."), sg.COPY_FAILED)
+        self.assertIsNone(sg.copy_outcome("[Σενάρια] Το μικρότερο αντίγραφο του «a5» "
+                                          "διακόπηκε· συνεχίζει…"))
+
+    def test_copies_verdict_separates_cases(self):
+        self.assertEqual(sg.copies_verdict([sg.COPY_MADE], 1),
+                         (True, sg.COPY_TEXT[sg.COPY_MADE]))
+        self.assertEqual(sg.copies_verdict([], 0), (True, sg.COPY_TEXT[sg.COPY_NOT_NEEDED]))
+        self.assertEqual(sg.copies_verdict([sg.COPY_REJECTED], 1),
+                         (False, sg.COPY_TEXT[sg.COPY_REJECTED]))
+        self.assertEqual(sg.copies_verdict([sg.COPY_FAILED], 1),
+                         (False, sg.COPY_TEXT[sg.COPY_FAILED]))
+        self.assertEqual(sg.copies_verdict([], 1), (False, sg.COPY_TEXT[sg.COPY_TIMEOUT]))
+        self.assertEqual(sg.copies_verdict([sg.COPY_TIMEOUT], 1)[0], False)
+
+    def test_decode_needs_frames(self):
+        good = {"error": None, "shown": 150}
+        self.assertTrue(sg.decode_ok([good, dict(good, shown=3)]))     # αργό = μέτρηση
+        self.assertFalse(sg.decode_ok([good, dict(good, shown=0)]))
+        self.assertFalse(sg.decode_ok([dict(good, error="x")]))
+        self.assertFalse(sg.decode_ok([]))
+
+    def test_over_verdict(self):
+        rows = [{"type": "anim", "shown": 120, "late": 0, "failed": False},
+                {"type": "spectrum", "shown": 118, "late": 0, "failed": False}]
+        good = {"cpu": 20.0, "mode": pp.SPECTRUM, "popup_frames": 120, "gpu_frames": 120,
+                "anims": rows, "gaps": 0, "underflows": 0}
+        self.assertEqual(sg.over_verdict(good, pp.SPECTRUM, True), (True, ""))
+        cases = {
+            "underflow": dict(good, underflows=1),
+            "Φάσμα": dict(good, gpu_frames=0),
+            "κινήθηκε": dict(good, popup_frames=0),
+            "αντί": dict(good, mode=pp.SIMPLE),
+            "Εφέ φάσματος": dict(good, anims=[rows[0], dict(rows[1], shown=0)]),
+            "κινούμενη εικόνα": dict(good, anims=[rows[1]]),
+            "CPU": dict(good, cpu=None),
+            "κενά": dict(good, gaps=1),
+        }
+        for needle, over in cases.items():
+            ok, problems = sg.over_verdict(over, pp.SPECTRUM, True)
+            self.assertFalse(ok, needle)
+            self.assertIn(needle, problems)
+        self.assertFalse(sg.over_verdict(good, pp.SPECTRUM, False)[0])     # χωρίς φωνή
+        simple = dict(good, mode=pp.SIMPLE, gpu_frames=0)                  # χωρίς OpenGL
+        self.assertTrue(sg.over_verdict(simple, pp.SIMPLE, True)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
