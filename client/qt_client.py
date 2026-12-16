@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import signal
 import threading
+import time
 from collections.abc import Callable
 
 from shared.ui import tray
@@ -1538,6 +1539,8 @@ class ClientTray(QObject):
             "graphics_check": self.graphics.last if self.graphics is not None else None,
             "animation_dialog": self.animation_dialog_open.dump()
             if self.animation_dialog_open is not None else None,
+            # Μετρήσεις (tools/school_graphics_test): CPU της διεργασίας σε χρόνο monotonic.
+            "cpu": [time.monotonic(), time.process_time()],
         }
 
     def write_dump(self) -> None:
@@ -1595,6 +1598,11 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
 
     keepalive = QTimer()
     keepalive.timeout.connect(tick)
+    # Μόνο στις δοκιμές (--status-dump): dump κάθε δευτερόλεπτο, για μετρήσεις CPU/καρέ.
+    dump_timer = QTimer()
+    if dump_file is not None:
+        dump_timer.timeout.connect(tray.write_dump)
+        dump_timer.start(1000)
     keepalive.start(250 if stop_file else 1000)
     try:
         code = app.exec()

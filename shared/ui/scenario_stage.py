@@ -300,6 +300,16 @@ class MediaCache:
 
 
 # --- σκηνή ------------------------------------------------------------------------------
+def _anim_stats(item) -> dict:
+    """Για τις μετρήσεις (status dump): καρέ που φάνηκαν, μη έτοιμα, μέγεθος, αρχείο."""
+    if item.path is None or item.step["type"] not in ("anim", "spectrum"):
+        return {}
+    late = item.late + (item.player.underruns if item.player is not None else 0)
+    size = item.player_size
+    return {"file": Path(item.path).name, "shown": item.shown, "late": late,
+            "decode": list(size) if size else None, "failed": item.failed}
+
+
 class _Item:
     def __init__(self, key, step: dict, path, born: float, instant: bool):
         self.key = key
@@ -317,8 +327,12 @@ class _Item:
         self.frame = None                   # τελευταίο Frame και η QImage του
         self.frame_image: QImage | None = None
         self.failed = False                 # δεν παίζει: μόνο πρώτο καρέ
+        self.shown = 0                      # διαφορετικά καρέ που φάνηκαν (μετρήσεις, dump)
+        self.late = 0                       # καρέ που δεν ήταν έτοιμα σε players που έκλεισαν
 
     def close_player(self) -> None:
+        if self.player is not None:
+            self.late += self.player.underruns
         for player in (self.player, self.next_player):
             if player is not None:
                 player.close()
@@ -654,6 +668,7 @@ class ScenarioStage(QWidget):
             shown = item.frame
             if ahead is not None and ahead.start + 2 * ahead.duration >= position \
                     and (shown is None or ahead.start >= shown.start):
+                item.late += item.player.underruns
                 item.player.close()
                 item.player, item.player_size = item.next_player, item.next_size
                 item.next_player = item.next_size = None
@@ -672,6 +687,7 @@ class ScenarioStage(QWidget):
         if frame is not item.frame:
             item.frame = frame
             item.frame_image = _frame_image(frame)
+            item.shown += 1
         return item.frame_image
 
     @staticmethod
@@ -683,7 +699,8 @@ class ScenarioStage(QWidget):
 
     def dump(self) -> dict:
         return {"items": [{"key": item.key, "type": item.step["type"],
-                           "dying": item.dying is not None} for item in self.items],
+                           "dying": item.dying is not None, **_anim_stats(item)}
+                          for item in self.items],
                 "visible": self.visible_keys(), "grid": self.grid,
                 "spectrum_hidden": self.spectrum_hidden}
 

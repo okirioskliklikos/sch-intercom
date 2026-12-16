@@ -1,5 +1,10 @@
 """4.4 βήμα 2: φορητό zip του βοηθού δοκιμής για υπολογιστές Client χωρίς εγκατάσταση.
 
+Με ``--graphics`` (βήμα 6 των κινούμενων εικόνων, docs/scenarios.md §3.7) φτιάχνει το
+``dist/sch-intercom-grafika.zip``: επιπλέον PySide6 και PyAV/FFmpeg, όλα τα αρχεία των
+πακέτων (και tests, για τα δείγματα ήχου), τα δείγματα κινούμενων εικόνων ``samples/``
+(φτιάχνονται εδώ, ώστε το σχολικό PC να μην κωδικοποιεί) και ``run-grafika.bat``.
+
 Τρέχει στον υπολογιστή του χρήστη (με internet) και φτιάχνει το
 ``dist/sch-intercom-client.zip``:
 
@@ -32,6 +37,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("client", "shared", "director", "tools")
 REQUIREMENTS = ("sounddevice>=0.5,<1", "cryptography>=42", "miniaudio>=1.59", "numpy>=1.24", "pycaw")
+#: --graphics: + Qt και FFmpeg (το wheel του PyPI είναι build GPL· μόνο για δοκιμές, όπως στην
+#: ανάπτυξη, docs/scenarios.md §3.2).
+GRAPHICS_REQUIREMENTS = REQUIREMENTS + ("PySide6-Essentials>=6.6,<7", "av>=19")
+GRAPHICS_PACKAGES = PACKAGES + ("tests",)
+GRAPHICS_ZIP = "sch-intercom-grafika.zip"
+GRAPHICS_FOLDER = "sch-intercom-grafika"
 EMBED_URL = "https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
 ZIP_NAME = "sch-intercom-client.zip"
 FOLDER = "sch-intercom-client"
@@ -45,6 +56,32 @@ set PYTHONUNBUFFERED=1
 "%~dp0python\python.exe" "%~dp0app\tools\network_live_test.py" client %*
 echo.
 pause
+"""
+
+#: Μόνο ASCII. "%~dp0." και όχι "%~dp0": το τελικό \" θα «έτρωγε» το εισαγωγικό.
+RUN_GRAFIKA_BAT = r"""@echo off
+rem sch-intercom: graphics measurements on this PC (step 6). Double click. About 8 minutes.
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
+set PYTHONUNBUFFERED=1
+"%~dp0python\python.exe" "%~dp0app\tools\school_graphics_test.py" --samples "%~dp0samples" --report-dir "%~dp0." %*
+echo.
+pause
+"""
+
+README_GRAFIKA = """sch-intercom: μετρήσεις γραφικών σε αυτόν τον υπολογιστή (βήμα 6)
+
+1. Αποσυμπιέστε τον φάκελο οπουδήποτε (π.χ. στην Επιφάνεια εργασίας).
+2. Κλείστε άλλα προγράμματα και βάλτε τα ηχεία σε χαμηλή ένταση.
+3. Διπλό κλικ στο run-grafika.bat. Διαρκεί περίπου 8 λεπτά.
+   Ανοίγουν παράθυρα ανακοίνωσης και σεναρίου και ακούγονται ήχοι.
+   Μην πατάτε τίποτα μέχρι την ερώτηση στο τέλος (y/n).
+4. Στο τέλος, δίπλα στο run-grafika.bat, υπάρχουν τα αρχεία
+   grafika-<υπολογιστής>-<ημερομηνία>.txt και .json. Στείλτε τα και τα δύο.
+
+Μπορεί να τρέξει σε όσους υπολογιστές θέλετε. Δεν χρειάζεται εγκατάσταση, δικαιώματα
+διαχειριστή ή internet. Όλα τρέχουν μόνο μέσα σε αυτόν τον υπολογιστή (127.0.0.1) και
+τα προσωρινά αρχεία σβήνονται στο τέλος. Για αφαίρεση: διαγραφή του φακέλου.
 """
 
 README = """sch-intercom: φορητός βοηθός για τη δοκιμή δικτύου 4.4 (Client)
@@ -107,25 +144,38 @@ def patch_pth(text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def code_files(root: Path = ROOT) -> list[Path]:
-    """Αρχεία .py (και .ps1/.sh των tools) των πακέτων, χωρίς tests και cache."""
+def code_files(root: Path = ROOT, *, graphics: bool = False) -> list[Path]:
+    """Αρχεία .py (και .ps1/.sh των tools) των πακέτων, χωρίς tests και cache.
+    ``graphics``: όλα τα αρχεία (εικονίδια, γραμματοσειρές του GUI) και τα tests."""
     found = []
-    for package in PACKAGES:
+    for package in GRAPHICS_PACKAGES if graphics else PACKAGES:
         for path in sorted((root / package).rglob("*")):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
                 continue
-            if path.suffix == ".py" or (package == "tools" and path.suffix in (".ps1", ".sh")) \
+            if graphics or path.suffix == ".py" \
+                    or (package == "tools" and path.suffix in (".ps1", ".sh")) \
                     or (package == "shared" and path.suffix == ".mp3"):
                 found.append(path.relative_to(root))
     return found
 
 
-def install_packages(target: Path, python_version: str) -> None:
+def install_packages(target: Path, python_version: str,
+                     requirements: tuple[str, ...] = REQUIREMENTS) -> None:
     major_minor = ".".join(python_version.split(".")[:2])
     subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-compile",
                     "--only-binary=:all:", "--platform", "win_amd64",
                     "--python-version", major_minor, "--implementation", "cp",
-                    "--target", str(target), *REQUIREMENTS], check=True)
+                    "--target", str(target), *requirements], check=True)
+
+
+def make_samples(folder: Path, extra: list[Path], report=print) -> None:
+    """Δείγματα κινούμενων εικόνων (tools/school_graphics_samples) + πραγματικά αρχεία."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools import school_graphics_samples as samples
+    samples.ensure(folder, report=report)
+    for path in extra:
+        shutil.copy2(path, folder / Path(path).name)
 
 
 def unpack_embed(data: bytes, target: Path) -> None:
@@ -138,10 +188,14 @@ def unpack_embed(data: bytes, target: Path) -> None:
 
 
 def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
-          root: Path = ROOT, report=print) -> Path:
+          root: Path = ROOT, report=print, graphics: bool = False,
+          samples: list[Path] | None = None, samples_cache: Path | None = None) -> Path:
+    """``graphics``: το zip των μετρήσεων γραφικών· ``samples``: επιπλέον πραγματικά GIF/WebM·
+    ``samples_cache``: φάκελος όπου κρατιούνται τα δείγματα για το επόμενο build."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    requirements = GRAPHICS_REQUIREMENTS if graphics else REQUIREMENTS
     with tempfile.TemporaryDirectory(dir=out_dir) as work:
-        stage = Path(work) / FOLDER
+        stage = Path(work) / (GRAPHICS_FOLDER if graphics else FOLDER)
         python_dir = stage / "python"
         if embed_zip is not None:
             report(f"Ενσωματωμένη Python από {embed_zip}")
@@ -152,19 +206,31 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
             with urllib.request.urlopen(embed_url(version), timeout=120) as response:
                 data = response.read()
         unpack_embed(data, python_dir)
-        report("Λήψη πακέτων για Windows: " + ", ".join(REQUIREMENTS))
-        install_packages(python_dir / "Lib" / "site-packages", python_version)
-        files = code_files(root)
+        report("Λήψη πακέτων για Windows: " + ", ".join(requirements))
+        if graphics:
+            install_packages(python_dir / "Lib" / "site-packages", python_version, requirements)
+        else:
+            install_packages(python_dir / "Lib" / "site-packages", python_version)
+        files = code_files(root, graphics=graphics)
         report(f"Αντιγραφή κώδικα ({len(files)} αρχεία)")
         for relative in files:
             destination = stage / "app" / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / relative, destination)
-        (stage / "run-client.bat").write_bytes(RUN_CLIENT_BAT.replace("\n", "\r\n")
-                                              .encode("utf-8"))
+        if graphics:
+            cache = samples_cache or (out_dir / "samples")
+            make_samples(cache, [], report=report)
+            shutil.copytree(cache, stage / "samples",
+                            ignore=shutil.ignore_patterns("*.part"))
+            for path in samples or []:
+                shutil.copy2(path, stage / "samples" / Path(path).name)
+            bat_name, bat, readme = "run-grafika.bat", RUN_GRAFIKA_BAT, README_GRAFIKA
+        else:
+            bat_name, bat, readme = "run-client.bat", RUN_CLIENT_BAT, README
+        (stage / bat_name).write_bytes(bat.replace("\n", "\r\n").encode("utf-8"))
         (stage / "README.txt").write_bytes(
-            b"\xef\xbb\xbf" + README.replace("\n", "\r\n").encode("utf-8"))
-        result = out_dir / ZIP_NAME
+            b"\xef\xbb\xbf" + readme.replace("\n", "\r\n").encode("utf-8"))
+        result = out_dir / (GRAPHICS_ZIP if graphics else ZIP_NAME)
         if result.exists():
             result.unlink()
         with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -176,16 +242,25 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Φορητό zip του βοηθού δοκιμής 4.4 (Client)")
+    parser = argparse.ArgumentParser(description="Φορητό zip του βοηθού δοκιμής 4.4 (Client) "
+                                                 "ή των μετρήσεων γραφικών (--graphics)")
     parser.add_argument("--python-version", default=platform.python_version(),
                         help="Έκδοση Python 3.x.y (προεπιλογή: αυτή που τρέχει το script)")
     parser.add_argument("--embed-zip", type=Path,
                         help="Τοπικό python-3.x.y-embed-amd64.zip αντί για λήψη")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--graphics", action="store_true",
+                        help="zip μετρήσεων γραφικών (βήμα 6): run-grafika.bat")
+    parser.add_argument("--sample", type=Path, action="append", default=[],
+                        help="με --graphics: επιπλέον πραγματικό GIF/WebM (π.χ. bear.webm)")
     args = parser.parse_args(argv)
     if not args.python_version.startswith("3."):
         parser.error("Χρειάζεται Python 3.x.y")
-    build(args.out, python_version=args.python_version, embed_zip=args.embed_zip)
+    for path in args.sample:
+        if not path.is_file():
+            parser.error(f"Δεν βρέθηκε το {path}")
+    build(args.out, python_version=args.python_version, embed_zip=args.embed_zip,
+          graphics=args.graphics, samples=args.sample)
     return 0
 
 
