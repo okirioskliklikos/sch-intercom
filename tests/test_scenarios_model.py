@@ -14,16 +14,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def earthquake_steps(audio1="a" * 64, audio2="b" * 64, image="c" * 64):
-    """Το «Άσκηση σεισμού» των mockups (επεξεργαστής v9)."""
+    """Το «Άσκηση σεισμού» των mockups (επεξεργαστής v9, με «Τέλος βήματος» από το PR 136)."""
     return [
         {"type": "chime_start", "start": "run"},
+        {"type": "step_end"},
         {"type": "audio", "start": "after", "file": audio1, "title": "Έναρξη άσκησης σεισμού"},
         {"type": "spectrum", "start": "with", "area": [1, 2, 2, 2]},
         {"type": "image", "start": "with", "file": image, "title": "Κάτω από το θρανίο",
          "area": [1, 0, 2, 1]},
+        {"type": "step_end"},
         {"type": "wait", "start": "after", "seconds": 60},
+        {"type": "step_end"},
         {"type": "clear", "start": "after", "area": [1, 0, 2, 2]},
         {"type": "audio", "start": "after", "file": audio2, "title": "Λήξη άσκησης σεισμού"},
+        {"type": "step_end"},
         {"type": "chime_end", "start": "after"},
         {"type": "text", "start": "with", "text": "Η άσκηση σεισμού ολοκληρώθηκε.",
          "area": [2, 0, 2, 2]},
@@ -42,12 +46,13 @@ class TimelineTests(unittest.TestCase):
         timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
         self.assertEqual(timeline.phases, 5)
         rows = timeline.rows
-        self.assertEqual([r.phase for r in rows], [1, 2, 2, 2, 3, 4, 4, 5, 5])
+        self.assertEqual([r.phase for r in rows], [1, 1, 2, 2, 2, 2, 3, 3, 4, 4, 4, 5, 5])
         self.assertEqual([r.phase_first for r in rows],
-                         [True, True, False, False, True, True, False, True, False])
+                         [True, False, True, False, False, False, True, False, True, False,
+                          False, True, False])
         spans = [sc.span_text(r) for r in rows]
-        self.assertEqual(spans, ["✋ → 0:03", "0:03 → 0:45", "", "", "0:45 → 1:45", "",
-                                 "1:45 → 2:20", "2:20 → 2:23", ""])
+        self.assertEqual(spans, ["✋ → 0:03", "", "0:03 → 0:45", "", "", "", "0:45 → 1:45", "",
+                                 "", "1:45 → 2:20", "", "2:20 → 2:23", ""])
         self.assertEqual(sc.time_text(timeline.duration), "2:23")
         self.assertEqual(timeline.phase_title(4), "Λήξη άσκησης σεισμού")
         self.assertEqual(timeline.phase_at(0, 50), 3)
@@ -72,8 +77,114 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(rows[2].segment, 1)
         self.assertEqual(rows[2].start, 0)
         self.assertEqual(sc.span_text(rows[2]), "✋ → 0:42")
-        self.assertEqual(rows[1].phase, 2)          # η «συνέχεια» ανήκει στην επόμενη φάση
+        self.assertEqual(rows[1].phase, 1)          # η «συνέχεια» κλείνει το βήμα της
+        self.assertEqual((rows[2].phase, rows[2].phase_first), (2, True))
         self.assertEqual(sc.time_text(timeline.duration), "0:45")
+
+    def test_step_end_waits_for_whole_step(self):
+        """PR 136: τα βήματα τα ορίζει το «Τέλος βήματος»· το επόμενο αρχίζει όταν τελειώσουν
+        όλα του προηγούμενου, και το μακρύτερο ας ξεκίνησε «Μαζί»."""
+        steps = [sc.check_step(s) for s in [
+            {"type": "audio", "start": "run", "file": "a" * 64},          # 0 → 42
+            {"type": "audio", "start": "with", "delay": 5, "file": "b" * 64},  # 5 → 40
+            {"type": "wait", "start": "after", "seconds": 10},           # 42 → 52
+            {"type": "audio", "start": "run", "delay": 20, "file": "a" * 64},  # 20 → 62
+            {"type": "step_end"},
+            {"type": "text", "start": "with", "text": "x"},              # 62 (αρχή βήματος)
+            {"type": "wait", "start": "run", "delay": 3, "seconds": 5},   # 65 → 70
+            {"type": "wait", "start": "after", "seconds": 1},            # 70 → 71
+            {"type": "step_end"},                                        # στο τέλος: κανένα νέο
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        rows = timeline.rows
+        self.assertEqual(timeline.phases, 2)
+        self.assertEqual([r.phase for r in rows], [1, 1, 1, 1, 1, 2, 2, 2, 2])
+        self.assertEqual([r.start for r in rows], [0, 5, 42, 20, 62, 62, 65, 70, 71])
+        self.assertEqual([r.phase_first for r in rows],
+                         [True, False, False, False, False, True, False, False, False])
+        self.assertEqual(timeline.duration, 71)
+        self.assertEqual(timeline.phase_at(0, 61), 1)
+        self.assertEqual(timeline.phase_at(0, 62), 2)
+        self.assertEqual(sc.span_text(rows[4]), "")
+
+    def test_next_step_begins_when_previous_ends(self):
+        """Live test 16/12/2026: «Βήμα 2» από τη στιγμή που τελειώνει το 1, ακόμη κι αν η
+        πρώτη του γραμμή έχει καθυστέρηση."""
+        steps = [sc.check_step(s) for s in [
+            {"type": "wait", "start": "run", "seconds": 6},
+            {"type": "step_end"},
+            {"type": "wait", "start": "run", "delay": 1, "seconds": 2},
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        self.assertEqual(timeline.rows[2].start, 7)
+        self.assertEqual(timeline.phase_at(0, 5.9), 1)
+        self.assertEqual(timeline.phase_at(0, 6.2), 2)
+        self.assertEqual(timeline.phase_start(2), (0, 6))
+
+    def test_trailing_manual_and_step_end_no_empty_segment(self):
+        """Review PR 136: κανένα κενό τμήμα στο τέλος (ούτε «Συνέχεια» για το τίποτα)."""
+        steps = [sc.check_step(s) for s in [
+            {"type": "wait", "start": "run", "seconds": 5},
+            {"type": "manual"},
+            {"type": "step_end"},
+            {"type": "step_end"},
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        self.assertEqual(len(timeline.segments), 1)
+        self.assertEqual(len(timeline.rows), 4)              # όλες οι γραμμές στον πίνακα
+        self.assertEqual(timeline.phases, 1)
+        self.assertEqual(timeline.duration, 5)
+        self.assertFalse(sc.is_empty(steps))
+        self.assertTrue(sc.is_empty([sc.check_step({"type": "step_end"})] * 2))
+        self.assertTrue(sc.is_empty([]))
+        only = sc.timeline([sc.check_step({"type": "step_end"})], [0.0])
+        self.assertEqual((only.phases, len(only.segments)), (0, 1))
+
+    def test_console_start_labels(self):
+        """Review PR 136: η κονσόλα γράφει «Με την αρχή του βήματος» από το Βήμα 2."""
+        from director.scenarios import describe
+
+        class Store:
+            @staticmethod
+            def timeline(scenario):
+                return sc.timeline(scenario["steps"], [5.0, 0.0, 5.0])
+        steps = [sc.check_step(s) for s in [
+            {"type": "wait", "start": "run", "seconds": 5}, {"type": "step_end"},
+            {"type": "wait", "start": "run", "seconds": 5}]]
+        text = describe(Store, {"name": "Δοκιμή", "mode": "manual", "rooms": None,
+                                "schedule": None, "steps": steps})
+        lines = text.splitlines()
+        self.assertIn("Με την εκτέλεση", lines[1])
+        self.assertNotIn("Με την", lines[2])                  # «Τέλος βήματος»: χωρίς Έναρξη
+        self.assertIn("Με την αρχή του βήματος", lines[3])
+
+    def test_without_step_end_one_step(self):
+        steps = [sc.check_step(s) for s in [
+            {"type": "chime_start", "start": "run"},
+            {"type": "wait", "start": "after", "seconds": 4},
+            {"type": "clear", "start": "after", "area": None},
+            {"type": "chime_end", "start": "after"},
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        self.assertEqual(timeline.phases, 1)
+        self.assertEqual([r.start for r in timeline.rows], [0, 3, 7, 7])
+        self.assertEqual(timeline.duration, 10)
+
+    def test_step_end_open_visual_does_not_hold(self):
+        steps = [sc.check_step(s) for s in [
+            {"type": "image", "start": "run", "file": "c" * 64},       # μένει
+            {"type": "wait", "start": "with", "seconds": 2},
+            {"type": "step_end"},
+            {"type": "chime_end", "start": "after"},
+        ]]
+        timeline = sc.timeline(steps, [sc.step_duration(s, FILES, SOUNDS) for s in steps])
+        self.assertEqual(timeline.rows[3].start, 2)
+
+    def test_step_end_validated(self):
+        step = sc.check_step({"type": "step_end", "start": "with"})
+        self.assertEqual(step["type"], "step_end")
+        self.assertEqual(sc.TYPE_LABELS["step_end"], "Τέλος βήματος")
+        self.assertIn("step_end", sc.INSTANT_STEPS)
 
     def test_open_visual_and_hide(self):
         steps = [sc.check_step(s) for s in [
@@ -505,7 +616,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(out.suffix, ".sics")
         imported = self.store.import_file(out)
         self.assertEqual(imported["name"], "Άσκηση σεισμού (2)")
-        self.assertEqual(len(imported["steps"]), 9)
+        self.assertEqual(len(imported["steps"]), 13)
         other = type(self.store)(self.dir / "other", None)
         again = other.import_file(out)
         self.assertEqual(again["name"], "Άσκηση σεισμού")

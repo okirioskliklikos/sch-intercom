@@ -27,7 +27,8 @@ if __package__ in (None, ""):
 VIEWS = ("library", "steps", "paused", "running", "menu", "pause", "editor", "editor-step",
          "editor-text", "editor-sched", "editor-add", "exceptions", "preview", "step", "live",
          "wait", "home", "home-run", "home-choice", "quick-confirm", "quick-stop", "transfer",
-         "editor-run", "editor-spectrum", "editor-spectrum-custom")
+         "editor-run", "editor-spectrum", "editor-spectrum-custom", "editor-end",
+         "editor-later")
 
 
 class DemoBroadcaster:
@@ -126,13 +127,17 @@ def build_store(root: Path, today: date):
     image, _e, _n = store.add_file(_image(root, "θρανίο.png"), "image")
     quake = [
         {"type": "chime_start", "start": "run"},
+        {"type": "step_end"},
         {"type": "audio", "start": "after", "file": start, "title": "Έναρξη άσκησης σεισμού"},
         {"type": "spectrum", "start": "with", "area": [1, 2, 2, 2]},
         {"type": "image", "start": "with", "file": image, "title": "Κάτω από το θρανίο",
          "area": [1, 0, 2, 1]},
+        {"type": "step_end"},
         {"type": "wait", "start": "after", "seconds": 60},
-        {"type": "clear", "start": "after", "area": [1, 0, 2, 2]},
+        {"type": "step_end"},
+        {"type": "clear", "start": "run", "area": [1, 0, 2, 2]},
         {"type": "audio", "start": "after", "file": end, "title": "Λήξη άσκησης σεισμού"},
+        {"type": "step_end"},
         {"type": "chime_end", "start": "after"},
         {"type": "text", "start": "with",
          "text": "Η άσκηση σεισμού ολοκληρώθηκε. Οι μαθητές επιστρέφουν στις αίθουσες.",
@@ -360,17 +365,21 @@ def main() -> int:
             page.edit(quake if view != "editor-sched" else store.find("Λήξη ωραρίου")["id"])
             window.refresh()
             if view == "editor-step":
+                page.editor.toggle_step(2)
+            elif view == "editor-end":
                 page.editor.toggle_step(1)
             elif view.startswith("editor-spectrum"):
                 # Εφέ φάσματος (PR 124): Χρώματα + Ένταση· «δικό σας χρώμα» με τιρκουάζ.
-                step = page.editor.scenario["steps"][2]
+                step = page.editor.scenario["steps"][3]
                 if view == "editor-spectrum":
                     step.update(palette="alarm", intensity="high")
                 else:
                     step.update(palette="custom", color="#0e7490", intensity="mid")
-                page.editor.toggle_step(2)
+                page.editor.toggle_step(3)
+            elif view == "editor-later":
+                page.editor.toggle_step(7)
             elif view == "editor-text":
-                page.editor.toggle_step(8)
+                page.editor.toggle_step(12)
                 settle()
                 page.editor.scroll.verticalScrollBar().setValue(
                     page.editor.scroll.verticalScrollBar().maximum())

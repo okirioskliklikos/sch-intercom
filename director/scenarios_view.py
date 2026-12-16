@@ -13,10 +13,10 @@ from shared.room_names import short_room
 #: Εικονίδιο γραμμής βήματος (shared.ui.icons).
 STEP_ICONS = {"chime_start": "bell", "chime_end": "bell", "alarm": "alert", "audio": "music",
               "text": "text_lines", "image": "image", "anim": "film", "spectrum": "spectrum",
-              "clear": "eraser", "wait": "wait", "manual": "hand"}
+              "clear": "eraser", "wait": "wait", "step_end": "flag", "manual": "hand"}
 #: Μενού «Προσθήκη βήματος» (None = διαχωριστικό), όπως στο mockup edit-add.
 ADD_MENU = ["chime_start", "chime_end", "alarm", None, "audio", "text", "image", "anim",
-            "spectrum", "clear", None, "wait", "manual"]
+            "spectrum", "clear", None, "wait", "step_end", "manual"]
 ADD_LABELS = {**sc.TYPE_LABELS, "audio": "Αρχείο ήχου…", "image": "Εικόνα…",
               "anim": "Κινούμενη εικόνα…", "clear": "Καθαρισμός περιοχής",
               "manual": "Χειροκίνητη συνέχεια"}
@@ -39,7 +39,9 @@ def new_step(kind: str, *, first: bool = False) -> dict:
         step["area"] = None
     if kind == "wait":
         step["seconds"] = 60
-    if kind != "manual" and not first and kind in sc.VISUAL_STEPS:
+    if kind in sc.STEP_BREAKS:
+        return {"id": step["id"], "type": kind}
+    if not first and kind in sc.VISUAL_STEPS:
         step["start"] = "with"
     return step
 
@@ -66,11 +68,16 @@ def step_lines(steps: list[dict], files: dict, sounds: dict | None,
     lines = []
     for row in timeline.rows:
         step = row.step
-        lines.append({"index": row.index, "icon": STEP_ICONS[step["type"]],
+        kind = step["type"]
+        labels = sc.START_LABELS if row.phase <= 1 else sc.START_LABELS_LATER
+        title = sc.step_title(step)
+        if kind == "step_end":
+            title = f"-- {title} --"
+        lines.append({"index": row.index, "icon": STEP_ICONS[kind],
                       "number": str(row.phase) if row.phase_first else "",
-                      "phase": row.phase, "title": sc.step_title(step),
+                      "phase": row.phase, "title": title, "marker": kind == "step_end",
                       "detail": step_detail(step, files),
-                      "start": "" if step["type"] == "manual" else sc.START_LABELS[step["start"]],
+                      "start": "" if kind in sc.STEP_BREAKS else labels[step.get("start", "after")],
                       "span": sc.span_text(row, scheduled=scheduled)})
     return lines
 
@@ -89,7 +96,7 @@ def library_rows(store, status=None, *, today: date | None = None) -> list[dict]
             "rooms": sc.rooms_text(_ordered(scenario["rooms"]), short_room),
             "rooms_full": sc.rooms_text(_ordered(scenario["rooms"])),
             "schedule": (status.label if running else sc.schedule_text(scenario, today)),
-            "running": running, "paused": paused, "empty": not scenario["steps"]})
+            "running": running, "paused": paused, "empty": sc.is_empty(scenario["steps"])})
     return rows
 
 

@@ -89,7 +89,8 @@ def locate(timeline: sc.Timeline, t: float) -> tuple[int, float]:
 def phase_ticks(timeline: sc.Timeline) -> list[float]:
     """Συνολικός χρόνος όπου αρχίζει κάθε βήμα (φάση) — σημάδια στη γραμμή χρόνου."""
     starts = offsets(timeline)
-    return [starts[row.segment] + row.start for row in timeline.rows if row.phase_first]
+    return [starts[row.segment] + min(row.start, row.phase_begin) for row in timeline.rows
+            if row.phase_first]
 
 
 class TimeBar(QWidget):

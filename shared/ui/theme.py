@@ -1152,6 +1152,12 @@ QListWidget#licenseList::item:selected {{
 #scRow:hover, #stepRow:hover {{
     background: {SIDEBAR_BG};
 }}
+#stepRow[marker="true"] {{
+    border-bottom: 2px solid {SCENARIO_GRID};
+}}
+#stepRow[last="true"] {{
+    border-bottom: none;
+}}
 #scRow[open="true"], #stepRow[open="true"] {{
     background: {PRIMARY_LIGHT};
 }}
@@ -1160,6 +1166,7 @@ QListWidget#licenseList::item:selected {{
 }}
 #scSteps {{
     border-left: 2px solid {PRIMARY};
+    border-bottom: 2px solid {PRIMARY};
     background: transparent;
 }}
 #scName[open="true"], #stepTitle[open="true"] {{

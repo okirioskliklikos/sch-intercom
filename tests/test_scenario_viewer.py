@@ -50,9 +50,11 @@ def fake_mixer(tap):
 
 SHORT = {"name": "Σύντομο", "steps": [
     {"type": "text", "start": "run", "text": "Πρώτο", "area": [0, 0, 0, 2]},
+    {"type": "step_end"},
     {"type": "wait", "start": "after", "seconds": 1},
     {"type": "manual"},
     {"type": "text", "start": "after", "text": "Δεύτερο", "area": [2, 0, 2, 2]},
+    {"type": "step_end"},
     {"type": "wait", "start": "after", "seconds": 1},
 ]}
 
@@ -118,7 +120,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(viewer.dump()["time"], "0:01 / 0:02")
         viewer.continue_button.click()
         self.assertTrue(self.wait_for(lambda: viewer.ended == "done", 4.0))
-        self.assertEqual(sorted(viewer.dump()["visible"]), [0, 3])
+        self.assertEqual(sorted(viewer.dump()["visible"]), [0, 4])
         self.assertEqual(viewer.dump()["time"], "0:02 / 0:02")
         viewer.toggle()                                         # ξανά από την αρχή
         self.assertIsNone(viewer.ended)
@@ -126,12 +128,12 @@ class ViewerTests(unittest.TestCase):
     def test_preview_seek_into_second_segment(self):
         viewer = self.viewer("preview", scenario=self.short)
         viewer.seek(1.5)
-        self.assertTrue(self.wait_for(lambda: 3 in viewer.dump()["visible"]))
+        self.assertTrue(self.wait_for(lambda: 4 in viewer.dump()["visible"]))
         self.assertGreaterEqual(viewer.position(), 1.5)
         self.assertFalse(viewer.dump()["continue"])
 
     def test_step_preview_grid_and_label(self):
-        viewer = self.viewer("step", scenario=self.short, step_index=3)
+        viewer = self.viewer("step", scenario=self.short, step_index=4)
         self.assertEqual(viewer.windowTitle(), "Προεπισκόπηση βήματος · Σύντομο")
         dump = viewer.dump()
         self.assertEqual(dump["label"], "Βήμα 3/4 · Κείμενο · Κάτω-Αριστερά → Κάτω-Δεξιά")
@@ -181,7 +183,7 @@ class ViewerTests(unittest.TestCase):
         self.assertTrue(runner.status().waiting)
         viewer.continue_button.click()                         # → runner.continue_()
         self.assertFalse(runner.status().waiting)
-        self.assertTrue(self.wait_for(lambda: 3 in viewer.dump()["visible"], 3.0),
+        self.assertTrue(self.wait_for(lambda: 4 in viewer.dump()["visible"], 3.0),
                         viewer.dump())
         viewer.stop_button.click()
         self.assertEqual(stops, [True])

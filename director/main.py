@@ -1202,7 +1202,7 @@ def scenario_command(runner, values: list[str], *, distributor=None, online=()) 
     if command == "files" and distributor is not None:
         lines = []
         for scenario in runner.store.scenarios():
-            if not scenario["steps"]:
+            if sc.is_empty(scenario["steps"]):
                 continue
             missing = distributor.missing_rooms(scenario, list(online))
             lines.append(f"[Σενάρια] Αρχεία «{scenario['name']}»: "
