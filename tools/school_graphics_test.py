@@ -286,8 +286,11 @@ def _windows_info() -> dict:
     try:
         done = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
+             # UTF-8 έξοδος (αλλιώς ελληνικά «????»)· ημερομηνία ως κείμενο (αλλιώς «/Date(…)»)
+             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
              "Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, "
-             "DriverDate, VideoModeDescription | ConvertTo-Json -Compress"],
+             "@{n='DriverDate'; e={if ($_.DriverDate) {$_.DriverDate.ToString('yyyy-MM-dd')}}}, "
+             "VideoModeDescription | ConvertTo-Json -Compress"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             creationflags=0x08000000)
         data = json.loads(done.stdout or "null")
