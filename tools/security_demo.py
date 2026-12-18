@@ -564,7 +564,12 @@ def main() -> None:
                         help="5C3: και αιτήματα κλώνου / νέας ταυτότητας χωρίς κωδικό")
     parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
                         help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
-    parser.add_argument("--page", choices=("home", "rooms", "security", "settings", "logs"),
+    parser.add_argument("--messages", choices=("off", "on", "locked", "wrong", "open"),
+                        default="off",
+                        help="Μηνύματα: ανενεργά / ενεργά / κλειδωμένη σελίδα / λάθος κωδικός / "
+                             "ανοιχτή (καρτέλα Ρυθμίσεις)· κωδικός επίδειξης demo-2026")
+    parser.add_argument("--page", choices=("home", "rooms", "security", "settings", "logs",
+                                           "messages"),
                         default="security")
     parser.add_argument("--text", choices=("none", "with", "end", "live", "closed"),
                         default="none", help="Α4: πλαίσιο «Κείμενο» στην Κεντρική")
@@ -614,12 +619,17 @@ def main() -> None:
                                       timer=_ManualTimer))
             log = build_log(root, model)
             mic.sequence.log = log
+            from director.messages_store import MessagesStore
+            messages = MessagesStore(root)
+            if args.messages != "off":
+                messages.create("demo-2026")
+                save_layout_settings(root / "director-gui.json", {"messages_enabled": True})
             window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
                                     updates=updates,
                                     sounds=build_sounds(root, broadcaster, args.sounds),
-                                    announcement_log=log)
+                                    announcement_log=log, messages=messages)
             if args.width:
                 window.resize(args.width, 900)
             window.show()
@@ -635,6 +645,10 @@ def main() -> None:
                 show_text(window, args.text)
             if args.page == "logs":
                 show_logs(window, args.logs)
+            if args.page == "messages" and args.messages in ("wrong", "open"):
+                page = window.messages_page
+                page.password.setText("demo-2026" if args.messages == "open" else "λάθος-κωδ")
+                page.try_unlock()
             if args.order != "none":
                 show_order(window, args.order)
             if args.page == "security" and args.tab == "certificates":
