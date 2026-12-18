@@ -8,7 +8,9 @@ Mockups: project files minimata/v1–v5, docs/mockups/minimata-*.png (αποφά
 - την καρτέλα «Ρυθμίσεις» με την αλλαγή κωδικού σελίδας·
 - την κάρτα «Μηνύματα» της Εμφάνισης (ενεργοποίηση ορίζει κωδικό, απενεργοποίηση τον ζητά).
 
-Οι υπόλοιπες καρτέλες (Αναφορές, Συζητήσεις, Έγγραφα, Μαθητές, Εκπαιδευτικοί) μπαίνουν
+2ο κομμάτι: η καρτέλα «Εκπαιδευτικοί» (``director/qt_teachers.py``).
+
+Οι υπόλοιπες καρτέλες (Αναφορές, Συζητήσεις, Έγγραφα, Μαθητές) μπαίνουν
 στη σειρά :data:`TAB_ORDER` όταν υλοποιηθούν, η καθεμιά στο δικό της PR.
 """
 from __future__ import annotations
@@ -23,6 +25,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLa
 from director.messages_store import (MessagesError, MessagesStore, TEXT_WRONG, WrongPassword,
                                      password_problem, MIN_PASSWORD)
 from director.qt_gui import fit_tab_text, px
+from director.qt_teachers import TeachersPanel
+from director.teachers import Teachers
 from director.qt_maintenance import (KeyValues, _Busy, _Dialog, _button, _card, _eye_action,
                                      _label, _line_edit, _scroll, align_kv_labels)
 from shared.ui import icons, theme
@@ -221,7 +225,9 @@ class MessagesPage(QWidget):
         self.dialog_hook = dialog_hook
         self.lock_seconds = lock_seconds
         self.last_activity = clock()
-        self.tab_names = [TAB_SETTINGS]   # υλοποιημένες καρτέλες, με τη σειρά του TAB_ORDER
+        # Υλοποιημένες καρτέλες, με τη σειρά του TAB_ORDER.
+        self.tab_names = [TAB_TEACHERS, TAB_SETTINGS]
+        self.teachers = Teachers(store)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.views = QStackedWidget()
@@ -302,6 +308,8 @@ class MessagesPage(QWidget):
         column.addLayout(tabs)
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
+        self.teachers_panel = TeachersPanel(self.teachers, self._show)
+        self.stack.addWidget(_scroll(self.teachers_panel))
         self.stack.addWidget(_scroll(self._build_settings()))
         self.show_tab(self.tab_names[0])
         return page
@@ -341,6 +349,8 @@ class MessagesPage(QWidget):
         for key, button in self.tab_buttons.items():
             button.setChecked(key == name)
         self.stack.setCurrentIndex(self.tab_names.index(name))
+        if name == TAB_TEACHERS:
+            self.teachers_panel.refresh()
         if name == TAB_SETTINGS:
             self.facts.set("changed", _date(self.store.password_changed()))
 

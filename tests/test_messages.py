@@ -426,7 +426,9 @@ class QtTests(unittest.TestCase):
         page.unlock_button.click()
         self.assertFalse(page.locked)
         self.assertEqual(page.password.text(), "")
-        self.assertEqual(page.current_tab, qm.TAB_SETTINGS)
+        # Πρώτη υλοποιημένη καρτέλα κατά TAB_ORDER: «Εκπαιδευτικοί» (2ο κομμάτι).
+        self.assertEqual(page.current_tab, qm.TAB_TEACHERS)
+        page.show_tab(qm.TAB_SETTINGS)
         self.assertNotEqual(page.facts.values["changed"].text(), "—")
 
     def test_idle_lock_after_four_minutes_and_activity_resets(self):

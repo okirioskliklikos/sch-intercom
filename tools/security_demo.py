@@ -547,6 +547,43 @@ def show_order(window, mode: str) -> None:
             window.refresh()
 
 
+
+#: Φανταστικά ονόματα επίδειξης (όπως στα mockups minimata)· ποτέ πραγματικά δεδομένα.
+DEMO_TEACHERS = [
+    ("Αθανασίου", "Ελένη", "Α1", (0, "08:12", "Α1", "Board1")),
+    ("Βασιλείου", "Γιώργος", "Α2", (0, "08:20", "Α2", "Board1")),
+    ("Γεωργίου", "Μαρία", "Β1", (1, "12:41", "Β1", "Board1")),
+    ("Δημητρίου", "Νίκος", "Β2", (0, "08:05", "Β2", "PC1")),
+    ("Ευαγγέλου", "Σοφία", "Γ1", (0, "09:47", "Γ1", "Board1")),
+    ("Ζαχαρίου", "Κώστας", "Γ2", (3, "13:10", "Γ2", "Board1")),
+    ("Ηλιοπούλου", "Άννα", "Δ1", (0, "08:31", "Δ1", "Board1")),
+    ("Θεοδώρου", "Παναγιώτης", "Δ2", (0, "08:02", "Δ2", "Laptop")),
+    ("Ιωάννου", "Κατερίνα", "Ε1", (1, "10:15", "Ε1", "Board1")),
+    ("Λαμπράκη", "Χριστίνα", "ΣΤ1", (0, "08:44", "ΣΤ1", "Board1")),
+    ("Μαυρίδης", "Αντώνης", "ΣΤ2", None),
+    ("Νικολάου", "Δήμητρα", "", (0, "11:03", "Εργαστήριο", "PC03")),
+    ("Οικονόμου", "Στέλιος", "", (4, "10:20", "Γυμναστήριο", "Laptop")),
+    ("Παππά", "Ιουλία", "", (28, "09:00", "Α1", "Board1")),
+]
+
+
+def seed_teachers(messages) -> None:
+    from datetime import datetime, timedelta
+    from director.teachers import Teachers, random_code, suggest_username
+    teachers = Teachers(messages)
+    for surname, first, section, login in DEMO_TEACHERS:
+        teacher = teachers.add(surname, first,
+                               suggest_username(first, surname, teachers.usernames()),
+                               section, random_code())
+        if login is not None:
+            days, clock, room, pc = login
+            hour, minute = (int(x) for x in clock.split(":"))
+            when = (datetime.now() - timedelta(days=days)).replace(hour=hour, minute=minute)
+            teachers.record_login(teacher.id, room, pc, when)
+        if surname == "Παππά":
+            teachers.set_active(teacher.id, False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--width", type=int, default=None, help="πλάτος παραθύρου")
@@ -564,10 +601,12 @@ def main() -> None:
                         help="5C3: και αιτήματα κλώνου / νέας ταυτότητας χωρίς κωδικό")
     parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
                         help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
-    parser.add_argument("--messages", choices=("off", "on", "locked", "wrong", "open"),
+    parser.add_argument("--messages", choices=("off", "on", "locked", "wrong", "open",
+                                               "teachers", "settings"),
                         default="off",
                         help="Μηνύματα: ανενεργά / ενεργά / κλειδωμένη σελίδα / λάθος κωδικός / "
-                             "ανοιχτή (καρτέλα Ρυθμίσεις)· κωδικός επίδειξης demo-2026")
+                             "ανοιχτή χωρίς εκπαιδευτικούς / Εκπαιδευτικοί με δεδομένα "
+                             "επίδειξης / καρτέλα Ρυθμίσεις· κωδικός επίδειξης demo-2026")
     parser.add_argument("--page", choices=("home", "rooms", "security", "settings", "logs",
                                            "messages"),
                         default="security")
@@ -624,6 +663,8 @@ def main() -> None:
             if args.messages != "off":
                 messages.create("demo-2026")
                 save_layout_settings(root / "director-gui.json", {"messages_enabled": True})
+                if args.messages == "teachers":
+                    seed_teachers(messages)
             window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
@@ -645,10 +686,12 @@ def main() -> None:
                 show_text(window, args.text)
             if args.page == "logs":
                 show_logs(window, args.logs)
-            if args.page == "messages" and args.messages in ("wrong", "open"):
+            if args.page == "messages" and args.messages not in ("off", "on", "locked"):
                 page = window.messages_page
-                page.password.setText("demo-2026" if args.messages == "open" else "λάθος-κωδ")
+                page.password.setText("λάθος-κωδ" if args.messages == "wrong" else "demo-2026")
                 page.try_unlock()
+                if args.messages == "settings":
+                    page.show_tab("Ρυθμίσεις")
             if args.order != "none":
                 show_order(window, args.order)
             if args.page == "security" and args.tab == "certificates":

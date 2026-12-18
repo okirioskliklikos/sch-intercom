@@ -47,6 +47,8 @@ OK_TEXT = "#16723a"
 ERROR_LIGHT = "#fff6f5"        # Δ: κουτί κωδικού που δεν έγινε δεκτός
 CODE_BOX_BG = "#f3f7fc"        # πλαίσιο μεγάλου κωδικού εγκατάστασης (mockup v3)
 CODE_BOX_BORDER = "#c9d8ec"
+TEXT_OFF = "#9aa3b0"           # απενεργοποιημένος λογαριασμός (Μηνύματα → Εκπαιδευτικοί)
+TAG_BORDER = "#b8c0cc"         # περίγραμμα ετικέτας «Απενεργοποιημένος»
 #: Κορδέλα «Φάσμα» στο παράθυρο ανακοίνωσης του Client (Ζωντανή ανακοίνωση Α3, demo 33).
 SPECTRUM = "#6f34c2"
 SPECTRUM_PARTICLES = "#7429db"
@@ -111,6 +113,8 @@ TOKENS: dict[str, str] = {
     "error_light": ERROR_LIGHT,
     "code_box_bg": CODE_BOX_BG,
     "code_box_border": CODE_BOX_BORDER,
+    "text_off": TEXT_OFF,
+    "tag_border": TAG_BORDER,
 }
 
 # Λευκό σε έγχρωμο φόντο (τικ, εικονίδιο μικροφώνου) δεν είναι token.
@@ -252,6 +256,7 @@ SLIDER_GROOVE = 4           # slider: γραμμή 4px, λαβή κύκλος 14
 SLIDER_HANDLE = 14
 DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
+TEACHER_DIALOG_WIDTH = 600  # Μηνύματα: «Νέος εκπαιδευτικός», «Νέος κωδικός» (mockup minimata v2)
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
 KV_GAP = 18                 # απόσταση ετικέτας–τιμής
 # «Πληροφορίες» (Client και Director, 6/12/2026, mockup eikonidia/plirofories).
@@ -408,6 +413,39 @@ QFrame#confirmBox QLabel {{
     font-size: {m.font_pt(FONT_SMALL)}pt;
 }}
 #closedNote {{
+    color: {TEXT_MUTED};
+}}
+#teacherRow:hover {{
+    background: {WINDOW_BG};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#tableHead {{
+    color: {TEXT_MUTED};
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#sectionPill {{
+    background: {PRIMARY_LIGHT};
+    color: {PRIMARY};
+    font-weight: 600;
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+    border-radius: {px(9)}px;
+    padding: {px(2)}px {px(10)}px;
+    min-height: {px(18)}px;
+}}
+#sectionNone {{
+    color: {TEXT_MUTED};
+}}
+#teacherRow[off="true"] QLabel {{
+    color: {TEXT_OFF};
+}}
+#offTag {{
+    color: {TEXT_MUTED};
+    border: 1px solid {TAG_BORDER};
+    border-radius: {px(7)}px;
+    padding: 0px {px(8)}px;
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#teacherRow[off="true"] #offTag {{
     color: {TEXT_MUTED};
 }}
 #lockCircle {{
