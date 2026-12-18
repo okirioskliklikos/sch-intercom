@@ -1016,7 +1016,9 @@ class SettingsPage(QWidget):
                  ui_scale: int | None = None, updates=None,
                  updates_options: dict | None = None, sounds=None,
                  sounds_options: dict | None = None,
-                 set_close_to_tray: Callable[[bool], None] | None = None, parent=None):
+                 set_close_to_tray: Callable[[bool], None] | None = None,
+                 messages=None, messages_enabled: bool = False,
+                 set_messages_enabled: Callable[[bool], None] | None = None, parent=None):
         super().__init__(parent)
         self.model = model
         self.start_restore = start_restore
@@ -1085,6 +1087,13 @@ class SettingsPage(QWidget):
             note.setWordWrap(True)
             tray_layout.addWidget(note)
             column.addWidget(tray_card)
+        self.messages_card = self.messages_check = None
+        if messages is not None and set_messages_enabled is not None:
+            # Διακόπτης όλης της υποδομής «Μηνύματα» (απόφαση χρήστη 18/12/2026).
+            from director.qt_messages import build_switch_card
+            self.messages_card, self.messages_check = build_switch_card(
+                messages, messages_enabled, set_messages_enabled, self._show, self)
+            column.addWidget(self.messages_card)
         column.addStretch(1)
         self.appearance_scroll = _scroll(appearance)
         self.stack.addWidget(self.appearance_scroll)

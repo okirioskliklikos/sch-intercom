@@ -410,6 +410,10 @@ QFrame#confirmBox QLabel {{
 #closedNote {{
     color: {TEXT_MUTED};
 }}
+#lockCircle {{
+    background: {PRIMARY_LIGHT};
+    border-radius: {px(26)}px;
+}}
 #roleValue {{
     font-weight: 600;
 }}
@@ -1212,7 +1216,7 @@ QDateEdit#field::drop-down {{
 #breadcrumb {{
     font-size: {m.font_pt():.1f}pt;
 }}
-QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #orderBody, #orderColumn, #maintenanceBody, #appearanceBody, #updatesBody,
+QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #orderBody, #orderColumn, #maintenanceBody, #appearanceBody, #messagesBody, #updatesBody,
 #soundsBody, #aboutBody, #scenariosBody, #editorBody {{
     background: transparent;
     border: none;

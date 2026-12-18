@@ -61,6 +61,7 @@ NAV_ITEMS = [
     ("home", "Κεντρική"),
     ("rooms", "Αίθουσες"),
     ("scenarios", "Σενάρια"),
+    ("messages", "Μηνύματα"),      # docs/anafores.md §7 (18/12/2026)· κρύβεται όταν είναι ανενεργά
     ("logs", "Ιστορικό"),
     ("security", "Ασφάλεια"),
     ("settings", "Ρυθμίσεις"),
@@ -519,6 +520,8 @@ def load_layout_settings(path: Path | None) -> dict:
         result["sounds_local"] = data["sounds_local"]
     if type(data.get("close_to_tray")) is bool:
         result["close_to_tray"] = data["close_to_tray"]
+    if type(data.get("messages_enabled")) is bool:  # Ρυθμίσεις → Εμφάνιση → «Μηνύματα»
+        result["messages_enabled"] = data["messages_enabled"]
     return result
 
 
@@ -630,8 +633,15 @@ class DirectorWindow(QMainWindow):
                  updates=None, updates_options: dict | None = None,
                  sounds=None, sounds_options: dict | None = None,
                  announcement_log=None, scenarios: dict | None = None,
-                 confirm=None):
+                 confirm=None, messages=None, messages_options: dict | None = None):
         super().__init__()
+        # Μηνύματα (director.messages_store.MessagesStore)· None = χωρίς σελίδα και διακόπτη.
+        self.messages = messages
+        self.messages_page = None
+        self._messages_options = dict(messages_options or {})
+        self.messages_enabled = (messages is not None and messages.exists()
+                                 and load_layout_settings(layout_settings).get(
+                                     "messages_enabled", False))
         # Σενάρια: {"store", "runner", "missing", ...} (ScenariosPage)· None = χωρίς σελίδα.
         self.scenarios = scenarios
         self.scenarios_page = None
@@ -764,6 +774,7 @@ class DirectorWindow(QMainWindow):
             if (key == "home" or (key in ("security", "rooms") and self.security is not None)
                     or (key == "logs" and self.announcement_log is not None)
                     or (key == "scenarios" and self.scenarios is not None)
+                    or (key == "messages" and self.messages is not None)
                     or (key == "settings" and self.maintenance is not None)):
                 button.setChecked(key == "home")
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -773,6 +784,8 @@ class DirectorWindow(QMainWindow):
                 button.setEnabled(False)
                 button.setToolTip("Δεν είναι ακόμη διαθέσιμο")
             self.nav_buttons[key] = button
+            if key == "messages":
+                button.setVisible(self.messages_enabled)
             layout.addWidget(button)
         layout.addStretch(1)
         self.quick_bar = None
@@ -889,6 +902,11 @@ class DirectorWindow(QMainWindow):
                                                 **options)
             self.pages.addWidget(self.scenarios_page)
             self.page_keys.append("scenarios")
+        if self.messages is not None:
+            from director.qt_messages import MessagesPage
+            self.messages_page = MessagesPage(self.messages, **self._messages_options)
+            self.pages.addWidget(self.messages_page)
+            self.page_keys.append("messages")
         if self.announcement_log is not None:
             from director.qt_logs import LogsPage
             changes = getattr(getattr(self.security, "trust", None), "changes", None)
@@ -928,6 +946,10 @@ class DirectorWindow(QMainWindow):
             options["sounds"] = self.sounds
             options["sounds_options"] = self._sounds_options
             options["set_close_to_tray"] = self.set_close_to_tray
+            if self.messages is not None:
+                options["messages"] = self.messages
+                options["messages_enabled"] = self.messages_enabled
+                options["set_messages_enabled"] = self.set_messages_enabled
             self.settings_page = SettingsPage(self.maintenance, start_restore=self.start_restore,
                                               restore_blocked=self.restore_blocked, **options)
             self.pages.addWidget(self.settings_page)
@@ -1027,7 +1049,7 @@ class DirectorWindow(QMainWindow):
 
     def show_page(self, key: str) -> None:
         """Εναλλαγή σελίδας από το μενού· η τρέχουσα μένει επιλεγμένη."""
-        if key not in self.page_keys:
+        if key not in self.page_keys or (key == "messages" and not self.messages_enabled):
             return
         for name, button in self.nav_buttons.items():
             button.setChecked(name == key)
@@ -1049,6 +1071,10 @@ class DirectorWindow(QMainWindow):
             self._security_refreshed = -math.inf
         elif key == "scenarios":
             self.scenarios_page.shown()
+        elif key == "messages":
+            from director.qt_messages import PAGE_TITLE as MESSAGES_TITLE
+            self.page_title.setText(MESSAGES_TITLE)
+            self.messages_page.shown()
         elif key == "logs":
             from director.qt_logs import PAGE_TITLE as LOGS_TITLE
             self.page_title.setText(LOGS_TITLE)
@@ -1060,6 +1086,16 @@ class DirectorWindow(QMainWindow):
         else:
             self.page_title.setText(PAGE_TITLE)
         self.refresh()
+
+    def set_messages_enabled(self, enabled: bool) -> None:
+        """Από τη Ρυθμίσεις → Εμφάνιση, αφού πέτυχε ο διάλογος κωδικού."""
+        self.messages_enabled = enabled
+        save_layout_settings(self._layout_settings, {"messages_enabled": enabled})
+        self.nav_buttons["messages"].setVisible(enabled)
+        if self.messages_page is not None:
+            self.messages_page.lock()
+        if not enabled and self.current_page == "messages":
+            self.show_page("home")
 
     def set_scenario_title(self, name: str | None) -> None:
         """Σενάρια: τίτλος σελίδας ή breadcrumb «Σενάρια > Όνομα» (κλικ → βιβλιοθήκη)."""
@@ -2049,6 +2085,18 @@ def release_window(window: QWidget) -> None:
         shiboken6.delete(window)
 
 
+def open_messages_store(folder: Path, layout_settings: Path | None):
+    """Μηνύματα στην εκκίνηση: κρυπτογραφημένο αρχείο δίπλα στο μητρώο. Αν είναι ενεργά,
+    η υπηρεσία ανοίγει με το κλειδί αυτού του υπολογιστή· η σελίδα μένει κλειδωμένη."""
+    from director.messages_store import MessagesStore
+    messages = MessagesStore(folder)
+    if load_layout_settings(layout_settings).get("messages_enabled", False):
+        if not messages.auto_unlock() and messages.exists():
+            print("[Manager] Μηνύματα: το αρχείο δεν άνοιξε με το κλειδί αυτού του "
+                  "υπολογιστή· ανοίγει με τον κωδικό στη σελίδα «Μηνύματα».", flush=True)
+    return messages
+
+
 class GuiRuntime:
     """Τα μέρη του Director με GUI: θύρα Clients, ανακάλυψη, εγγραφή, τελευταία σύνδεση.
 
@@ -2211,6 +2259,9 @@ class GuiRuntime:
                          **self.scenarios_options}
         options = {"stop_serving": self.stop_serving, "restart": self.request_restart,
                    **self.maintenance_options}
+        registry_file = getattr(args, "registry_file", None)
+        messages = (open_messages_store(Path(registry_file).parent, self.layout_settings)
+                    if registry_file is not None else None)
         self.window = DirectorWindow(
             self.broadcaster, self.microphone,
             server_up=lambda: self.controller.active if self.controller is not None else False,
@@ -2220,7 +2271,8 @@ class GuiRuntime:
             role=role, role_options=self.role_options,
             updates=updates_model, updates_options=self.updates_options,
             sounds=sounds_model, sounds_options=self.sounds_options,
-            announcement_log=self.announcement_log, scenarios=scenarios)
+            announcement_log=self.announcement_log, scenarios=scenarios,
+            messages=messages)
         if self.controller is not None:
             # Μόνο μήνυμα στην κονσόλα· στο παράθυρο τη σύγκρουση τη δείχνει η κόκκινη
             # ειδοποίηση και η επάνω μπάρα (όχι αναδυόμενα παράθυρα).

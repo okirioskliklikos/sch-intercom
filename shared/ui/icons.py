@@ -21,6 +21,9 @@ _PATHS = {
     "announcements": '<path d="M3 10v4h4l7 5V5L7 10z"/><path d="M18 8a5 5 0 0 1 0 8"/>',
     "scenarios": '<path d="M4 6h16M4 12h16M4 18h10"/>',
     "logs": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    # Μηνύματα (minimata/v1, 18/12/2026): συννεφάκι με δύο γραμμές.
+    "messages": ('<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/>'
+                 '<path d="M8 10h8M8 13h5"/>'),
     # Γρανάζι (απόφαση 22/11/2026, ui-style.md §4).
     "settings": ('<circle cx="12" cy="12" r="3"/>'
                  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83'
