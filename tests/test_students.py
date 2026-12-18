@@ -503,9 +503,12 @@ class PanelTests(_StoreCase):
             dialog.ok.click()
             seen["year"] = dialog.error.text()
             seen["default"] = dialog.year.text()
-            dialog.password.setText(DATA_PASSWORD)
-            dialog.ok.click()
             seen["password_cleared"] = dialog.password.text() == ""
+            # Χωρίς να ξαναγραφτεί ο κωδικός: ξαναχρησιμοποιείται το ανοιγμένο αρχείο.
+            opened = dialog.file
+            with mock.patch.object(si, "open_schapps", wraps=si.open_schapps) as spy:
+                dialog.ok.click()
+            seen["reused"] = (spy.call_count == 0, dialog.file is opened)
 
         def preview(dialog):
             seen["title"] = dialog.windowTitle()
@@ -517,6 +520,7 @@ class PanelTests(_StoreCase):
         self.assertIn("δεν έχει το σχολικό έτος 2019-2020", seen["year"])
         self.assertEqual(seen["default"], "2026-2027")
         self.assertTrue(seen["password_cleared"])
+        self.assertEqual(seen["reused"], (True, True))
         self.assertEqual(seen["title"], "Εισαγωγή μαθητών · 2026-2027")
         self.assertIn("Τμήμα Ένταξης", seen["warnings"])
         self.assertEqual(len(self.students.all()), 3)

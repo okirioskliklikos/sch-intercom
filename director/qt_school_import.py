@@ -209,6 +209,7 @@ class SchAppsDialog(_FileDialog):
         self.ok.clicked.connect(self.run)
         self.password.returnPressed.connect(self.run)
         self.file: si.SchAppsFile | None = None
+        self._opened = ""
         self.password.setFocus() if path else self.path.setFocus()
 
     def _set_years(self, years: list[str]) -> None:
@@ -225,15 +226,22 @@ class SchAppsDialog(_FileDialog):
         if not YEAR_RE.match(year):
             self.fail("Γράψτε το σχολικό έτος, π.χ. 2026-2027.")
             return
-        try:
-            with _Busy():
-                self.file = si.open_schapps(path, self.password.text())
-        except si.ImportProblem as exc:
-            self.fail(str(exc))
-            if isinstance(exc, si.WrongFilePassword):
-                self.password.selectAll()
-                self.password.setFocus()
-            return
+        if self.file is None or path != self._opened or self.password.text():
+            # Πρώτο άνοιγμα, άλλο αρχείο ή νέος κωδικός: αποκρυπτογράφηση.
+            # Αλλιώς ξαναχρησιμοποιείται το ήδη ανοιγμένο αρχείο (π.χ. μετά
+            # από διόρθωση του σχολικού έτους, χωρίς να ξαναζητηθεί κωδικός).
+            try:
+                with _Busy():
+                    self.file = si.open_schapps(path, self.password.text())
+            except si.ImportProblem as exc:
+                self.file = None
+                self._opened = ""
+                self.fail(str(exc))
+                if isinstance(exc, si.WrongFilePassword):
+                    self.password.selectAll()
+                    self.password.setFocus()
+                return
+            self._opened = path
         self.password.clear()   # ο κωδικός δεν χρειάζεται πια (τα δεδομένα είναι στη μνήμη)
         self._set_years(self.file.years)
         if year not in self.file.years:
