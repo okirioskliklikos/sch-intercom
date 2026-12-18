@@ -474,6 +474,38 @@ class LockClosesDialogsTests(unittest.TestCase):
         self.assertEqual(self.panel.last_dialog.code.text(), "")
         self.assertEqual(len(self.teachers.all()), 1)
 
+    def test_lock_closes_open_row_menu_and_its_actions_do_nothing(self):
+        """Το ⋮ (QMenu, όχι QDialog) κλείνει στο κλείδωμα· μια ενέργειά του που φτάνει μετά
+        (π.χ. καθυστερημένο κλικ) δεν ανοίγει διάλογο ούτε αλλάζει τίποτα."""
+        teacher = self.teachers.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1", CODE)
+        self.panel.refresh()
+        row = self.panel.row("eathanasiou")
+        menu = row.menu_button.menu()
+        state = {}
+
+        def while_open():
+            state["open"] = menu.isVisible()
+            self.idle_lock()
+            state["after_lock"] = menu.isVisible()
+            if menu.isVisible():          # μην κολλήσει το test αν δεν κλείσει
+                menu.close()
+        QTimer.singleShot(50, while_open)
+        row.menu_button.showMenu()        # μπλοκάρει όσο είναι ανοιχτό (όπως στο κλικ)
+        self.assertTrue(state["open"])
+        self.assertTrue(self.page.locked)
+        self.assertFalse(state["after_lock"])
+        before = self.panel.last_dialog
+        for name in ("edit", "code", "active", "delete"):
+            row.actions[name].trigger()
+        self.assertIs(self.panel.last_dialog, before)
+        self.assertEqual(self.teachers.get(teacher.id).active, True)
+        self.assertEqual(len(self.teachers.all()), 1)
+        self.assertFalse(self.panel.new())
+        self.assertFalse(self.panel.new_code(teacher.id))
+        self.assertFalse(self.panel.toggle_active(teacher.id))
+        self.assertFalse(self.panel.delete(teacher.id))
+        self.assertIsNotNone(self.teachers.authenticate("eathanasiou", CODE))
+
     def test_unlock_always_opens_first_tab(self):
         self.page.show_tab(qm.TAB_SETTINGS)
         self.page.lock()

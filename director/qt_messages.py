@@ -20,7 +20,7 @@ from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from director.messages_store import (MessagesError, MessagesStore, TEXT_WRONG, WrongPassword,
                                      password_problem, MIN_PASSWORD)
@@ -316,7 +316,8 @@ class MessagesPage(QWidget):
         column.addLayout(tabs)
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
-        self.teachers_panel = TeachersPanel(self.teachers, self._show)
+        self.teachers_panel = TeachersPanel(self.teachers, self._show,
+                                            allowed=lambda: not self.locked)
         self.stack.addWidget(_scroll(self.teachers_panel))
         self.stack.addWidget(_scroll(self._build_settings()))
         self.show_tab(self.tab_names[0])
@@ -389,6 +390,11 @@ class MessagesPage(QWidget):
                 edit.clear()
             if dialog.isVisible():
                 dialog.reject()
+        # Και τα αναδυόμενα μενού ⋮ (QMenu, όχι QDialog): κλείνουν, ώστε καμία ενέργειά τους
+        # να μη γίνει μετά το κλείδωμα. Οι ενέργειες ελέγχουν επιπλέον ``locked``.
+        for menu in self.findChildren(QMenu):
+            if menu.isVisible():
+                menu.close()
 
     def try_unlock(self) -> bool:
         try:

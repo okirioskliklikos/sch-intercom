@@ -359,9 +359,13 @@ class TeachersPanel(QWidget):
     """Κάρτα με τον πίνακα (ή την κενή κατάσταση) και τα κουμπιά."""
 
     def __init__(self, teachers: Teachers, show: Callable[[QDialog], int],
-                 now: Callable[[], datetime] = datetime.now, parent=None):
+                 now: Callable[[], datetime] = datetime.now,
+                 allowed: Callable[[], bool] = lambda: True, parent=None):
         super().__init__(parent)
         self.teachers = teachers
+        #: False όσο η σελίδα είναι κλειδωμένη: καμία ενέργεια (π.χ. από μενού ⋮ που
+        #: έμεινε ανοιχτό ή καθυστερημένο κλικ) δεν ανοίγει διάλογο ούτε αλλάζει δεδομένα.
+        self.allowed = allowed
         self.show_dialog = show
         self.now = now
         self.rows: list[TeacherRow] = []
@@ -456,20 +460,30 @@ class TeachersPanel(QWidget):
         return accepted
 
     def new(self) -> bool:
+        if not self.allowed():
+            return False
         return self._run(TeacherDialog(self.teachers, confirm=self.show_dialog, parent=self))
 
     def edit(self, teacher_id: str) -> bool:
+        if not self.allowed():
+            return False
         return self._run(TeacherDialog(self.teachers, self.teachers.get(teacher_id),
                                        confirm=self.show_dialog, parent=self))
 
     def new_code(self, teacher_id: str) -> bool:
+        if not self.allowed():
+            return False
         return self._run(CodeDialog(self.teachers, self.teachers.get(teacher_id), self))
 
     def delete(self, teacher_id: str) -> bool:
+        if not self.allowed():
+            return False
         return self._run(DeleteDialog(self.teachers, self.teachers.get(teacher_id), self))
 
     def toggle_active(self, teacher_id: str) -> bool:
         """Απενεργοποίηση/Ενεργοποίηση από το ⋮· αν δεν αποθηκευτεί, μήνυμα σφάλματος."""
+        if not self.allowed():
+            return False
         active = next((row.teacher.active for row in self.rows
                        if row.teacher.id == teacher_id), True)
         try:
