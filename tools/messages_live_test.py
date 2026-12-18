@@ -196,9 +196,10 @@ class LiveTest:
     def s05_unlock(self):
         opened = self.unlock(PASSWORD)
         page = self.window.messages_page
-        return opened and page.current_tab == "Ρυθμίσεις" and page.password.text() == "", \
-            f"καρτέλα «{page.current_tab}», τελευταία αλλαγή " \
-            f"{page.facts.values['changed'].text()}"
+        tab = page.current_tab
+        page.show_tab("Ρυθμίσεις")
+        return opened and tab == "Εκπαιδευτικοί" and page.password.text() == "", \
+            f"καρτέλα «{tab}», τελευταία αλλαγή {page.facts.values['changed'].text()}"
 
     def s06_idle_lock(self):
         from PySide6.QtCore import QEvent, QPointF, Qt
@@ -308,7 +309,9 @@ class LiveTest:
         self.settle(12)
         for name, prepare in (("minimata-emfanisi", lambda: None),
                               ("minimata-kleidomeno", lambda: self.page().lock()),
-                              ("minimata-rythmiseis", lambda: self.unlock(NEW_PASSWORD))):
+                              ("minimata-rythmiseis", lambda: (
+                                  self.unlock(NEW_PASSWORD),
+                                  self.window.messages_page.show_tab("Ρυθμίσεις")))):
             prepare()
             self.settle(12)
             path = screens / f"{name}.png"
