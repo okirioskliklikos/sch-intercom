@@ -62,6 +62,7 @@ from client import status as st  # noqa: E402
 from tests.test_sounds import long_mp3  # noqa: E402
 from tools import school_graphics_samples as samples  # noqa: E402
 from tools.chime_live_test import now_us  # noqa: E402
+from tools.field_test import disable_quick_edit  # noqa: E402
 from tools.mtls_live_test import ROOT, child_env  # noqa: E402
 from tools.popup_live_test import LiveTest, announcement_cpu  # noqa: E402
 from tools.scenarios_live_test import WindowDevice  # noqa: E402
@@ -285,8 +286,11 @@ def _windows_info() -> dict:
     try:
         done = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
+             # UTF-8 έξοδος (αλλιώς ελληνικά «????»)· ημερομηνία ως κείμενο (αλλιώς «/Date(…)»)
+             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
              "Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, "
-             "DriverDate, VideoModeDescription | ConvertTo-Json -Compress"],
+             "@{n='DriverDate'; e={if ($_.DriverDate) {$_.DriverDate.ToString('yyyy-MM-dd')}}}, "
+             "VideoModeDescription | ConvertTo-Json -Compress"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             creationflags=0x08000000)
         data = json.loads(done.stdout or "null")
@@ -949,6 +953,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-software-gl", action="store_true",
                         help="μόνο χωρίς κάρτα γραφικών (Xvfb): το llvmpipe μετρά κανονικά")
     args = parser.parse_args(argv)
+    # Ένα κλικ στην κονσόλα (QuickEdit, τίτλος «Επιλογή») πάγωνε τη μέτρηση (VM 16/12/2026).
+    disable_quick_edit()
     if not WINDOWS and not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         parser.exit(2, "Χρειάζεται οθόνη (OpenGL): τρέξτε tools/school_graphics_test.sh "
                        "(ανοίγει Xvfb) ή ορίστε DISPLAY.\n")
