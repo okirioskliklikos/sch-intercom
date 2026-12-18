@@ -48,6 +48,8 @@ MIN_PASSWORD = 8
 TEXT_SHORT = f"Ο κωδικός θέλει τουλάχιστον {MIN_PASSWORD} χαρακτήρες."
 TEXT_MISMATCH = "Οι δύο κωδικοί δεν είναι ίδιοι."
 TEXT_WRONG = "Λάθος κωδικός"
+TEXT_DAMAGED = "Το αρχείο Μηνυμάτων είναι κατεστραμμένο"
+KEY_BYTES = 32
 
 
 class MessagesError(Exception):
@@ -150,26 +152,43 @@ class MessagesStore:
         return self._key is not None
 
     # --- ανάγνωση/εγγραφή ----------------------------------------------------
-    def _read(self) -> tuple[dict, bytes, bytes]:
+    def _read(self) -> tuple[dict, bytes, bytes, bytes]:
+        """Κεφαλίδα, salt, nonce, κρυπτογράφημα· ελέγχει τη μορφή πριν από κάθε χρήση.
+
+        Κάθε πρόβλημα του αρχείου γίνεται :class:`MessagesError`, ώστε τα Μηνύματα να
+        μένουν κλειδωμένα και ο Manager να ξεκινά κανονικά (κατεστραμμένο αρχείο)."""
         try:
             outer = json.loads(self.path.read_text(encoding="utf-8"))
-            header = outer["header"]
-            if header.get("format") != FORMAT or header.get("version") != VERSION:
-                raise MessagesError("Άγνωστη μορφή αρχείου Μηνυμάτων")
-            kdf = header["kdf"]
-            if kdf.get("name") != "PBKDF2-SHA256" or not isinstance(kdf.get("iterations"), int) \
-                    or kdf["iterations"] < 100_000:
-                raise MessagesError("Άγνωστη μορφή αρχείου Μηνυμάτων")
-            return header, _unb64(outer["nonce"]), _unb64(outer["data"])
-        except MessagesError:
-            raise
         except FileNotFoundError as exc:
             raise MessagesError("Δεν υπάρχει αρχείο Μηνυμάτων") from exc
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise MessagesError("Το αρχείο Μηνυμάτων είναι κατεστραμμένο") from exc
+        except (OSError, ValueError) as exc:
+            raise MessagesError(TEXT_DAMAGED) from exc
+        try:
+            header = outer["header"]
+            if not isinstance(header, dict) or header.get("format") != FORMAT \
+                    or header.get("version") != VERSION:
+                raise MessagesError("Άγνωστη μορφή αρχείου Μηνυμάτων")
+            kdf = header.get("kdf")
+            if not isinstance(kdf, dict) or kdf.get("name") != "PBKDF2-SHA256" \
+                    or type(kdf.get("iterations")) is not int \
+                    or not 100_000 <= kdf["iterations"] <= 10_000_000 \
+                    or header.get("cipher") != "AES-256-GCM":
+                raise MessagesError("Άγνωστη μορφή αρχείου Μηνυμάτων")
+            salt = _unb64(kdf.get("salt"))
+            nonce = _unb64(outer["nonce"])
+            data = _unb64(outer["data"])
+        except MessagesError:
+            raise
+        except (ValueError, KeyError, TypeError) as exc:
+            raise MessagesError(TEXT_DAMAGED) from exc
+        if len(salt) < 8 or len(nonce) != NONCE_BYTES or len(data) < 16:
+            raise MessagesError(TEXT_DAMAGED)
+        return header, salt, nonce, data
 
     def _decrypt(self, key: bytes) -> tuple[dict, dict]:
-        header, nonce, data = self._read()
+        if not isinstance(key, bytes) or len(key) != KEY_BYTES:
+            raise MessagesError("Το κλειδί Μηνυμάτων είναι κατεστραμμένο")
+        header, _salt, nonce, data = self._read()
         try:
             plain = AESGCM(key).decrypt(nonce, data, _aad(header))
         except InvalidTag as exc:
@@ -177,12 +196,13 @@ class MessagesStore:
         try:
             content = json.loads(plain.decode("utf-8"))
         except ValueError as exc:
-            raise MessagesError("Το αρχείο Μηνυμάτων είναι κατεστραμμένο") from exc
+            raise MessagesError(TEXT_DAMAGED) from exc
+        if not isinstance(content, dict):
+            raise MessagesError(TEXT_DAMAGED)
         return header, content
 
     def _key_for(self, password: str) -> tuple[bytes, dict]:
-        header, _nonce, _data = self._read()
-        salt = _unb64(header["kdf"]["salt"])
+        header, salt, _nonce, _data = self._read()
         return derive_key(password, salt, header["kdf"]["iterations"]), header
 
     def _write(self, key: bytes, header: dict, content: dict) -> None:
@@ -210,7 +230,12 @@ class MessagesStore:
         header = _header(salt, ITERATIONS)
         key = derive_key(password, salt)
         self._write(key, header, empty_data())
-        self._remember(key)
+        try:
+            self._remember(key)
+        except BaseException:
+            # Χωρίς αποθηκευμένο κλειδί δεν μένει μισό αρχείο: η ενεργοποίηση αποτυγχάνει όλη.
+            self.path.unlink(missing_ok=True)
+            raise
         self._key, self._header = key, header
 
     def check_password(self, password: str) -> bool:
@@ -236,7 +261,7 @@ class MessagesStore:
         try:
             key = _unprotect(self.key_path.read_bytes())
             header, _content = self._decrypt(key)
-        except (OSError, MessagesError):
+        except Exception:  # noqa: BLE001 - κομμένο κλειδί/DPAPI/αρχείο: κλειδωμένα, όχι crash
             return False
         self._key, self._header = key, header
         return True
@@ -268,8 +293,29 @@ class MessagesStore:
         salt = secrets.token_bytes(SALT_BYTES)
         header = _header(salt, ITERATIONS)
         new_key = derive_key(new, salt)
+        protected = _protect(new_key)      # αν αποτύχει (DPAPI), δεν έχει αλλάξει τίποτα
+        try:
+            previous = self.path.read_bytes()
+        except OSError as exc:
+            raise MessagesError(TEXT_DAMAGED) from exc
         self._write(new_key, header, content)
-        self._remember(new_key)
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            _write_atomic(self.key_path, protected, private=True)
+        except BaseException as exc:
+            # Επαναφορά: το αρχείο ξαναπαίρνει τον παλιό κωδικό (το κλειδί δεν άλλαξε,
+            # η εγγραφή του είναι ατομική), άρα αρχείο, κλειδί και μνήμη μένουν συνεπή.
+            try:
+                _write_atomic(self.path, previous)
+            except BaseException:
+                # Δεν έγινε ούτε επαναφορά: ισχύει ο νέος κωδικός· η μνήμη τον ακολουθεί,
+                # ώστε η υπηρεσία να συνεχίζει. Το κλειδί του υπολογιστή μένει παλιό, άρα
+                # στην επόμενη εκκίνηση η σελίδα ζητά τον (νέο) κωδικό.
+                self._key, self._header = new_key, header
+                raise MessagesError(
+                    "Ο κωδικός άλλαξε, αλλά το κλειδί αυτού του υπολογιστή δεν "
+                    "αποθηκεύτηκε. Μετά την επανεκκίνηση ανοίξτε με τον νέο κωδικό.") from exc
+            raise
         self._key, self._header = new_key, header
 
     def password_changed(self) -> datetime | None:

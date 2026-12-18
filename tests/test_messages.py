@@ -93,7 +93,7 @@ class StoreTests(unittest.TestCase):
         store = MessagesStore(self.folder / "b")
         store.create(PASSWORD)
         outer = json.loads(store.path.read_text())
-        outer["header"]["cipher"] = "AES-256-GCM "   # αλλαγή στο associated data
+        outer["header"]["note"] = "x"                # αλλαγή στο associated data
         store.path.write_text(json.dumps(outer))
         self.assertFalse(store.check_password(PASSWORD))
 
@@ -110,6 +110,128 @@ class StoreTests(unittest.TestCase):
         self.store.path.write_text(json.dumps(outer))
         with self.assertRaises(MessagesError):
             self.store.check_password(PASSWORD)
+
+    def test_damaged_file_variants_fail_safely(self):
+        """Αλλοιωμένη κεφαλίδα, άκυρο nonce/salt, λάθος τύποι: MessagesError, ποτέ crash."""
+        self.store.create(PASSWORD)
+        good = json.loads(self.store.path.read_text())
+
+        def variants():
+            yield {"header": "x", "nonce": good["nonce"], "data": good["data"]}
+            yield {**good, "header": {**good["header"], "kdf": "x"}}
+            yield {**good, "header": {**good["header"], "kdf": {**good["header"]["kdf"],
+                                                               "salt": "!!"}}}
+            yield {**good, "header": {**good["header"], "kdf": {**good["header"]["kdf"],
+                                                               "salt": 5}}}
+            yield {**good, "header": {**good["header"], "kdf": {**good["header"]["kdf"],
+                                                               "iterations": True}}}
+            yield {**good, "header": {**good["header"], "cipher": "other"}}
+            yield {**good, "nonce": base64.b64encode(b"123").decode()}
+            yield {**good, "nonce": ""}
+            yield {**good, "data": base64.b64encode(b"short").decode()}
+            yield {**good, "data": None}
+            yield ["not", "an", "object"]
+            yield {"header": good["header"]}
+
+        for outer in variants():
+            with self.subTest(outer=str(outer)[:60]):
+                self.store.path.write_text(json.dumps(outer))
+                with self.assertRaises(MessagesError):
+                    self.store.check_password(PASSWORD)
+                other = MessagesStore(self.folder)
+                self.assertFalse(other.auto_unlock())
+                self.assertFalse(other.unlocked)
+        self.store.path.write_bytes(b"\xff\xfe garbage")
+        with self.assertRaises(MessagesError):
+            self.store.check_password(PASSWORD)
+        self.assertFalse(MessagesStore(self.folder).auto_unlock())
+
+    def test_truncated_or_bad_key_file_keeps_locked(self):
+        self.store.create(PASSWORD)
+        for stored in (self.store.key_path.read_bytes()[:7], b"", b"x" * 40):
+            with self.subTest(size=len(stored)):
+                self.store.key_path.write_bytes(stored)
+                other = MessagesStore(self.folder)
+                self.assertFalse(other.auto_unlock())
+                self.assertFalse(other.unlocked)
+        with mock.patch.object(ms, "_unprotect", side_effect=RuntimeError("dpapi")):
+            self.assertFalse(MessagesStore(self.folder).auto_unlock())
+        other = MessagesStore(self.folder)
+        other.unlock(PASSWORD)                       # ο κωδικός ξαναγράφει σωστό κλειδί
+        self.assertTrue(MessagesStore(self.folder).auto_unlock())
+
+    def test_startup_with_damaged_files_does_not_crash(self):
+        from director.qt_gui import open_messages_store
+        self.store.create(PASSWORD)
+        settings = self.folder / "director-gui.json"
+        settings.write_text(json.dumps({"messages_enabled": True}))
+        self.store.key_path.write_bytes(b"cut")
+        outer = json.loads(self.store.path.read_text())
+        outer["nonce"] = "AAAA"
+        self.store.path.write_text(json.dumps(outer))
+        store = open_messages_store(self.folder, settings)
+        self.assertFalse(store.unlocked)
+
+    def test_change_password_rolls_back_when_key_write_fails(self):
+        self.store.create(PASSWORD)
+        before_data = self.store.path.read_bytes()
+        before_key = self.store.key_path.read_bytes()
+        real = ms._write_atomic
+
+        def failing(path, content, *, private=False):
+            if path == self.store.key_path:
+                raise OSError("disk full")
+            return real(path, content, private=private)
+
+        with mock.patch.object(ms, "_write_atomic", failing):
+            with self.assertRaises(OSError):
+                self.store.change_password(PASSWORD, "another-pass")
+        self.assertEqual(self.store.path.read_bytes(), before_data)
+        self.assertEqual(self.store.key_path.read_bytes(), before_key)
+        self.assertTrue(self.store.check_password(PASSWORD))
+        self.assertFalse(self.store.check_password("another-pass"))
+        self.store.load()                             # η μνήμη ταιριάζει με το αρχείο
+        self.assertTrue(MessagesStore(self.folder).auto_unlock())
+
+    def test_change_password_when_rollback_also_fails_follows_new_password(self):
+        self.store.create(PASSWORD)
+        real = ms._write_atomic
+        state = {"data_writes": 0}
+
+        def failing(path, content, *, private=False):
+            if path == self.store.key_path:
+                raise OSError("disk full")
+            state["data_writes"] += 1
+            if state["data_writes"] > 1:
+                raise OSError("still full")
+            return real(path, content, private=private)
+
+        with mock.patch.object(ms, "_write_atomic", failing):
+            with self.assertRaises(MessagesError):
+                self.store.change_password(PASSWORD, "another-pass")
+        self.assertTrue(self.store.check_password("another-pass"))
+        self.store.load()                             # η μνήμη ακολουθεί το αρχείο
+        self.assertFalse(MessagesStore(self.folder).auto_unlock())
+        other = MessagesStore(self.folder)
+        other.unlock("another-pass")
+        self.assertTrue(MessagesStore(self.folder).auto_unlock())
+
+    def test_change_password_dpapi_failure_changes_nothing(self):
+        self.store.create(PASSWORD)
+        before = self.store.path.read_bytes()
+        with mock.patch.object(ms, "_protect", side_effect=OSError("dpapi")):
+            with self.assertRaises(OSError):
+                self.store.change_password(PASSWORD, "another-pass")
+        self.assertEqual(self.store.path.read_bytes(), before)
+        self.store.load()
+
+    def test_create_rolls_back_when_key_write_fails(self):
+        with mock.patch.object(MessagesStore, "_remember", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.store.create(PASSWORD)
+        self.assertFalse(self.store.exists())
+        self.assertFalse(self.store.unlocked)
+        self.store.create(PASSWORD)
 
     def test_change_password(self):
         self.store.create(PASSWORD)
