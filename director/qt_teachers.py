@@ -95,6 +95,7 @@ class TeacherDialog(_ErrorDialog):
         self.teacher = teacher
         self.confirm = confirm
         self.result_teacher: Teacher | None = None
+        self.cancelled = False
         self.surname = _line_edit()
         self.first_name = _line_edit()
         self.username = _line_edit()
@@ -144,6 +145,10 @@ class TeacherDialog(_ErrorDialog):
         self.ok.clicked.connect(self.run)
         self.surname.setFocus()
 
+    def reject(self) -> None:
+        self.cancelled = True      # π.χ. κλείδωμα της σελίδας όσο ήταν ανοιχτή η ερώτηση
+        super().reject()
+
     def _suggest(self, _text: str = "") -> None:
         if self._auto_username:
             self.username.setText(suggest_username(self.first_name.text(), self.surname.text(),
@@ -167,8 +172,8 @@ class TeacherDialog(_ErrorDialog):
         if holder is not None and self.confirm is not None:
             question = SectionTakenDialog(section, holder, self)
             self.last_confirm = question
-            if self.confirm(question) != QDialog.DialogCode.Accepted:
-                return
+            if self.confirm(question) != QDialog.DialogCode.Accepted or self.cancelled:
+                return      # «Άκυρο» ή η σελίδα κλείδωσε όσο ήταν ανοιχτή η ερώτηση
         try:
             with _Busy():
                 if self.teacher is None:
@@ -260,6 +265,24 @@ class DeleteDialog(_ErrorDialog):
             self.fail(str(exc))
             return
         self.accept()
+
+
+class ErrorDialog(_Dialog):
+    """Αποτυχία ενέργειας χωρίς δικό της διάλογο (π.χ. αποθήκευση στην απενεργοποίηση)."""
+
+    def __init__(self, title: str, text: str, parent=None):
+        super().__init__(title, parent)
+        message = _label(f"Δεν έγινε η αλλαγή: {text}", "warnText")
+        message.setWordWrap(True)
+        self.body.addWidget(message)
+        self.message = message
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.ok = _button("Εντάξει", "primaryAction")
+        self.ok.clicked.connect(self.accept)
+        row.addWidget(self.ok)
+        self.body.addSpacing(px(4))
+        self.body.addLayout(row)
 
 
 def _columns(layout: QHBoxLayout, name: QWidget, username: QWidget, section: QWidget,
@@ -445,11 +468,21 @@ class TeachersPanel(QWidget):
     def delete(self, teacher_id: str) -> bool:
         return self._run(DeleteDialog(self.teachers, self.teachers.get(teacher_id), self))
 
-    def toggle_active(self, teacher_id: str) -> None:
-        teacher = self.teachers.get(teacher_id)
-        self.teachers.set_active(teacher_id, not teacher.active)
+    def toggle_active(self, teacher_id: str) -> bool:
+        """Απενεργοποίηση/Ενεργοποίηση από το ⋮· αν δεν αποθηκευτεί, μήνυμα σφάλματος."""
+        active = next((row.teacher.active for row in self.rows
+                       if row.teacher.id == teacher_id), True)
+        try:
+            self.teachers.set_active(teacher_id, not active)
+        except (MessagesError, OSError) as exc:
+            self.refresh()
+            self.last_dialog = ErrorDialog("Απενεργοποίηση" if active else "Ενεργοποίηση",
+                                           str(exc), self)
+            self.show_dialog(self.last_dialog)
+            return False
         self.refresh()
+        return True
 
 
 __all__ = ["TeachersPanel", "TeacherDialog", "CodeDialog", "DeleteDialog",
-           "SectionTakenDialog", "TITLE"]
+           "SectionTakenDialog", "ErrorDialog", "TITLE"]

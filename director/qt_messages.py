@@ -20,7 +20,7 @@ from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from director.messages_store import (MessagesError, MessagesStore, TEXT_WRONG, WrongPassword,
                                      password_problem, MIN_PASSWORD)
@@ -199,6 +199,14 @@ class ChangePasswordDialog(_PasswordDialog):
         self.accept()
 
 
+def _depth(widget: QWidget) -> int:
+    depth = 0
+    while widget.parentWidget() is not None:
+        widget = widget.parentWidget()
+        depth += 1
+    return depth
+
+
 class _ActivityFilter(QObject):
     """Κάθε κίνηση ή πλήκτρο στην εφαρμογή μετρά ως δραστηριότητα (κλείδωμα 4 λεπτών)."""
 
@@ -364,9 +372,23 @@ class MessagesPage(QWidget):
         return self.views.currentIndex() == 0
 
     def lock(self) -> None:
+        self.close_dialogs()
         self.password.clear()
         self.error.hide()
         self.views.setCurrentIndex(0)
+
+    def close_dialogs(self) -> None:
+        """Κλείδωμα: κάθε διάλογος της σελίδας (και οι ένθετοι, π.χ. η επιβεβαίωση τμήματος
+        μέσα στην «Επεξεργασία») ακυρώνεται και τα πεδία του αδειάζουν, ώστε ένας ανοιχτός
+        «Νέος κωδικός» να μη μένει διαθέσιμος μετά τα 4 λεπτά."""
+        dialogs = self.findChildren(QDialog)
+        # Πρώτα οι πιο εσωτερικοί: το exec() του ένθετου τελειώνει πριν από του γονέα του.
+        dialogs.sort(key=_depth, reverse=True)
+        for dialog in dialogs:
+            for edit in dialog.findChildren(QLineEdit):
+                edit.clear()
+            if dialog.isVisible():
+                dialog.reject()
 
     def try_unlock(self) -> bool:
         try:
@@ -389,7 +411,8 @@ class MessagesPage(QWidget):
         self.error.hide()
         self.touch()
         self.views.setCurrentIndex(1)
-        self.show_tab(self.current_tab)
+        # Πάντα η πρώτη καρτέλα (Εκπαιδευτικοί), όχι όποια ήταν ανοιχτή στο κλείδωμα.
+        self.show_tab(self.tab_names[0])
         return True
 
     def touch(self) -> None:

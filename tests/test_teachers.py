@@ -16,8 +16,10 @@ from director.teachers import Teachers  # noqa: E402
 
 QT_ERROR = None
 try:
-    from PySide6.QtWidgets import QDialog
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QDialog, QLineEdit
     from director.qt_gui import create_application
+    from director import qt_messages as qm
     from director import qt_teachers as qt
 except ImportError as exc:  # pragma: no cover
     QT_ERROR = exc
@@ -346,6 +348,138 @@ class PanelTests(unittest.TestCase):
         self.panel.row("elena").actions["delete"].trigger()
         self.assertEqual(self.teachers.all(), [])
         self.assertFalse(self.panel.empty.isHidden())
+
+    def test_toggle_active_save_error_is_shown(self):
+        self.teachers.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1", CODE)
+        self.panel.refresh()
+        with mock.patch.object(self.store, "save", side_effect=OSError("δίσκος γεμάτος")):
+            self.assertFalse(self.panel.toggle_active(self.panel.row("eathanasiou").teacher.id))
+        dialog = self.dialogs[-1]
+        self.assertIsInstance(dialog, qt.ErrorDialog)
+        self.assertIn("δίσκος γεμάτος", dialog.message.text())
+        self.assertEqual(self.panel.row("eathanasiou").property("off"), "false")
+        self.assertTrue(self.teachers.all()[0].active)
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@unittest.skipIf(QT_ERROR is not None, f"PySide6: {QT_ERROR}")
+class LockClosesDialogsTests(unittest.TestCase):
+    """Το αυτόματο κλείδωμα (4 λεπτά) ακυρώνει τους ανοιχτούς διαλόγους, και τους ένθετους,
+    και αδειάζει τα πεδία τους. Οι διάλογοι τρέχουν με πραγματικό exec()."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_application()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = MessagesStore(Path(tmp.name))
+        self.store.create(PASSWORD)
+        patch = _fast()
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.clock = _Clock()
+        self.page = qm.MessagesPage(self.store, clock=self.clock)
+        self.addCleanup(self.page.deleteLater)
+        self.page.resize(1100, 800)
+        self.page.show()
+        self.page.password.setText(PASSWORD)
+        self.assertTrue(self.page.try_unlock())
+        self.panel = self.page.teachers_panel
+        self.teachers = self.page.teachers
+        self.steps: list = []
+        self.seen: list = []
+
+    def later(self, *actions) -> None:
+        """Εκτελεί τις ενέργειες μία-μία, η καθεμιά μέσα στο exec() του τρέχοντος διαλόγου."""
+        self.steps = list(actions)
+
+        def tick():
+            modal = QApplication.activeModalWidget()
+            if not self.steps:
+                return
+            if modal is None or modal in self.seen:
+                QTimer.singleShot(10, tick)
+                return
+            self.seen.append(modal)
+            action = self.steps.pop(0)
+            if self.steps:      # πριν από την ενέργεια: μπορεί να ανοίξει ένθετο exec()
+                QTimer.singleShot(10, tick)
+            action(modal)
+        QTimer.singleShot(10, tick)
+
+    def idle_lock(self, _modal=None) -> None:
+        self.clock.now += qm.LOCK_SECONDS + 1
+        self.page.poll()
+
+    def test_lock_cancels_new_code_dialog_and_clears_code(self):
+        teacher = self.teachers.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1", CODE)
+        self.panel.refresh()
+        holder = {}
+
+        def look(dialog):
+            holder["code"] = dialog.code.text()
+            self.idle_lock()
+        self.later(look)
+        self.assertFalse(self.panel.new_code(teacher.id))
+        dialog = self.panel.last_dialog
+        self.assertTrue(self.page.locked)
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+        self.assertEqual(len(holder["code"]), 8)
+        self.assertEqual(dialog.code.text(), "")
+        # Ο κωδικός δεν άλλαξε.
+        self.assertIsNotNone(self.teachers.authenticate("eathanasiou", CODE))
+
+    def test_lock_cancels_nested_section_confirmation(self):
+        self.teachers.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1", CODE)
+        other = self.teachers.add("Βασιλείου", "Γιώργος", "gvasileiou", "", CODE)
+        self.panel.refresh()
+
+        def fill(dialog):
+            dialog.section.setText("Α1")
+            dialog.ok.click()       # ανοίγει την ένθετη επιβεβαίωση (δικό της exec)
+        self.later(fill, self.idle_lock)
+        self.assertFalse(self.panel.edit(other.id))
+        self.assertTrue(self.page.locked)
+        outer = self.panel.last_dialog
+        inner = outer.last_confirm
+        self.assertIsInstance(inner, qt.SectionTakenDialog)
+        for dialog in (outer, inner):
+            self.assertFalse(dialog.isVisible())
+            self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+        self.assertTrue(all(edit.text() == "" for edit in outer.findChildren(QLineEdit)))
+        by_name = {t.username: t.section for t in self.teachers.all()}
+        self.assertEqual(by_name, {"eathanasiou": "Α1", "gvasileiou": ""})
+
+    def test_lock_cancels_new_and_delete_dialogs(self):
+        teacher = self.teachers.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1", CODE)
+        self.panel.refresh()
+        self.later(self.idle_lock)
+        self.assertFalse(self.panel.delete(teacher.id))
+        self.assertTrue(self.page.locked)
+        self.assertEqual(len(self.teachers.all()), 1)
+        self.page.password.setText(PASSWORD)
+        self.page.try_unlock()
+        self.later(self.idle_lock)
+        self.assertFalse(self.panel.new())
+        self.assertEqual(self.panel.last_dialog.code.text(), "")
+        self.assertEqual(len(self.teachers.all()), 1)
+
+    def test_unlock_always_opens_first_tab(self):
+        self.page.show_tab(qm.TAB_SETTINGS)
+        self.page.lock()
+        self.page.password.setText(PASSWORD)
+        self.assertTrue(self.page.try_unlock())
+        self.assertEqual(self.page.current_tab, qm.TAB_TEACHERS)
 
 
 if __name__ == "__main__":
