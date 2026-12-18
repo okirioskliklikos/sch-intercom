@@ -253,10 +253,17 @@ class Teachers:
         return None
 
     def sections(self) -> list[str]:
-        """Τμήματα που έχουν ήδη εκπαιδευτικό (προτάσεις στο πεδίο «Τμήμα»)."""
+        """Προτάσεις στο πεδίο «Τμήμα»: τα τμήματα των μαθητών και όσα έχουν ήδη
+        εκπαιδευτικό, με τη σειρά των τάξεων (Α1 … ΣΤ2)."""
+        from director.students import Students, sort_sections
         found = {t.section for t in self.all() if t.section}
-        return sorted(found, key=lambda s: (sort_key(re.sub(r"\d", "", s)),
-                                            int(re.sub(r"\D", "", s) or 0), s))
+        return sort_sections(found | set(Students(self.store).sections()))
+
+    def sections_without_teacher(self) -> list[str]:
+        """Τμήματα με μαθητές χωρίς ενεργό εκπαιδευτικό («Τμήμα χωρίς εκπαιδευτικό»)."""
+        from director.students import Students, sort_sections
+        held = {t.section for t in self.all() if t.section and t.active}
+        return sort_sections(set(Students(self.store).sections()) - held)
 
     # --- έλεγχος στοιχείων --------------------------------------------------------
     def problem(self, surname: str, first_name: str, username: str, section: str,

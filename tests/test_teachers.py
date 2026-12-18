@@ -511,7 +511,7 @@ class LockClosesDialogsTests(unittest.TestCase):
         self.page.lock()
         self.page.password.setText(PASSWORD)
         self.assertTrue(self.page.try_unlock())
-        self.assertEqual(self.page.current_tab, qm.TAB_TEACHERS)
+        self.assertEqual(self.page.current_tab, qm.TAB_STUDENTS)
 
 
 if __name__ == "__main__":

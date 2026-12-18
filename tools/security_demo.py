@@ -567,6 +567,49 @@ DEMO_TEACHERS = [
 ]
 
 
+DEMO_SURNAMES = [("Αλεξίου", "Αλεξίου"), ("Βλάχος", "Βλάχου"), ("Γκίκας", "Γκίκα"),
+                 ("Δούκας", "Δούκα"), ("Ζαφειρίου", "Ζαφειρίου"), ("Κωνσταντινίδης",
+                 "Κωνσταντινίδου"), ("Λιάπης", "Λιάπη"), ("Μαργαρίτης", "Μαργαρίτη"),
+                 ("Μπακάλης", "Μπακάλη"), ("Ντόκος", "Ντόκου"), ("Ξανθόπουλος", "Ξανθοπούλου"),
+                 ("Παπαδάκης", "Παπαδάκη"), ("Πετράκης", "Πετράκη"), ("Ρήγας", "Ρήγα"),
+                 ("Σαββίδης", "Σαββίδου"), ("Σταμάτης", "Σταμάτη"), ("Τσακίρης", "Τσακίρη"),
+                 ("Φωτίου", "Φωτίου"), ("Χατζής", "Χατζή"), ("Ψαρράς", "Ψαρρά"),
+                 ("Ανδρέου", "Ανδρέου"), ("Καραλής", "Καραλή"), ("Μελάς", "Μελά"),
+                 ("Οικονόμου", "Οικονόμου")]
+DEMO_BOYS = ["Στέφανος", "Δημήτρης", "Γιάννης", "Παύλος", "Χρήστος", "Νίκος", "Λευτέρης",
+             "Βασίλης", "Άγγελος", "Μιχάλης", "Θοδωρής", "Πέτρος"]
+DEMO_GIRLS = ["Ιωάννα", "Φωτεινή", "Δανάη", "Βασιλική", "Νεφέλη", "Αγγελική", "Ζωή",
+              "Ελένη", "Μαρία", "Κατερίνα", "Σοφία", "Ειρήνη"]
+DEMO_SECTIONS = {"Α1": 21, "Α2": 20, "Β1": 23, "Β2": 22, "Γ1": 24, "Γ2": 23, "Δ1": 22,
+                 "Δ2": 21, "Ε1": 24, "Ε2": 23, "ΣΤ1": 22, "ΣΤ2": 21}
+
+
+def demo_students() -> list[tuple[str, str, str, str]]:
+    """Φανταστικοί μαθητές (επώνυμο, όνομα, τμήμα, ΑΜ) για demo και δοκιμές."""
+    result = []
+    am = 4810
+    for index, (section, count) in enumerate(DEMO_SECTIONS.items()):
+        for number in range(count):
+            boy = (number + index) % 2 == 0
+            male, female = DEMO_SURNAMES[(number * 5 + index * 7) % len(DEMO_SURNAMES)]
+            names = DEMO_BOYS if boy else DEMO_GIRLS
+            first = names[(number * 3 + index) % len(names)]
+            am += 37
+            result.append((male if boy else female, first, section, str(am)))
+    return result
+
+
+def seed_students(messages) -> None:
+    from datetime import datetime, timedelta
+    from director import school_import as si
+    from director.students import Students
+    source = si.Source(si.SOURCE_SCHAPPS, "", "2026-2027",
+                       students=[si.InStudent(*row) for row in demo_students()])
+    si.apply_students(messages, source, source.students, [], [],
+                      now=datetime.now() - timedelta(days=3))
+    assert Students(messages).all()
+
+
 def seed_teachers(messages) -> None:
     from datetime import datetime, timedelta
     from director.teachers import Teachers, random_code, suggest_username
@@ -602,10 +645,10 @@ def main() -> None:
     parser.add_argument("--chime", choices=("none", "start", "end"), default="none",
                         help="Α2: Κεντρική με ήχο έναρξης / λήξης σε εξέλιξη")
     parser.add_argument("--messages", choices=("off", "on", "locked", "wrong", "open",
-                                               "teachers", "settings"),
+                                               "teachers", "students", "settings"),
                         default="off",
                         help="Μηνύματα: ανενεργά / ενεργά / κλειδωμένη σελίδα / λάθος κωδικός / "
-                             "ανοιχτή χωρίς εκπαιδευτικούς / Εκπαιδευτικοί με δεδομένα "
+                             "ανοιχτή χωρίς δεδομένα / Εκπαιδευτικοί ή Μαθητές με δεδομένα "
                              "επίδειξης / καρτέλα Ρυθμίσεις· κωδικός επίδειξης demo-2026")
     parser.add_argument("--page", choices=("home", "rooms", "security", "settings", "logs",
                                            "messages"),
@@ -663,8 +706,9 @@ def main() -> None:
             if args.messages != "off":
                 messages.create("demo-2026")
                 save_layout_settings(root / "director-gui.json", {"messages_enabled": True})
-                if args.messages == "teachers":
+                if args.messages in ("teachers", "students"):
                     seed_teachers(messages)
+                    seed_students(messages)
             window = DirectorWindow(broadcaster, mic,
                                     security=model, maintenance=maintenance, role=role,
                                     layout_settings=root / "director-gui.json",
@@ -692,6 +736,8 @@ def main() -> None:
                 page.try_unlock()
                 if args.messages == "settings":
                     page.show_tab("Ρυθμίσεις")
+                if args.messages == "teachers":
+                    page.show_tab("Εκπαιδευτικοί")
             if args.order != "none":
                 show_order(window, args.order)
             if args.page == "security" and args.tab == "certificates":

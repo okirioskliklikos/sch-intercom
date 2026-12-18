@@ -257,6 +257,11 @@ SLIDER_HANDLE = 14
 DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
 TEACHER_DIALOG_WIDTH = 600  # Μηνύματα: «Νέος εκπαιδευτικός», «Νέος κωδικός» (mockup minimata v2)
+IMPORT_DIALOG_WIDTH = 780   # Μηνύματα: προεπισκόπηση εισαγωγής, «Νέοι λογαριασμοί» (minimata v4)
+IMPORT_PREVIEW_MAX = 420    # μέγιστο ύψος λίστας προεπισκόπησης (μετά κύλιση)
+SECTIONS_CARD = 300         # Μηνύματα → Μαθητές: κάρτα «Τμήματα» (minimata v4)
+STUDENT_AM_WIDTH = 120      # στήλη «Αρ. μητρώου»
+STUDENT_SEARCH_WIDTH = 230  # πεδίο «Αναζήτηση μαθητή» (στενεύει μέχρι 160)
 FIELD_HEIGHT = 32           # πεδία κειμένου/κωδικού στους διαλόγους
 KV_GAP = 18                 # απόσταση ετικέτας–τιμής
 # «Πληροφορίες» (Client και Director, 6/12/2026, mockup eikonidia/plirofories).
@@ -291,6 +296,7 @@ def stylesheet(metrics: Metrics | None = None) -> str:
     slider_handle = px(SLIDER_HANDLE) // 2 * 2
     slider_groove = max(2, px(SLIDER_GROOVE) // 2 * 2)
     check = (ASSETS_DIR / "check.svg").as_posix()
+    dash = (ASSETS_DIR / "dash.svg").as_posix()
     radio_dot = (ASSETS_DIR / "radio_dot.svg").as_posix()
     return f"""
 QWidget {{
@@ -415,7 +421,7 @@ QFrame#confirmBox QLabel {{
 #closedNote {{
     color: {TEXT_MUTED};
 }}
-#teacherRow:hover {{
+#teacherRow:hover, #studentRow:hover {{
     background: {WINDOW_BG};
     border-radius: {px(NAV_RADIUS)}px;
 }}
@@ -447,6 +453,60 @@ QFrame#confirmBox QLabel {{
 }}
 #teacherRow[off="true"] #offTag {{
     color: {TEXT_MUTED};
+}}
+#importButton {{
+    background: {CARD_BG};
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: 0;
+}}
+#importButton:hover, #importButton:pressed {{
+    background: {WINDOW_BG};
+}}
+#importButton::menu-indicator {{
+    width: 0;
+    image: none;
+}}
+#sectionRow {{
+    border: 1px solid transparent;
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#sectionRow:hover {{
+    background: {WINDOW_BG};
+}}
+#sectionRow[selected="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+}}
+#noTeacher {{
+    color: {LIVE};
+}}
+#columnKept, #columnDropped {{
+    border-radius: {px(10)}px;
+    padding: {px(2)}px {px(10)}px;
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#columnKept {{
+    background: {PRIMARY_LIGHT};
+    border: 1px solid {PRIMARY};
+    color: {PRIMARY};
+    font-weight: 600;
+}}
+#columnDropped {{
+    border: 1px solid {CARD_BORDER};
+    color: {TEXT_OFF};
+    text-decoration: line-through;
+}}
+#groupTitle {{
+    font-weight: 600;
+}}
+#codeText {{
+    font-family: "Consolas", "DejaVu Sans Mono", monospace;
+}}
+#accountsTable {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
 }}
 #lockCircle {{
     background: {PRIMARY_LIGHT};
@@ -506,6 +566,11 @@ QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
 }}
 QCheckBox::indicator:checked {{
     image: url("{check}");
+}}
+QCheckBox::indicator:indeterminate {{
+    background: {PRIMARY};
+    border-color: {PRIMARY};
+    image: url("{dash}");
 }}
 QRadioButton::indicator:checked {{
     image: url("{radio_dot}");
@@ -1255,7 +1320,7 @@ QDateEdit#field::drop-down {{
     font-size: {m.font_pt():.1f}pt;
 }}
 QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #orderBody, #orderColumn, #maintenanceBody, #appearanceBody, #messagesBody, #updatesBody,
-#soundsBody, #aboutBody, #scenariosBody, #editorBody {{
+#soundsBody, #aboutBody, #scenariosBody, #editorBody, #previewBody, #studentsBody {{
     background: transparent;
     border: none;
 }}
