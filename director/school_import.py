@@ -407,7 +407,7 @@ class SchAppsFile:
         self.path = str(path)
         self.payload = payload
         found = set()
-        for name in ("studentsByYear", "classesByYear", "staffByYear"):
+        for name in ("studentsByYear", "classesByYear", "staffByYear", "teachingHoursByYear"):
             value = payload.get(name)
             if isinstance(value, dict):
                 found |= {y for y in value if re.fullmatch(r"\d{4}-\d{4}", str(y))}
@@ -525,6 +525,16 @@ def plan_students(existing: list[Student], incoming: list[InStudent]) -> Student
     return plan
 
 
+def _store_transaction(fn):
+    from functools import wraps
+    @wraps(fn)
+    def wrapped(store, *args, **kwargs):
+        with store.transaction:
+            return fn(store, *args, **kwargs)
+    return wrapped
+
+
+@_store_transaction
 def apply_students(store: MessagesStore, source: Source, new: list[InStudent],
                    moved: list[tuple[Student, str]], removed: list[Student],
                    *, now: datetime | None = None) -> int:
@@ -632,6 +642,7 @@ def plan_usernames(taken: set[str], new: list[InTeacher]) -> list[str]:
     return names
 
 
+@_store_transaction
 def apply_teachers(store: MessagesStore, plan: TeacherPlan, new: list[InTeacher],
                    changed: list[tuple[Teacher, InTeacher]],
                    roles: list[tuple[Teacher, list[str]]] = (), *,
@@ -703,6 +714,7 @@ def schapps_path(store: MessagesStore) -> str:
     return str(value.get("path", "")) if isinstance(value, dict) else ""
 
 
+@_store_transaction
 def remember_schapps(store: MessagesStore, path: str) -> None:
     content = store.load()
     content[SCHAPPS] = {"path": str(path)}

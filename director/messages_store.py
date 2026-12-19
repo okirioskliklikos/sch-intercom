@@ -27,6 +27,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import threading
 from pathlib import Path
 import secrets
 from datetime import datetime
@@ -132,10 +133,20 @@ def _write_atomic(path: Path, content: bytes, *, private: bool = False) -> None:
         raise
 
 
+def _locked(method):
+    from functools import wraps
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self.transaction:
+            return method(self, *args, **kwargs)
+    return wrapped
+
+
 class MessagesStore:
     """Το ``messages.sicm`` και το κλειδί που θυμάται αυτός ο υπολογιστής."""
 
     def __init__(self, folder: Path):
+        self.transaction = threading.RLock()
         self.folder = Path(folder)
         self.path = self.folder / FILE_NAME
         self.key_path = self.folder / KEY_NAME
@@ -219,6 +230,7 @@ class MessagesStore:
         _write_atomic(self.key_path, _protect(key), private=True)
 
     # --- ενέργειες -----------------------------------------------------------
+    @_locked
     def create(self, password: str) -> None:
         """Πρώτη ενεργοποίηση: νέο αρχείο με τον κωδικό· η υπηρεσία μένει ανοιχτή."""
         problem = password_problem(password)
@@ -247,6 +259,7 @@ class MessagesStore:
             return False
         return True
 
+    @_locked
     def unlock(self, password: str) -> None:
         """Ανοίγει την υπηρεσία με τον κωδικό και θυμάται το κλειδί (επανενεργοποίηση)."""
         key, header = self._key_for(password)
@@ -254,6 +267,7 @@ class MessagesStore:
         self._remember(key)
         self._key, self._header = key, header
 
+    @_locked
     def auto_unlock(self) -> bool:
         """Στην εκκίνηση: ανοίγει με το κλειδί που θυμάται αυτός ο υπολογιστής."""
         if not (self.exists() and self.key_path.is_file()):
@@ -266,22 +280,26 @@ class MessagesStore:
         self._key, self._header = key, header
         return True
 
+    @_locked
     def forget(self) -> None:
         """Απενεργοποίηση: η υπηρεσία κλείνει και το κλειδί σβήνεται· τα δεδομένα μένουν."""
         self._key = self._header = None
         self.key_path.unlink(missing_ok=True)
 
+    @_locked
     def load(self) -> dict:
         if self._key is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
         _old, content = self._decrypt(self._key)
         return content
 
+    @_locked
     def save(self, content: dict) -> None:
         if self._key is None or self._header is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
         self._write(self._key, self._header, content)
 
+    @_locked
     def change_password(self, old: str, new: str) -> None:
         """Νέο salt και κλειδί· ξαναγράφει το αρχείο και το κλειδί του υπολογιστή."""
         problem = password_problem(new)
@@ -325,3 +343,12 @@ class MessagesStore:
             return datetime.fromisoformat(value) if isinstance(value, str) else None
         except (MessagesError, ValueError):
             return None
+
+
+def transactional(method):
+    from functools import wraps
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self.store.transaction:
+            return method(self, *args, **kwargs)
+    return wrapped

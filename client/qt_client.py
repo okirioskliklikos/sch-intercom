@@ -999,12 +999,14 @@ class ClientWindow(QWidget):
     def __init__(self, *, hide_on_close: bool = True,
                  on_action: Callable[[str], None] | None = None,
                  on_name: Callable[[str, str], object] | None = None,
-                 on_code: Callable[[str], object] | None = None):
+                 on_code: Callable[[str], object] | None = None, account=None):
         super().__init__()
         self.setObjectName("page")
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(icons.app_icon())
         self.hide_on_close = hide_on_close
+        self.account = account
+        self.tabs = TABS + (("Μηνύματα",) if account is not None else ())
         self.resize(px(theme.CLIENT_WINDOW_W), px(theme.CLIENT_WINDOW_H))
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -1050,6 +1052,11 @@ class ClientWindow(QWidget):
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.info)
         self.pages.addWidget(about_scroll)
+        self.account_panel = None
+        if account is not None:
+            from client.qt_account import AccountPanel
+            self.account_panel = AccountPanel(account, self)
+            self.pages.addWidget(self.account_panel)
         layout.addWidget(self.pages, 1)
         root.addWidget(content, 1)
         self.show_tab(TAB_HISTORY)
@@ -1092,6 +1099,16 @@ class ClientWindow(QWidget):
             self.tab_buttons[name_text] = button
             layout.addWidget(button)
         self.tab_group.idClicked.connect(self.show_tab_index)
+        if self.account is not None:
+            b = QPushButton("Μηνύματα")
+            b.setObjectName("navItem")
+            b.setCheckable(True)
+            b.setIcon(icons.icon("messages", theme.TEXT, selected_color=theme.PRIMARY, size=px(theme.ICON)))
+            b.setIconSize(QSize(px(theme.ICON), px(theme.ICON)))
+            self.tab_group.addButton(b, len(TABS))
+            self.tab_buttons["Μηνύματα"] = b
+            layout.insertWidget(1, b)
+            b.hide()
         layout.addStretch(1)
         rule = QFrame()
         rule.setObjectName("sidebarRule")
@@ -1105,16 +1122,23 @@ class ClientWindow(QWidget):
 
     @property
     def current_tab(self) -> str:
-        return TABS[self.pages.currentIndex()]
+        return self.tabs[self.pages.currentIndex()]
 
     def show_tab(self, name: str) -> None:
-        self.show_tab_index(TABS.index(name))
+        self.show_tab_index(self.tabs.index(name))
 
     def show_tab_index(self, index: int) -> None:
         self.tab_group.button(index).setChecked(True)
         self.pages.setCurrentIndex(index)
-        self.page_title.setText(TABS[index])
-        self.range.setVisible(TABS[index] == TAB_HISTORY)
+        self.page_title.setText(self.tabs[index])
+        self.range.setVisible(self.tabs[index] == TAB_HISTORY)
+
+    def set_account_visible(self, visible):
+        if "Μηνύματα" not in self.tab_buttons:
+            return
+        self.tab_buttons["Μηνύματα"].setVisible(visible)
+        if not visible and self.current_tab == "Μηνύματα":
+            self.show_tab(TAB_HISTORY)
 
     def render(self, snap: dict, events: list[dict]) -> None:
         who = st.title(snap)
@@ -1214,9 +1238,10 @@ class ClientTray(QObject):
                  popup: dict | None = None,
                  on_code: Callable[[str], object] | None = None,
                  scenario: dict | None = None,
-                 on_confirm: Callable[[str], object] | None = None):
+                 on_confirm: Callable[[str], object] | None = None, account=None):
         super().__init__()
         self.status = status
+        self.account = account
         self.history = history
         self.dump_file = dump_file
         self.on_change = on_change
@@ -1234,7 +1259,7 @@ class ClientTray(QObject):
         offscreen = app is not None and app.platformName() == "offscreen"
         self.tray_available = tray_available or offscreen
         self.window = ClientWindow(hide_on_close=self.tray_available, on_action=self.action,
-                                   on_name=self.send_name, on_code=self.send_code)
+                                   on_name=self.send_name, on_code=self.send_code, account=self.account)
         self.tray = QSystemTrayIcon()
         self.menu = QMenu()
         # 4/12/2026: μία γκρι γραμμή «αίθουσα · PC» με κουκκίδα κατάστασης (η κατάσταση
@@ -1502,7 +1527,7 @@ class ClientTray(QObject):
         old = self.window
         visible, tab, position = old.isVisible(), old.current_tab, old.pos()
         self.window = ClientWindow(hide_on_close=self.tray_available, on_action=self.action,
-                                   on_name=self.send_name, on_code=self.send_code)
+                                   on_name=self.send_name, on_code=self.send_code, account=self.account)
         self.window.show_tab(tab)
         self.window.render(self.status.snapshot(), self.history.all())
         if visible:
@@ -1563,12 +1588,12 @@ def run_tray(status: st.ClientStatus, history: st.History, network: Callable[[],
              popup: dict | None = None,
              on_code: Callable[[str], object] | None = None,
              scenario: dict | None = None,
-             on_confirm: Callable[[str], object] | None = None) -> int:
+             on_confirm: Callable[[str], object] | None = None, account=None) -> int:
     """Qt στο κύριο thread, ``network`` σε thread εργασίας· επιστρέφει όταν τελειώσει."""
     app = setup_application(ui_scale=status.snapshot().get("scale"))
     tray = ClientTray(status, history, dump_file=dump_file, on_change=on_change,
                       on_scale=on_scale, popup=popup, on_code=on_code, scenario=scenario,
-                      on_confirm=on_confirm)
+                      on_confirm=on_confirm, account=account)
     if show_window:
         tray.open_window()
     bridge = tray.bridge

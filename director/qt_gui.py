@@ -669,6 +669,13 @@ class DirectorWindow(QMainWindow):
         self._drag_start_extra: int | None = None
         self._layout_pending = False
         self.broadcaster = broadcaster
+        self.accounts = None
+        if self.messages is not None and hasattr(broadcaster, "join_hooks"):
+            from director.accounts import Accounts
+            registry = getattr(getattr(security, "trust", None), "registry", None)
+            self.accounts = Accounts(self.messages, broadcaster, enabled=lambda: self.messages_enabled,
+                                     approved=lambda cid: registry is None or registry.approved_entry(cid) is not None)
+
         self.security = security
         self.security_page = None
         #: Σελίδα «Αίθουσες»: οι εγγεγραμμένοι υπολογιστές (απόφαση χρήστη 3/12/2026).
@@ -904,7 +911,7 @@ class DirectorWindow(QMainWindow):
             self.page_keys.append("scenarios")
         if self.messages is not None:
             from director.qt_messages import MessagesPage
-            self.messages_page = MessagesPage(self.messages, **self._messages_options)
+            self.messages_page = MessagesPage(self.messages, accounts=self.accounts, **self._messages_options)
             self.pages.addWidget(self.messages_page)
             self.page_keys.append("messages")
         if self.announcement_log is not None:
@@ -1514,6 +1521,8 @@ class DirectorWindow(QMainWindow):
 
     # --- ανανέωση ----------------------------------------------------------
     def refresh(self) -> None:
+        if self.accounts is not None:
+            self.accounts.schedule_tick()
         if self.tray is not None and self.tray.isVisible():
             self.tray.refresh()
         error = self.mic.poll()
@@ -2021,6 +2030,8 @@ class DirectorWindow(QMainWindow):
             event.ignore()
             return
         self.timer.stop()
+        if self.accounts is not None:
+            self.accounts.close()
         self.mic.shutdown()
         super().closeEvent(event)
 
@@ -2082,6 +2093,9 @@ def release_window(window: QWidget) -> None:
     """
     import shiboken6
     if shiboken6.isValid(window):
+        accounts = getattr(window, "accounts", None)
+        if accounts is not None:
+            accounts.close()
         shiboken6.delete(window)
 
 

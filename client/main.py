@@ -26,7 +26,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
                           MESSAGE_ANNOUNCEMENT_VOLUME, decode_announcement_volume,
                           MESSAGE_SCENARIOS, MESSAGE_SCENARIO, decode_scenarios,
-                          MESSAGE_CONFIRM, decode_confirm,
+                          MESSAGE_CONFIRM, decode_confirm, MESSAGE_ACCOUNT,
                           decode_scenario,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
@@ -134,6 +134,7 @@ def pump_frames(
     scenarios: Callable[[str], None] | None = None,
     scenario=None,
     confirm: Callable[[dict], None] | None = None,
+    account: Callable[[dict], None] | None = None,
 ) -> None:
     """PCM/έλεγχος στην ίδια κατεύθυνση TCP, χωρίς reconnect σε αναμονή.
 
@@ -242,6 +243,15 @@ def pump_frames(
             else:
                 if scenario is not None:
                     scenario.command(command)
+        elif message.kind == MESSAGE_ACCOUNT:
+            from shared.account import decode_message
+            try:
+                data = decode_message(message.payload)
+            except ValueError:
+                pass
+            else:
+                if account is not None:
+                    account(data)
         elif message.kind == MESSAGE_CONFIRM:
             try:
                 data = decode_confirm(message.payload)
@@ -363,6 +373,7 @@ def play_stream(
     scenarios: Callable[[str], None] | None = None,
     scenario=None,
     confirm: Callable[[dict], None] | None = None,
+    account: Callable[[dict], None] | None = None,
 ) -> None:
     """``taps``/``presence``: Α3, ό,τι παίζει και αν παίζει ακόμη, για το παράθυρο
     ανακοίνωσης (client.popup).
@@ -474,7 +485,7 @@ def play_stream(
                         change_status=change_status, new_identity=new_identity,
                         sounds=sounds, chimes=chimes, text=text,
                         announcement_volume=on_volume, scenarios=scenarios,
-                        scenario=scenario, confirm=confirm)
+                        scenario=scenario, confirm=confirm, account=account)
         finally:
             if presence is not None:
                 presence.attach(None)
@@ -1125,6 +1136,8 @@ def main() -> None:
     # Επιβεβαίωση ακρόασης: ερώτηση του Manager → παράθυρο «Ναι» → απάντηση (client.confirm).
     from client.confirm import ConfirmState
     confirm_state = ConfirmState(status, history, auto_answer=args.test_confirm_answer)
+    from client.account import AccountState
+    account_state = AccountState()
 
     #: Α4: κείμενο που ήρθε πριν από τον ήχο έναρξης· ανήκει στην επόμενη ανακοίνωση.
     pending_text: dict = {"value": None, "at": 0.0}
@@ -1320,6 +1333,7 @@ def main() -> None:
                 test_report.event("confirm_answer")
             return True
         confirm_state.send = send_answer
+        account_state.begin_connection(lambda frame: (outbox.put(frame) or True))
         sender = threading.Thread(target=heartbeat_sender, args=(connection, heartbeat_stop),
                                   kwargs={"outbox": outbox},
                                   name="client-heartbeat", daemon=True)
@@ -1346,9 +1360,10 @@ def main() -> None:
                         taps=popup_parts["taps"], presence=popup_parts["presence"],
                         text=on_text,
                         scenarios=lambda rev: scenario_sync.trigger(manager_host, rev),
-                        scenario=scenario_player, confirm=confirm_state.message)
+                        scenario=scenario_player, confirm=confirm_state.message, account=account_state.message)
         finally:
             confirm_state.send = None
+            account_state.disconnect()
             changes.disconnected()
             current["connection"] = None
             announcement.set(False)
@@ -1527,6 +1542,10 @@ def main() -> None:
 
     def stop_network() -> None:
         """Από το GUI: τέλος βρόχου και κλείσιμο της τρέχουσας σύνδεσης (επαναφορά ήχου)."""
+        if account_state.request("logout"):
+            deadline = time.monotonic() + 0.75
+            while account_state.snapshot()["pending"] and time.monotonic() < deadline:
+                time.sleep(0.025)
         stop.set()
         naming["event"].set()
         epoch.set()
@@ -1562,7 +1581,7 @@ def main() -> None:
                 run_tray(status, history, network, stop=stop_network, dump_file=args.status_dump,
                          show_window=args.show_window, on_change=handle_change,
                          on_scale=set_scale, popup=popup_parts, on_code=submit_code,
-                         on_confirm=confirm_state.answer,
+                         on_confirm=confirm_state.answer, account=account_state,
                          scenario={"player": scenario_player, "levels": spectrum_tap.levels,
                                    "stage": deriver.set_stage})
                 print("Ο Client τερματίστηκε.", flush=True)

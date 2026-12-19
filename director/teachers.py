@@ -16,6 +16,7 @@
 Οι κωδικοί φυλάγονται μόνο ως hash (PBKDF2-HMAC-SHA256, τυχαίο salt).
 """
 from __future__ import annotations
+from director.messages_store import transactional
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -249,6 +250,11 @@ class Teachers:
                 return teacher
         raise MessagesError("Ο εκπαιδευτικός δεν υπάρχει")
 
+    def credential_revision(self, teacher_id: str) -> str:
+        """Εσωτερικός δείκτης αλλαγής κωδικού, ποτέ στο πρωτόκολλο."""
+        _, records = self._load()
+        return self._find(records, teacher_id)["password"]["salt"]
+
     def usernames(self, except_id: str | None = None) -> set[str]:
         return {t.username.lower() for t in self.all() if t.id != except_id}
 
@@ -303,6 +309,7 @@ class Teachers:
             if record["id"] != owner_id and record.get("section") == section:
                 record["section"] = ""
 
+    @transactional
     def add(self, surname: str, first_name: str, username: str, section: str,
             code: str, roles=()) -> Teacher:
         username = username.strip().lower()
@@ -322,6 +329,7 @@ class Teachers:
         self.store.save(content)
         return Teacher.from_record(record)
 
+    @transactional
     def update(self, teacher_id: str, surname: str, first_name: str, username: str,
                section: str, roles=None) -> Teacher:
         """``roles=None``: οι ρόλοι μένουν όπως είναι."""
@@ -340,6 +348,7 @@ class Teachers:
         self.store.save(content)
         return Teacher.from_record(record)
 
+    @transactional
     def set_code(self, teacher_id: str, code: str) -> None:
         """Νέος αρχικός κωδικός (ξεχασμένος κωδικός): αλλαγή στην επόμενη σύνδεση."""
         problem = code_problem(code)
@@ -351,6 +360,7 @@ class Teachers:
         record["must_change"] = True
         self.store.save(content)
 
+    @transactional
     def set_active(self, teacher_id: str, active: bool) -> None:
         """Απενεργοποίηση: δεν συνδέεται και χάνει το τμήμα του (δεν επιστρέφει μετά)."""
         content, records = self._load()
@@ -360,6 +370,7 @@ class Teachers:
             record["section"] = ""
         self.store.save(content)
 
+    @transactional
     def delete(self, teacher_id: str) -> None:
         content, records = self._load()
         record = self._find(records, teacher_id)
@@ -367,18 +378,20 @@ class Teachers:
         self.store.save(content)
 
     # --- για τη σύνδεση στον Client (επόμενο PR) ------------------------------------
-    def authenticate(self, username: str, password: str) -> Teacher | None:
-        """Ο ενεργός λογαριασμός με αυτό το όνομα χρήστη και κωδικό, αλλιώς None."""
+    def authenticate(self, username: str, password: str, *, include_disabled=False) -> Teacher | None:
+        """Σωστός κωδικός· προαιρετικά επιστρέφει και απενεργοποιημένο λογαριασμό."""
         _content, records = self._load()
         wanted = username.strip().lower()
         for record in records:
             if record["username"].lower() == wanted:
-                if record.get("active", True) and verify_password(password,
-                                                                  record.get("password")):
-                    return Teacher.from_record(record)
+                if verify_password(password, record.get("password")):
+                    if record.get("active", True) or include_disabled:
+                        return Teacher.from_record(record)
                 return None
+        hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), b"\0" * 16, HASH_ITERATIONS)
         return None
 
+    @transactional
     def set_own_password(self, teacher_id: str, password: str) -> None:
         """Ο εκπαιδευτικός ορίζει δικό του κωδικό (≥6, ≥1 γράμμα)."""
         problem = teacher_password_problem(password)
@@ -390,6 +403,7 @@ class Teachers:
         record["must_change"] = False
         self.store.save(content)
 
+    @transactional
     def record_login(self, teacher_id: str, room: str = "", pc: str = "",
                      when: datetime | None = None) -> None:
         content, records = self._load()

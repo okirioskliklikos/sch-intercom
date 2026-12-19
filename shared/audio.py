@@ -59,6 +59,7 @@ MESSAGE_SCENARIO = 12
 #: Επιβεβαίωση ακρόασης (docs/anafores.md §7.1): JSON {op: ask|done, id, …} (shared.confirm).
 #: Χωρίς αλλαγή πρωτοκόλλου σύνδεσης· παλιότερος Client το αγνοεί.
 MESSAGE_CONFIRM = 13
+MESSAGE_ACCOUNT = 14
 SCENARIO_OPS = ("run", "pause", "duck", "stop", "idle")
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
@@ -229,6 +230,12 @@ def decode_announcement_volume(payload: bytes) -> int:
     return decode_payload(payload)
 
 
+def encode_account(op: str, **fields) -> bytes:
+    from shared.account import encode_message
+    payload = encode_message(op, **fields)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, MESSAGE_ACCOUNT, len(payload), 0, 0) + payload
+
+
 def encode_confirm(op: str, ident: str, **fields) -> bytes:
     """Director → Client: ερώτηση επιβεβαίωσης ακρόασης ή «απαντήθηκε» (shared.confirm)."""
     from shared.confirm import encode_message
@@ -385,6 +392,11 @@ def receive_message(connection: socket.socket, *,
         if length != 0 or seq != 0 or timestamp_us != 0:
             raise ValueError("Μη έγκυρο μήνυμα ελέγχου")
         return ControlMessage(kind)
+    if kind == MESSAGE_ACCOUNT:
+        from shared.account import MAX_PAYLOAD
+        if not 1 <= length <= MAX_PAYLOAD or seq != 0 or timestamp_us != 0:
+            raise ValueError("Μη έγκυρο μέγεθος λογαριασμού")
+        return ControlMessage(kind, read_exact(connection, length, deadline=deadline))
     # Νεότερο μήνυμα ελέγχου που δεν γνωρίζει αυτή η έκδοση: διαβάζεται και αγνοείται
     # από τον καλούντα. Μεγάλο ή με seq/timestamp δεν είναι μήνυμα ελέγχου: σφάλμα.
     if length > MAX_SETTINGS_BYTES or seq != 0 or timestamp_us != 0:

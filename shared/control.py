@@ -16,6 +16,7 @@ HEARTBEAT = b"SIHB"
 CHANGE_REQUEST = b"SICR"
 #: Επιβεβαίωση ακρόασης: «Ναι» στην ερώτηση του Manager (shared.confirm· μετρά ως heartbeat).
 CONFIRM_ANSWER = b"SICF"
+ACCOUNT_REQUEST = b"SICA"
 MAGIC_BYTES = 4
 CHANGE_LENGTH = struct.Struct("!H")
 HEARTBEAT_INTERVAL_SECONDS = 2.0
@@ -35,6 +36,12 @@ def encode_confirm_answer(ident: str) -> bytes:
     from shared.confirm import encode_answer
     payload = encode_answer(ident)
     return CONFIRM_ANSWER + CHANGE_LENGTH.pack(len(payload)) + payload
+
+
+def encode_account_request(op, req, **fields):
+    from shared.account import encode_request
+    payload = encode_request(op, req, **fields)
+    return ACCOUNT_REQUEST + CHANGE_LENGTH.pack(len(payload)) + payload
 
 
 def heartbeat_sender(connection: socket.socket, stop: threading.Event, *,
@@ -75,7 +82,7 @@ def heartbeat_sender(connection: socket.socket, stop: threading.Event, *,
 def heartbeat_receiver(connection: socket.socket, stop: threading.Event,
                        on_heartbeat, *, timeout: float = HEARTBEAT_TIMEOUT_SECONDS,
                        clock=time.monotonic, on_change_request=None,
-                       on_confirm=None) -> None:
+                       on_confirm=None, on_account=None) -> None:
     """Διαβάζει αποκλειστικά Client → Director, με timeout από το τελευταίο heartbeat.
 
     Συγκεντρώνει τμηματικές TCP αναγνώσεις. Η socket timeout 1 s του
@@ -94,6 +101,9 @@ def heartbeat_receiver(connection: socket.socket, stop: threading.Event,
                                     lambda payload: on_change_request(*decode_request(payload)))
     if on_confirm is not None:
         handlers[CONFIRM_ANSWER] = (CONFIRM_MAX, lambda payload: on_confirm(decode_answer(payload)))
+    if on_account is not None:
+        from shared.account import MAX_PAYLOAD as ACCOUNT_MAX, decode_request as decode_account
+        handlers[ACCOUNT_REQUEST] = (ACCOUNT_MAX, lambda payload: on_account(decode_account(payload)))
     latest = clock()
     pending = bytearray()
     wanted = MAGIC_BYTES
