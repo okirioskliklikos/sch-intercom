@@ -45,6 +45,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from director.messages_store import MessagesError, MessagesStore
 from director.students import (META, SECTION as STUDENTS, Student, name_key, student_key,
                                student_record)
+from director.teacher_roles import DEFAULT_ROLES, clean_roles, suggest as suggest_roles
 from director.teachers import (SECTION as TEACHERS, Teacher, hash_password, normalize_section,
                                random_code, section_problem, suggest_username)
 
@@ -103,6 +104,14 @@ class InTeacher:
     #: Είδος υπηρεσίας του sch-apps (classroom, specialty, …): κρατιέται για τους ρόλους.
     service_type: str = ""
     source_id: str = ""
+    #: Κλάδος (π.χ. ΠΕ06) και Ιδιότητα (teacher/deputy/director) του sch-apps.
+    branch: str = ""
+    staff_role: str = ""
+
+    @property
+    def suggested_roles(self) -> list[str]:
+        """Ρόλοι (``id``) που προτείνονται από τα στοιχεία του sch-apps."""
+        return suggest_roles(self.service_type, self.branch, self.staff_role)
 
     @property
     def full_name(self) -> str:
@@ -465,7 +474,9 @@ class SchAppsFile:
                 continue
             staff_id = str(person.get("id", ""))
             source.teachers.append(InTeacher(surname, first, homeroom.get(staff_id, ""),
-                                             str(person.get("serviceType") or ""), staff_id))
+                                             str(person.get("serviceType") or ""), staff_id,
+                                             _clean(person.get("branch")),
+                                             _clean(person.get("role"))))
         return source
 
 
@@ -556,14 +567,23 @@ class TeacherPlan:
     unchanged: int = 0
     #: Λογαριασμός → εισαγόμενος, για όσους ταίριαξαν (κρυφά στοιχεία sch-apps).
     matched: dict[str, InTeacher] = field(default_factory=dict)
+    #: (υπάρχων λογαριασμός, ρόλοι που προστίθενται): η εισαγωγή μόνο προσθέτει ρόλους.
+    roles: list[tuple[Teacher, list[str]]] = field(default_factory=list)
+    #: Ρόλοι των νέων λογαριασμών (κατά ``id(item)``).
+    new_roles: dict[int, list[str]] = field(default_factory=dict)
 
     @property
     def empty(self) -> bool:
-        return not (self.new or self.changed)
+        return not (self.new or self.changed or self.roles)
 
 
 def plan_teachers(existing: list[Teacher], records: list[dict],
-                  incoming: list[InTeacher]) -> TeacherPlan:
+                  incoming: list[InTeacher], role_ids=None) -> TeacherPlan:
+    """``role_ids``: οι ρόλοι που υπάρχουν στον κατάλογο (None = οι προεπιλεγμένοι)·
+    προτάσεις για ρόλους που σβήστηκαν αγνοούνται."""
+    if role_ids is None:
+        role_ids = [key for key, _name in DEFAULT_ROLES]
+    role_ids = list(role_ids)
     plan = TeacherPlan()
     source_ids = {r.get("id"): r.get("schapps_id") for r in records if isinstance(r, dict)}
     by_source = {sid: t for t in existing if (sid := source_ids.get(t.id))}
@@ -575,13 +595,19 @@ def plan_teachers(existing: list[Teacher], records: list[dict],
         if teacher is None or teacher.id in plan.matched:
             teacher = next((t for t in by_name.get(teacher_key(item.surname, item.first_name),
                                                    []) if t.id not in plan.matched), None)
+        wanted = [r for r in role_ids if r in item.suggested_roles]
         if teacher is None:
             plan.new.append(item)
+            plan.new_roles[id(item)] = wanted
             continue
         plan.matched[teacher.id] = item
-        if item.section is not None and teacher.active and item.section != teacher.section:
+        added = [r for r in wanted if r not in teacher.roles] if teacher.active else []
+        moved = item.section is not None and teacher.active and item.section != teacher.section
+        if moved:
             plan.changed.append((teacher, item))
-        else:
+        if added:
+            plan.roles.append((teacher, added))
+        if not moved and not added:
             plan.unchanged += 1
     plan.missing = [t for t in existing if t.id not in plan.matched]
     return plan
@@ -607,7 +633,8 @@ def plan_usernames(taken: set[str], new: list[InTeacher]) -> list[str]:
 
 
 def apply_teachers(store: MessagesStore, plan: TeacherPlan, new: list[InTeacher],
-                   changed: list[tuple[Teacher, InTeacher]], *,
+                   changed: list[tuple[Teacher, InTeacher]],
+                   roles: list[tuple[Teacher, list[str]]] = (), *,
                    usernames: list[str] | None = None,
                    iterations: int | None = None) -> list[NewAccount]:
     """Νέοι λογαριασμοί με τυχαίο 8ψήφιο αρχικό κωδικό (αλλαγή στην πρώτη σύνδεση) και
@@ -632,6 +659,12 @@ def apply_teachers(store: MessagesStore, plan: TeacherPlan, new: list[InTeacher]
         if record is not None and item.source_id:
             record["schapps_id"] = item.source_id
             record["service_type"] = item.service_type
+            record["branch"] = item.branch
+            record["staff_role"] = item.staff_role
+    for teacher, added in roles:
+        record = by_id.get(teacher.id)
+        if record is not None:
+            record["roles"] = clean_roles(content, list(record.get("roles") or []) + added)
     for teacher, item in changed:
         record = by_id.get(teacher.id)
         if record is not None and item.section is not None:
@@ -651,10 +684,13 @@ def apply_teachers(store: MessagesStore, plan: TeacherPlan, new: list[InTeacher]
                   "section": item.section or "", "active": True, "must_change": True,
                   "password": hash_password(code, iterations=iterations),
                   "created": datetime.now().isoformat(timespec="seconds"),
-                  "last_login": None}
+                  "last_login": None,
+                  "roles": clean_roles(content, plan.new_roles.get(id(item), []))}
         if item.source_id:
             record["schapps_id"] = item.source_id
             record["service_type"] = item.service_type
+            record["branch"] = item.branch
+            record["staff_role"] = item.staff_role
         take(record["section"], record["id"])
         records.append(record)
         accounts.append(NewAccount(f"{item.surname} {item.first_name}", username, code))

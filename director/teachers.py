@@ -27,6 +27,7 @@ import unicodedata
 import uuid
 
 from director.messages_store import MessagesError, MessagesStore
+from director.teacher_roles import clean_roles
 
 SECTION = "teachers"
 CODE_DIGITS = 8
@@ -202,6 +203,8 @@ class Teacher:
     active: bool
     must_change: bool
     last_login: dict | None
+    #: ``id`` ρόλων (:mod:`director.teacher_roles`), με τη σειρά του καταλόγου.
+    roles: tuple[str, ...] = ()
 
     @property
     def full_name(self) -> str:
@@ -213,7 +216,8 @@ class Teacher:
                    first_name=record.get("first_name", ""), username=record["username"],
                    section=record.get("section", ""), active=bool(record.get("active", True)),
                    must_change=bool(record.get("must_change", True)),
-                   last_login=record.get("last_login"))
+                   last_login=record.get("last_login"),
+                   roles=tuple(str(r) for r in record.get("roles") or []))
 
 
 class Teachers:
@@ -300,7 +304,7 @@ class Teachers:
                 record["section"] = ""
 
     def add(self, surname: str, first_name: str, username: str, section: str,
-            code: str) -> Teacher:
+            code: str, roles=()) -> Teacher:
         username = username.strip().lower()
         problem = self.problem(surname, first_name, username, section) or code_problem(code)
         if problem:
@@ -312,14 +316,15 @@ class Teachers:
                   "section": section, "active": True, "must_change": True,
                   "password": hash_password(code),
                   "created": datetime.now().isoformat(timespec="seconds"),
-                  "last_login": None}
+                  "last_login": None, "roles": clean_roles(content, roles)}
         self._take_section(records, section, record["id"])
         records.append(record)
         self.store.save(content)
         return Teacher.from_record(record)
 
     def update(self, teacher_id: str, surname: str, first_name: str, username: str,
-               section: str) -> Teacher:
+               section: str, roles=None) -> Teacher:
+        """``roles=None``: οι ρόλοι μένουν όπως είναι."""
         username = username.strip().lower()
         problem = self.problem(surname, first_name, username, section, except_id=teacher_id)
         if problem:
@@ -329,6 +334,8 @@ class Teachers:
         section = normalize_section(section) if record.get("active", True) else ""
         record.update(surname=surname.strip(), first_name=first_name.strip(),
                       username=username, section=section)
+        if roles is not None:
+            record["roles"] = clean_roles(content, roles)
         self._take_section(records, section, teacher_id)
         self.store.save(content)
         return Teacher.from_record(record)

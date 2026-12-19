@@ -258,6 +258,8 @@ DIALOG_WIDTH = 490          # διάλογοι backup/επαναφοράς
 REVOKE_DIALOG_WIDTH = 680   # διάλογος «Ανάκληση …» (σχόλιο χρήστη 2/12/2026: πιο μακρύ)
 TEACHER_DIALOG_WIDTH = 600  # Μηνύματα: «Νέος εκπαιδευτικός», «Νέος κωδικός» (mockup minimata v2)
 IMPORT_DIALOG_WIDTH = 780   # Μηνύματα: προεπισκόπηση εισαγωγής, «Νέοι λογαριασμοί» (minimata v4)
+ROLES_DIALOG_WIDTH = 680    # Μηνύματα: «Ρόλοι εκπαιδευτικών» (mockup roloi v1)
+ROLE_FILTER_WIDTH = 200     # Μηνύματα → Εκπαιδευτικοί: φίλτρο «Όλοι οι ρόλοι»
 IMPORT_PREVIEW_MAX = 420    # μέγιστο ύψος λίστας προεπισκόπησης (μετά κύλιση)
 SECTIONS_CARD = 300         # Μηνύματα → Μαθητές: κάρτα «Τμήματα» (minimata v4)
 STUDENT_AM_WIDTH = 120      # στήλη «Αρ. μητρώου»
@@ -453,6 +455,63 @@ QFrame#confirmBox QLabel {{
 }}
 #teacherRow[off="true"] #offTag {{
     color: {TEXT_MUTED};
+}}
+#rolePill, #roleNew, #roleMore {{
+    background: {CARD_BG};
+    color: {TEXT};
+    border: 1px solid {TAG_BORDER};
+    border-radius: {px(9)}px;
+    padding: {px(1)}px {px(9)}px;
+    font-size: {m.font_pt(FONT_SMALL)}pt;
+}}
+#roleMore {{
+    color: {TEXT_MUTED};
+}}
+#roleNew {{
+    background: {OK_LIGHT};
+    border-color: {OK_BORDER};
+    color: {OK_TEXT};
+}}
+#teacherRow[off="true"] #rolePill {{
+    color: {TEXT_OFF};
+}}
+#roleFilter {{
+    background: {CARD_BG};
+    color: {TEXT};
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: 0 {px(10)}px 0 {px(12)}px;
+    text-align: left;
+}}
+#roleFilter:hover {{
+    background: {WINDOW_BG};
+}}
+#roleFilter[set="true"] {{
+    background: {PRIMARY_LIGHT};
+    border-color: {PRIMARY};
+    color: {PRIMARY};
+    font-weight: 600;
+}}
+#roleFilter::menu-indicator {{
+    width: 0;
+    image: none;
+}}
+#roleList {{
+    background: {CARD_BG};
+    border: 1px solid {CARD_BORDER};
+    border-radius: {px(NAV_RADIUS)}px;
+}}
+#roleRow {{
+    border-bottom: 1px solid {WINDOW_BG};
+}}
+#roleRow:hover {{
+    background: {WINDOW_BG};
+}}
+#roleHint {{
+    background: {WINDOW_BG};
+    color: {TEXT_MUTED};
+    border-radius: {px(NAV_RADIUS)}px;
+    padding: {px(6)}px {px(10)}px;
 }}
 #importButton {{
     background: {CARD_BG};
@@ -820,6 +879,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{
 }}
 #actionMenu::item:selected {{
     background: {WINDOW_BG};
+}}
+#actionMenu::item:disabled {{
+    color: {TEXT_OFF};
 }}
 #actionMenu::icon {{
     padding-left: {px(8)}px;

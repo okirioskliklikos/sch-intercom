@@ -33,6 +33,8 @@ from director.qt_maintenance import _Busy, _Dialog, _button, _eye_action, _label
 from director.qt_security import ActionMenu, _MenuStyle, _menu_icon
 from director.students import Students
 from director.teachers import Teachers
+from director.qt_teacher_roles import roles_cell
+from director.teacher_roles import TeacherRoles
 from shared.ui import icons, theme
 
 TEXT_FROM_SCHAPPS = "Από sch-apps (.data)…"
@@ -570,19 +572,31 @@ class TeacherPreviewDialog(_PreviewDialog):
         self.accounts: list[si.NewAccount] = []
         teachers = Teachers(store)
         records = store.load().get("teachers") or []
-        self.plan = si.plan_teachers(teachers.all(), records, source.teachers)
+        roles = TeacherRoles(store).all()
+        names = {role.id: role.name for role in roles}
+        self.plan = si.plan_teachers(teachers.all(), records, source.teachers,
+                                     [role.id for role in roles])
         plan = self.plan
         self.usernames = si.plan_usernames(teachers.usernames(), plan.new)
         if plan.new:
             group = self.group("new", "Νέοι εκπαιδευτικοί", len(plan.new))
             for item, username in zip(plan.new, self.usernames):
                 self.item(group, item, item.full_name, _label(username, "muted"),
-                          _section_pill(item.section))
+                          roles_cell(item.section or "",
+                                     [names[r] for r in plan.new_roles.get(id(item), [])
+                                      if r in names]))
         if plan.changed:
             group = self.group("changed", "Αλλαγή τμήματος", len(plan.changed))
             for teacher, item in plan.changed:
                 self.item(group, (teacher, item), teacher.full_name,
                           _arrow(teacher.section, item.section or ""))
+        if plan.roles:
+            # Η εισαγωγή μόνο προσθέτει ρόλους (mockup roloi v1).
+            group = self.group("roles", "Νέοι ρόλοι", len(plan.roles))
+            for teacher, added in plan.roles:
+                self.item(group, (teacher, added), teacher.full_name,
+                          roles_cell("", [names[r] for r in teacher.roles if r in names],
+                                     new=[names[r] for r in added if r in names]))
         if plan.missing:
             self.group("missing", f"Δεν υπάρχουν στο {origin}", len(plan.missing),
                        checkable=False)
@@ -594,9 +608,10 @@ class TeacherPreviewDialog(_PreviewDialog):
     def run(self) -> None:
         new = self.groups["new"].chosen() if "new" in self.groups else []
         changed = self.groups["changed"].chosen() if "changed" in self.groups else []
+        roles = self.groups["roles"].chosen() if "roles" in self.groups else []
         try:
             with _Busy():
-                self.accounts = si.apply_teachers(self.store, self.plan, new, changed,
+                self.accounts = si.apply_teachers(self.store, self.plan, new, changed, roles,
                                                   usernames=self.usernames,
                                                   iterations=self.iterations)
                 if self.source.kind == si.SOURCE_SCHAPPS:

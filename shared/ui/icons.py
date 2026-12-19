@@ -161,6 +161,7 @@ _PATHS = {
     "no_color": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 20 20 4"/>',
     # Μηνύματα → Μαθητές (mockup minimata v5): αναζήτηση μαθητή, «Εκτύπωση…» κωδικών.
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    "filter": '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
     "print": ('<path d="M7 9V4h10v5"/><rect x="3" y="9" width="18" height="8" rx="2"/>'
               '<path d="M7 14h10v6H7z"/>'),
 }
