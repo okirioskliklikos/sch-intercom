@@ -242,7 +242,7 @@ class MessagesPage(QWidget):
         self.lock_seconds = lock_seconds
         self.last_activity = clock()
         # Υλοποιημένες καρτέλες, με τη σειρά του TAB_ORDER.
-        self.tab_names = [TAB_STUDENTS, TAB_TEACHERS, TAB_SETTINGS]
+        self.tab_names = [TAB_CHATS, TAB_STUDENTS, TAB_TEACHERS, TAB_SETTINGS]
         self.teachers = Teachers(store)
         #: Εισαγωγή από sch-apps / myschool· ``import_options`` (δοκιμές): choose_path,
         #: printer, iterations.
@@ -328,6 +328,9 @@ class MessagesPage(QWidget):
         column.addLayout(tabs)
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
+        from director.qt_chats import ManagerChats
+        self.chats_panel = ManagerChats(self)
+        self.stack.addWidget(self.chats_panel)
         self.students_panel = StudentsPanel(self.store, self._show, self.importer,
                                             allowed=lambda: not self.locked)
         self.stack.addWidget(self.students_panel)
@@ -410,6 +413,9 @@ class MessagesPage(QWidget):
         self.password.clear()
         self.error.hide()
         self.views.setCurrentIndex(0)
+        if hasattr(self,"chats_panel"):
+            self.chats_panel.select(None)
+            self.chats_panel.search.clear()
 
     def close_dialogs(self) -> None:
         """Κλείδωμα: κάθε διάλογος της σελίδας (και οι ένθετοι, π.χ. η επιβεβαίωση τμήματος
@@ -452,6 +458,8 @@ class MessagesPage(QWidget):
         self.views.setCurrentIndex(1)
         # Πάντα η πρώτη καρτέλα (Μαθητές), όχι όποια ήταν ανοιχτή στο κλείδωμα.
         self.show_tab(self.tab_names[0])
+        if self.chats_panel.service:
+            self.chats_panel.service.changed()
         return True
 
     def touch(self) -> None:

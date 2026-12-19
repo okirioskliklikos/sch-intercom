@@ -27,6 +27,15 @@ def main():
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.background_show = False
+            self.notified = False
+            if root.name in ("demo","demo2"):
+                self.tray.showMessage = self.observe_message
+            self.start_probe()
+
+        def observe_message(self, title, text, *args):
+            self.notified = title=="School Intercom" and text=="Νέο μήνυμα" and not self.window.isVisible()
+
+        def start_probe(self):
             self.window.installEventFilter(self)
             self.probe = QTimer(self.window)
             self.probe.timeout.connect(self.check)
@@ -45,6 +54,28 @@ def main():
             if command.exists():
                 action = command.read_text()
                 command.unlink()
+                if action == "chat-login":
+                    window.hide()
+                    self.account.request("login",user=root.name,**{"pass":"Test-789"})
+                elif action in ("reply","group"):
+                    kind = "direct" if action=="reply" else "group"
+                    key = next(c["id"] for c in self.account.chat.rows if c["kind"]==kind)
+                    panel.refresh()
+                    window.show_tab("Μηνύματα")
+                    panel.chat.outputs = lambda:1
+                    panel.chat.refresh()
+                    window.show()
+                    panel.chat.panel.select(key)
+                    panel.chat.panel.edit.setPlainText("ReplySample")
+                    panel.chat.panel.send.click()
+                elif action == "grab":
+                    window.grab().save(str(root.parent/(root.name+"-chat.png")))
+                elif action == "logout":
+                    self.account.request("logout")
+                elif action in ("projector","single"):
+                    panel.chat.outputs = lambda: 2 if action=="projector" else 1
+                    window.show_tab("Μηνύματα")
+                    window.show()
                 if action == "login":
                     window.show_tab("Μηνύματα")
                     panel.user.setText("demo")
@@ -65,6 +96,12 @@ def main():
                         stay=bool(state["notice"] and state["notice"][0] == "stay"),
                         pending=state["pending"])
             try:
+                chat = self.account.chat
+                data.update(ready=chat.ready,groups=sum(r["kind"]=="group" for r in chat.rows),
+                    notified=self.notified,grabbed=(root.parent/(root.name+"-chat.png")).exists(),empty=not chat.rows and not chat.pages and not chat.drafts,
+                    replied=any((r["last"] or {}).get("text")=="ReplySample" for r in chat.rows),
+                    seen=any("manager" in v for v in chat.read.values()),
+                    protected=bool(getattr(getattr(panel,"chat",None),"protected",False)))
                 (root / "probe.tmp").write_text(json.dumps(data))
                 (root / "probe.tmp").replace(root / "probe")
             except OSError:

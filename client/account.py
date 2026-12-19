@@ -6,6 +6,8 @@ from shared.control import encode_account_request
 
 class AccountState:
     def __init__(self, *, clock=time.monotonic):
+        from client.chat import Chat
+        self.chat = Chat(self)
         self.clock = clock
         self.lock = threading.RLock()
         self.send = None
@@ -42,6 +44,8 @@ class AccountState:
                 fields["token"] = self.token
             req = secrets.token_hex(12)
             try:
+                if op in ("login", "resume"):
+                    fields["chat"] = True
                 frame = encode_account_request(op, req, **fields)
             except ValueError:
                 return False
@@ -55,6 +59,7 @@ class AccountState:
             return True
 
     def _clear(self):
+        self.chat.clear()
         self.token = self.me = self.ask = None
         self.first = False
 
@@ -66,6 +71,7 @@ class AccountState:
 
     def disconnect(self):
         with self.lock:
+            self.chat.clear()
             self.send = None
             self.connected = self.available = False
             self.pending = None
@@ -74,6 +80,10 @@ class AccountState:
 
     def message(self, d):
         with self.lock:
+            if "chat_frame" in d:
+                if self.me and not self.first and self.token:
+                    self.chat.receive(d["chat_frame"])
+                return
             op = d["op"]
             if op == "state":
                 self.connected = True

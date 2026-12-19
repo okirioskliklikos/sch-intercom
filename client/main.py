@@ -26,7 +26,7 @@ from shared.audio import (BLOCK_BYTES, BLOCK_MS, BLOCK_SAMPLES, CHANNELS, DEFAUL
                           MESSAGE_CHIME, MESSAGE_TEXT, decode_chime,
                           MESSAGE_ANNOUNCEMENT_VOLUME, decode_announcement_volume,
                           MESSAGE_SCENARIOS, MESSAGE_SCENARIO, decode_scenarios,
-                          MESSAGE_CONFIRM, decode_confirm, MESSAGE_ACCOUNT,
+                          MESSAGE_CONFIRM, decode_confirm, MESSAGE_ACCOUNT, MESSAGE_CHAT,
                           decode_scenario,
                           decode_client_settings, receive_message)
 from shared.jitter import DelayTracker, JitterBuffer
@@ -243,6 +243,13 @@ def pump_frames(
             else:
                 if scenario is not None:
                     scenario.command(command)
+        elif message.kind == MESSAGE_CHAT:
+            from shared.chat import decode_message
+            if account is not None:
+                try:
+                    account(dict(chat_frame=decode_message(message.payload)))
+                except ValueError:
+                    pass
         elif message.kind == MESSAGE_ACCOUNT:
             from shared.account import decode_message
             try:

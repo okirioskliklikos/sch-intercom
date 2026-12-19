@@ -426,8 +426,8 @@ class QtTests(unittest.TestCase):
         page.unlock_button.click()
         self.assertFalse(page.locked)
         self.assertEqual(page.password.text(), "")
-        # Πρώτη υλοποιημένη καρτέλα κατά TAB_ORDER: «Μαθητές» (3ο κομμάτι).
-        self.assertEqual(page.current_tab, qm.TAB_STUDENTS)
+        # Πρώτη υλοποιημένη καρτέλα κατά TAB_ORDER: «Συζητήσεις» (6ο κομμάτι).
+        self.assertEqual(page.current_tab, qm.TAB_CHATS)
         page.show_tab(qm.TAB_SETTINGS)
         self.assertNotEqual(page.facts.values["changed"].text(), "—")
 

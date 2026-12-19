@@ -1523,6 +1523,16 @@ class DirectorWindow(QMainWindow):
     def refresh(self) -> None:
         if self.accounts is not None:
             self.accounts.schedule_tick()
+            if self.messages_page and self.messages_enabled:
+                count = sum(r["unread"] for r in self.accounts.chats.view[0])
+                from shared.ui.chat import badge
+                badge(self.nav_buttons["messages"],count)
+                tab = self.messages_page.tab_buttons["Συζητήσεις"]
+                tab.setText("Συζητήσεις   " if count else "Συζητήσεις")
+                fit_tab_text(tab)
+                if count:
+                    tab.setMinimumWidth(max(tab.minimumWidth(),164))
+                badge(tab,count)
         if self.tray is not None and self.tray.isVisible():
             self.tray.refresh()
         error = self.mic.poll()

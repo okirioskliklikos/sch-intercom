@@ -1032,6 +1032,12 @@ class ClientWindow(QWidget):
         self.naming_card = _NamingCard(on_name)
         layout.addWidget(self.alarm)
         layout.addWidget(self.info_bar)
+        self.chat_bar = _Bar("info")
+        self.chat_bar.text.setText("Νέο μήνυμα")
+        open_chat = QPushButton("Άνοιγμα")
+        open_chat.clicked.connect(self.open_chat)
+        self.chat_bar.layout().addWidget(open_chat)
+        layout.addWidget(self.chat_bar)
         layout.addWidget(self.ok_bar)
         layout.addWidget(self.enroll_card)
         layout.addWidget(self.naming_card)
@@ -1123,6 +1129,12 @@ class ClientWindow(QWidget):
     @property
     def current_tab(self) -> str:
         return self.tabs[self.pages.currentIndex()]
+
+    def open_chat(self):
+        self.show_tab("Μηνύματα")
+        if getattr(self.account_panel,"chat",None):
+            self.account_panel.switch(0)
+        self.chat_bar.hide()
 
     def show_tab(self, name: str) -> None:
         self.show_tab_index(self.tabs.index(name))
@@ -1261,6 +1273,10 @@ class ClientTray(QObject):
         self.window = ClientWindow(hide_on_close=self.tray_available, on_action=self.action,
                                    on_name=self.send_name, on_code=self.send_code, account=self.account)
         self.tray = QSystemTrayIcon()
+        self.chat_timer = QTimer(self.tray)
+        self.chat_timer.timeout.connect(self.chat_notice)
+        self.chat_timer.start(250)
+        self.chat_dot = False
         self.menu = QMenu()
         # 4/12/2026: μία γκρι γραμμή «αίθουσα · PC» με κουκκίδα κατάστασης (η κατάσταση
         # ως κείμενο μένει στο tooltip)· «Ιστορικό…»/«Ρυθμίσεις…» με τα εικονίδια του παραθύρου.
@@ -1403,6 +1419,30 @@ class ClientTray(QObject):
         self.window.activateWindow()
         self.write_dump()
 
+    def chat_notice(self):
+        if not self.account or not hasattr(self.account,"chat"):
+            return
+        chat = self.account.chat
+        with self.account.lock:
+            count = sum(r["unread"] for r in chat.rows)
+            notice,chat.notice = chat.notice,None
+        window = self.window
+        from shared.ui.chat import badge
+        badge(window.tab_buttons["Μηνύματα"],count)
+        hidden = not window.isVisible() or window.isMinimized()
+        if not count or window.current_tab=="Μηνύματα" and getattr(window.account_panel,"chat",None) and window.account_panel.chat.isVisible():
+            window.chat_bar.hide()
+        if notice:
+            if hidden:
+                self.tray.showMessage("School Intercom","Νέο μήνυμα",QSystemTrayIcon.MessageIcon.NoIcon)
+            elif not getattr(window.account_panel,"chat",None) or not window.account_panel.chat.isVisible():
+                window.chat_bar.show()
+        dot = bool(count and hidden)
+        if dot!=self.chat_dot:
+            self.chat_dot = dot
+            self._icon = None
+            self.refresh()
+
     def refresh(self) -> None:
         self._dirty = False
         snap = self.status.snapshot()
@@ -1410,7 +1450,16 @@ class ClientTray(QObject):
         icon = (tone, bool(self.taskbar_dark()))
         if icon != self._icon:
             self._icon = icon
-            self.tray.setIcon(tray_icon(*icon))
+            image = tray_icon(*icon)
+            if self.chat_dot:
+                pix = image.pixmap(32,32)
+                painter = QPainter(pix)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(theme.PRIMARY))
+                painter.drawEllipse(21,0,11,11)
+                painter.end()
+                image = QIcon(pix)
+            self.tray.setIcon(image)
         self.tray.setToolTip(st.tooltip(snap))
         self.menu_title.setText(st.menu_title(snap))
         if tone != self._menu_tone:

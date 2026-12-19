@@ -577,8 +577,8 @@ class PanelTests(_StoreCase):
         self.addCleanup(page.deleteLater)
         page.password.setText(PASSWORD)
         self.assertTrue(page.try_unlock())
-        self.assertEqual(page.current_tab, qm.TAB_STUDENTS)
-        self.assertEqual(list(page.tab_buttons), [qm.TAB_STUDENTS, qm.TAB_TEACHERS,
+        self.assertEqual(page.current_tab, qm.TAB_CHATS)
+        self.assertEqual(list(page.tab_buttons), [qm.TAB_CHATS, qm.TAB_STUDENTS, qm.TAB_TEACHERS,
                                                   qm.TAB_SETTINGS])
         page.lock()
         self.assertFalse(page.students_panel.run_import(si.SOURCE_MYSCHOOL))

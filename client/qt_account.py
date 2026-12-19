@@ -135,6 +135,12 @@ class AccountPanel(QWidget):
         if self.revision!=d["revision"]:
             self.revision=d["revision"]
             self.render(d)
+        if getattr(self,"chat",None) is not None:
+            n=sum(r["unread"] for r in self.state.chat.rows)
+            from shared.ui.chat import badge
+            self.chat_buttons[0].setText("Συζητήσεις    " if n else "Συζητήσεις")
+            self.chat_buttons[0].setMinimumWidth(162 if n else 136)
+            badge(self.chat_buttons[0],n)
         ask=d["ask"]
         if ask and d["connected"]:
             if self.ask_key!=ask["deadline"]:
@@ -174,6 +180,10 @@ class AccountPanel(QWidget):
         self.box.addWidget(frame)
 
     def render(self,d):
+        previous = getattr(self,"chat",None)
+        current = previous.panel.key if previous else None
+        tab = self.chat_tabs.currentIndex() if previous else 0
+        self.chat = None
         self._remove()
         notice=d["notice"]
         if notice and not d["me"]:
@@ -188,6 +198,10 @@ class AccountPanel(QWidget):
             self._banner(text)
         if d["connected"] and d["available"] and d["me"] and not d["first"]:
             self._inside(d)
+            if previous:
+                self.switch(tab)
+                if current:
+                    self.chat.panel.select(current)
             return
         self.box.addSpacing(px(42))
         w,box=card(30)
@@ -252,13 +266,25 @@ class AccountPanel(QWidget):
             self._banner("",True)
         elif d["notice"] and d["notice"][0]=="stay":
             self._banner("Μένετε μέσα μέχρι τις "+str(me["exit"]["at"] or "")+", "+me["exit"]["label"]+".")
-        w,box=card()
-        box.addWidget(label("Μηνύματα","cardTitle"))
-        box.addSpacing(px(30))
-        symbol=QLabel();symbol.setPixmap(icons.pixmap("messages",theme.TEXT_MUTED,px(26)))
-        box.addWidget(symbol,0,Qt.AlignmentFlag.AlignHCenter)
-        box.addWidget(label("Δεν υπάρχει τίποτα για εσάς αυτή τη στιγμή","muted",True))
-        box.addSpacing(px(8));self.box.addWidget(w)
+        from client.qt_chat import ClientChats
+        from PySide6.QtWidgets import QStackedWidget
+        tabs = QHBoxLayout()
+        self.chat_tabs = QStackedWidget()
+        self.chat = ClientChats(self.state.chat)
+        self.chat_tabs.addWidget(self.chat)
+        self.chat_buttons = []
+        for i,title in enumerate(("Συζητήσεις","Ο λογαριασμός μου")):
+            tab = button(title,"tab")
+            tab.setCheckable(True)
+            tab.setStyleSheet(f"QPushButton{{background:{theme.CARD_BG};border:1px solid {theme.CARD_BORDER};"
+                              f"border-radius:6px;padding:8px 20px;font-size:16px;}}"
+                              f"QPushButton:checked{{background:{theme.PRIMARY_LIGHT};color:{theme.PRIMARY};border-color:{theme.PRIMARY};}}")
+            tab.clicked.connect(lambda _,n=i:self.switch(n))
+            tabs.addWidget(tab)
+            self.chat_buttons.append(tab)
+        tabs.addStretch()
+        self.box.addLayout(tabs)
+        self.box.addWidget(self.chat_tabs,1)
         w,box=card();box.addWidget(label("Ο λογαριασμός μου","cardTitle"))
         grid=QGridLayout();grid.setHorizontalSpacing(px(20));grid.setVerticalSpacing(px(14))
         values=[("Εκπαιδευτικός",me["name"]),("Όνομα χρήστη",me["username"]),
@@ -282,9 +308,21 @@ class AccountPanel(QWidget):
         change=button("Αλλαγή…","pill","edit")
         change.clicked.connect(self.change);grid.addWidget(change,4,2,Qt.AlignmentFlag.AlignRight)
         grid.setColumnMinimumWidth(0,px(150));grid.setColumnStretch(1,1)
-        box.addLayout(grid);self.box.addWidget(w);self.box.addStretch(1)
+        box.addLayout(grid)
+        account = QWidget()
+        container = QVBoxLayout(account)
+        container.setContentsMargins(0,0,0,0)
+        container.addWidget(w)
+        container.addStretch()
+        self.chat_tabs.addWidget(account)
+        self.switch(0)
         if d["error"]:
             self.box.addWidget(label(ERRORS.get(d["error"],""),"warnText"))
+
+    def switch(self, index):
+        self.chat_tabs.setCurrentIndex(index)
+        for i,b in enumerate(self.chat_buttons):
+            b.setChecked(i==index)
 
     def pill(self,text):
         w=label(text,center=True)

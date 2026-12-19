@@ -60,6 +60,7 @@ MESSAGE_SCENARIO = 12
 #: Χωρίς αλλαγή πρωτοκόλλου σύνδεσης· παλιότερος Client το αγνοεί.
 MESSAGE_CONFIRM = 13
 MESSAGE_ACCOUNT = 14
+MESSAGE_CHAT = 15
 SCENARIO_OPS = ("run", "pause", "duck", "stop", "idle")
 CHIME_ROLES = ("start", "end")
 MAX_SETTINGS_BYTES = 512
@@ -230,6 +231,13 @@ def decode_announcement_volume(payload: bytes) -> int:
     return decode_payload(payload)
 
 
+def encode_chat(op, **fields):
+    from shared.chat import encode, decode_message
+    payload = encode(dict(op=op, **fields))
+    decode_message(payload)
+    return _HEADER.pack(PROTOCOL_MAGIC, PROTOCOL_VERSION, MESSAGE_CHAT, len(payload), 0, 0) + payload
+
+
 def encode_account(op: str, **fields) -> bytes:
     from shared.account import encode_message
     payload = encode_message(op, **fields)
@@ -392,6 +400,11 @@ def receive_message(connection: socket.socket, *,
         if length != 0 or seq != 0 or timestamp_us != 0:
             raise ValueError("Μη έγκυρο μήνυμα ελέγχου")
         return ControlMessage(kind)
+    if kind == MESSAGE_CHAT:
+        from shared.chat import MAX_PAYLOAD
+        if not 0 < length <= MAX_PAYLOAD or seq or timestamp_us:
+            raise ValueError("Μέγεθος συζήτησης")
+        return ControlMessage(kind, read_exact(connection, length, deadline=deadline))
     if kind == MESSAGE_ACCOUNT:
         from shared.account import MAX_PAYLOAD
         if not 1 <= length <= MAX_PAYLOAD or seq != 0 or timestamp_us != 0:

@@ -46,7 +46,10 @@ def decode_request(payload):
     for k in REQUESTS[op]:
         if not (_token(d.get(k)) if k == "token" else _str(d.get(k))):
             raise ValueError("Μη έγκυρη αίτηση λογαριασμού")
-    return {k: d[k] for k in ("op", "req", *REQUESTS[op])}
+    result = {k: d[k] for k in ("op", "req", *REQUESTS[op])}
+    if op in ("login", "resume") and d.get("chat") is True:
+        result["chat"] = True
+    return result
 
 def decode_message(payload):
     d = _parse(payload)
