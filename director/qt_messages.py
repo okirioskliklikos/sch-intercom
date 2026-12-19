@@ -30,6 +30,8 @@ from director.qt_gui import fit_tab_text, px
 from director.qt_school_import import ImportFlow
 from director.qt_students import StudentsPanel
 from director.qt_teachers import TeachersPanel
+from director.qt_teacher_roles import RolesCard, RolesDialog
+from director.teacher_roles import TeacherRoles
 from director.teachers import Teachers
 from director.qt_maintenance import (KeyValues, _Busy, _Dialog, _button, _card, _eye_action,
                                      _label, _line_edit, _scroll, align_kv_labels)
@@ -363,6 +365,13 @@ class MessagesPage(QWidget):
         column.addWidget(card)
         column.addStretch(1)
         grid.addLayout(column)
+        # «Ρόλοι εκπαιδευτικών» (mockup roloi v1): όλοι οι ρόλοι, «Διαχείριση ρόλων…».
+        self.roles_card = RolesCard(TeacherRoles(self.store), self.manage_roles)
+        self.roles_card.setFixedWidth(px(theme.MAINTENANCE_CARD))
+        column = QVBoxLayout()
+        column.addWidget(self.roles_card)
+        column.addStretch(1)
+        grid.addLayout(column)
         grid.addStretch(1)
         return body
 
@@ -377,6 +386,7 @@ class MessagesPage(QWidget):
             self.teachers_panel.refresh()
         if name == TAB_SETTINGS:
             self.facts.set("changed", _date(self.store.password_changed()))
+            self.roles_card.refresh()
 
     @property
     def current_tab(self) -> str:
@@ -389,6 +399,8 @@ class MessagesPage(QWidget):
 
     def lock(self) -> None:
         self.close_dialogs()
+        if hasattr(self, "teachers_panel"):
+            self.teachers_panel.role_filter.value = None   # ξεκλείδωμα: χωρίς φίλτρο
         self.password.clear()
         self.error.hide()
         self.views.setCurrentIndex(0)
@@ -455,6 +467,25 @@ class MessagesPage(QWidget):
             self.dialog_hook(dialog)
             return dialog.result()
         return dialog.exec()
+
+    def manage_roles(self) -> bool:
+        """«Διαχείριση ρόλων…»: νέος, μετονομασία, διαγραφή (οι ένθετοι διάλογοι
+        περνούν κι αυτοί από το ``_show``, ώστε να κλείνουν με το κλείδωμα)."""
+        if self.locked:
+            return False
+
+        def heads() -> int:
+            return sum(1 for t in self.teachers.all() if t.active and t.section)
+
+        dialog = RolesDialog(TeacherRoles(self.store), self._show, heads,
+                             allowed=lambda: not self.locked, parent=self)
+        self.last_dialog = dialog
+        self.roles_dialog = dialog
+        self._show(dialog)
+        if not self.locked:
+            self.roles_card.refresh()
+            self.teachers_panel.refresh()
+        return dialog.changed
 
     def change_password(self) -> bool:
         dialog = ChangePasswordDialog(self.store, self)

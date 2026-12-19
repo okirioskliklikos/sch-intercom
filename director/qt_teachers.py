@@ -1,7 +1,8 @@
 """Καρτέλα «Εκπαιδευτικοί» της σελίδας «Μηνύματα» (docs/anafores.md §3, §7).
 
 Mockups: project files minimata/v1, v2 και v5 (εγκρίθηκαν 18/12/2026), ui-style.md §15β.
-Πίνακας χωρίς γραμμές με Εκπαιδευτικός, Όνομα χρήστη, Τμήμα (pill), Τελευταία σύνδεση
+Πίνακας χωρίς γραμμές με Εκπαιδευτικός, Όνομα χρήστη, Τμήμα · Ρόλοι (pill και ετικέτες),
+φίλτρο ρόλων (:mod:`director.qt_teacher_roles`), Τελευταία σύνδεση
 και ⋮ ανά γραμμή (Επεξεργασία…, Νέος κωδικός…, Απενεργοποίηση/Ενεργοποίηση, Διαγραφή…).
 Εισαγωγή από sch-apps (.data) ή myschool (CSV) με το κουμπί-εικονίδιο αριστερά του
 «Νέος εκπαιδευτικός» (:mod:`director.qt_school_import`), κόκκινη ένδειξη «Τμήμα χωρίς
@@ -22,6 +23,9 @@ from director.messages_store import MessagesError
 from director.qt_gui import ElidedLabel, px
 from director.qt_maintenance import _Busy, _Dialog, _button, _label, _line_edit
 from director.qt_security import _menu_button, _menu_icon
+from director.qt_teacher_roles import (FIELD_ROLES, FILTER_SECTION, RoleChecks, RoleFilter,
+                                       roles_cell, section_hint)
+from director.teacher_roles import TeacherRoles
 from director.teachers import (Teacher, Teachers, code_problem, last_login_text,
                                normalize_section, random_code, suggest_username)
 from shared.ui import icons, theme
@@ -32,15 +36,16 @@ NO_TEACHER_TEXT = "Τμήμα χωρίς εκπαιδευτικό: {}"
 NEW_TEXT = "Νέος εκπαιδευτικός"
 EMPTY_TEXT = "Δεν υπάρχουν εκπαιδευτικοί"
 OFF_TAG = "Απενεργοποιημένος"
-HEADERS = ("Εκπαιδευτικός", "Όνομα χρήστη", "Τμήμα", "Τελευταία σύνδεση")
+HEADERS = ("Εκπαιδευτικός", "Όνομα χρήστη", "Τμήμα · Ρόλοι", "Τελευταία σύνδεση")
 RANDOM_TEXT = "Νέος τυχαίος"
 FIRST_LOGIN_NOTE = "Ο εκπαιδευτικός ορίζει δικό του κωδικό στην πρώτη σύνδεση."
 NEXT_LOGIN_NOTE = "Ο εκπαιδευτικός ορίζει δικό του κωδικό στην επόμενη σύνδεση."
 NO_SECTION = "—"
 
 #: Πλάτη στηλών (px του mockup, κλιμακούμενα)· όνομα και σύνδεση μοιράζονται τα υπόλοιπα.
-USERNAME_WIDTH = 158
-SECTION_WIDTH = 86
+#: Η στήλη «Τμήμα · Ρόλοι» ήρθε με τους ρόλους (mockup roloi v1).
+USERNAME_WIDTH = 150
+SECTION_WIDTH = 235
 NAME_STRETCH = 9
 LOGIN_STRETCH = 10
 
@@ -122,6 +127,16 @@ class TeacherDialog(_ErrorDialog):
                                   _field_box("Όνομα", self.first_name)))
         self.body.addLayout(_pair(_field_box("Όνομα χρήστη", self.username),
                                   _field_box("Τμήμα", self.section)))
+        # Ρόλοι (mockup roloi v1): κουτάκια· ο Υπεύθυνος τμήματος βγαίνει από το «Τμήμα».
+        try:
+            all_roles = TeacherRoles(teachers.store).all()
+        except MessagesError:
+            all_roles = []
+        self.roles = RoleChecks(all_roles, teacher.roles if teacher else ())
+        self.body.addWidget(_field_box(FIELD_ROLES, self.roles))
+        self.section_hint = section_hint("")
+        self.body.addWidget(self.section_hint)
+        self.section.textChanged.connect(self._hint)
         self.code = None
         if teacher is None:
             self.code = _line_edit()
@@ -144,6 +159,7 @@ class TeacherDialog(_ErrorDialog):
                 self.section.setEnabled(False)
                 self.body.addWidget(_note("Ο λογαριασμός είναι απενεργοποιημένος: "
                                           "χωρίς τμήμα μέχρι να ενεργοποιηθεί."))
+        self._hint()
         self.body.addWidget(self.error_label())
         self.cancel, self.ok = self.footer("Δημιουργία" if teacher is None else "Αποθήκευση")
         self.ok.clicked.connect(self.run)
@@ -152,6 +168,12 @@ class TeacherDialog(_ErrorDialog):
     def reject(self) -> None:
         self.cancelled = True      # π.χ. κλείδωμα της σελίδας όσο ήταν ανοιχτή η ερώτηση
         super().reject()
+
+    def _hint(self, _text: str = "") -> None:
+        from director.qt_teacher_roles import SECTION_HINT
+        section = normalize_section(self.section.text()) if self.section.isEnabled() else ""
+        self.section_hint.setText(SECTION_HINT.format(section))
+        self.section_hint.setVisible(bool(section))
 
     def _suggest(self, _text: str = "") -> None:
         if self._auto_username:
@@ -182,10 +204,12 @@ class TeacherDialog(_ErrorDialog):
             with _Busy():
                 if self.teacher is None:
                     self.result_teacher = self.teachers.add(surname, first, username, section,
-                                                            self.code.text())
+                                                            self.code.text(),
+                                                            roles=self.roles.value())
                 else:
                     self.result_teacher = self.teachers.update(own_id, surname, first,
-                                                               username, section)
+                                                               username, section,
+                                                               roles=self.roles.value())
         except (MessagesError, OSError) as exc:
             self.fail(str(exc))
             return
@@ -301,7 +325,8 @@ def _columns(layout: QHBoxLayout, name: QWidget, username: QWidget, section: QWi
 
 
 class TeacherRow(QWidget):
-    def __init__(self, teacher: Teacher, panel: "TeachersPanel", now: datetime):
+    def __init__(self, teacher: Teacher, panel: "TeachersPanel", now: datetime,
+                 role_names: dict[str, str] | None = None):
         super().__init__()
         self.setObjectName("teacherRow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -325,19 +350,11 @@ class TeacherRow(QWidget):
             name_row.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
         name_row.addStretch(1)
         self.username = ElidedLabel(teacher.username)
-        section_box = QWidget()
-        section_row = QHBoxLayout(section_box)
-        section_row.setContentsMargins(0, 0, 0, 0)
-        if teacher.section:
-            self.section = _label(teacher.section, "sectionPill")
-        else:
-            self.section = _label(NO_SECTION, "sectionNone")
-        self.section.setMinimumWidth(px(44))
-        self.section.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.section.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        section_row.addWidget(self.section, 0,
-                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        section_row.addStretch(1)
+        names = role_names or {}
+        self.role_names = [names[r] for r in teacher.roles if r in names]
+        section_box = roles_cell(teacher.section, self.role_names)
+        self.roles_box = section_box
+        self.section = section_box.section
         self.login = ElidedLabel(last_login_text(teacher.last_login, now))
         tid = teacher.id
         self.actions = {
@@ -367,6 +384,7 @@ class TeachersPanel(QWidget):
                  allowed: Callable[[], bool] = lambda: True, importer=None, parent=None):
         super().__init__(parent)
         self.teachers = teachers
+        self.roles = TeacherRoles(teachers.store)
         #: :class:`director.qt_school_import.ImportFlow` (None = χωρίς εισαγωγή).
         self.importer = importer
         #: False όσο η σελίδα είναι κλειδωμένη: καμία ενέργεια (π.χ. από μενού ⋮ που
@@ -391,6 +409,9 @@ class TeachersPanel(QWidget):
         self.title = _label(TITLE, "cardTitle")
         head.addWidget(self.title)
         head.addStretch(1)
+        # Φίλτρο ρόλων (mockup roloi v1): Όλοι, Υπεύθυνοι τμήματος, κάθε ρόλος.
+        self.role_filter = RoleFilter(lambda _key: self.refresh() if self.allowed() else None)
+        head.addWidget(self.role_filter)
         self.import_button = None
         if importer is not None:
             from director.qt_school_import import import_button
@@ -469,15 +490,25 @@ class TeachersPanel(QWidget):
         self.rows = []
         try:
             teachers = self.teachers.all()
+            roles = self.roles.all()
+            counts = self.roles.counts()
         except MessagesError:
-            teachers = []
+            teachers, roles, counts = [], [], {}
+        names = {role.id: role.name for role in roles}
+        active = [t for t in teachers if t.active]
+        self.role_filter.set_options(roles, counts, len(teachers),
+                                     sum(1 for t in active if t.section))
+        shown = self.filtered(teachers)
         now = self.now()
-        for teacher in teachers:
-            row = TeacherRow(teacher, self, now)
+        for teacher in shown:
+            row = TeacherRow(teacher, self, now, names)
             self.list_box.addWidget(row)
             self.rows.append(row)
         has = bool(teachers)
-        self.title.setText(f"{TITLE} ({len(teachers)})")
+        if self.role_filter.value is None:
+            self.title.setText(f"{TITLE} ({len(teachers)})")
+        else:
+            self.title.setText(f"{TITLE} ({len(shown)} από {len(teachers)})")
         try:
             missing = self.teachers.sections_without_teacher() if has else []
         except MessagesError:
@@ -487,6 +518,18 @@ class TeachersPanel(QWidget):
         self.header.setVisible(has)
         self.head_row.setVisible(has)
         self.empty.setVisible(not has)
+
+    def filtered(self, teachers: list[Teacher]) -> list[Teacher]:
+        """Με το φίλτρο ρόλου: μόνο οι ενεργοί που τον έχουν (ή έχουν τμήμα)."""
+        key = self.role_filter.value
+        if key is None:
+            return teachers
+        if key == FILTER_SECTION:
+            return [t for t in teachers if t.active and t.section]
+        return [t for t in teachers if t.active and key in t.roles]
+
+    def set_filter(self, key: str | None) -> None:
+        self.role_filter.choose(key)
 
     def row(self, username: str) -> TeacherRow:
         for row in self.rows:
