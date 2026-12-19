@@ -36,7 +36,7 @@ NO_TEACHER_TEXT = "Τμήμα χωρίς εκπαιδευτικό: {}"
 NEW_TEXT = "Νέος εκπαιδευτικός"
 EMPTY_TEXT = "Δεν υπάρχουν εκπαιδευτικοί"
 OFF_TAG = "Απενεργοποιημένος"
-HEADERS = ("Εκπαιδευτικός", "Όνομα χρήστη", "Τμήμα · Ρόλοι", "Τελευταία σύνδεση")
+HEADERS = ("Εκπαιδευτικός", "Όνομα χρήστη", "Τμήμα · Ρόλοι", "Τελευταία είσοδος")
 RANDOM_TEXT = "Νέος τυχαίος"
 FIRST_LOGIN_NOTE = "Ο εκπαιδευτικός ορίζει δικό του κωδικό στην πρώτη σύνδεση."
 NEXT_LOGIN_NOTE = "Ο εκπαιδευτικός ορίζει δικό του κωδικό στην επόμενη σύνδεση."
@@ -348,6 +348,13 @@ class TeacherRow(QWidget):
             self.tag = _label(OFF_TAG, "offTag")
             self.tag.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             name_row.addWidget(self.tag, 0, Qt.AlignmentFlag.AlignVCenter)
+        info = panel.accounts.lock_info(teacher.username) if panel.accounts else None
+        if info:
+            locked = _label("Κλειδωμένος 15΄","warnText")
+            room, pc, at = info
+            from datetime import timedelta
+            locked.setToolTip(f"5 λάθος κωδικοί · {at:%H:%M} από {room} · {pc} / Ξεκλειδώνει {at+timedelta(minutes=15):%H:%M} ή με «Νέος κωδικός…»")
+            name_row.addWidget(locked)
         name_row.addStretch(1)
         self.username = ElidedLabel(teacher.username)
         names = role_names or {}
@@ -355,7 +362,10 @@ class TeacherRow(QWidget):
         section_box = roles_cell(teacher.section, self.role_names)
         self.roles_box = section_box
         self.section = section_box.section
-        self.login = ElidedLabel(last_login_text(teacher.last_login, now))
+        online = panel.accounts.online(teacher.id) if panel.accounts else []
+        self.login = ElidedLabel("● τώρα · " + " · ".join(online[0]) if online else last_login_text(teacher.last_login, now))
+        if online:
+            self.login.setStyleSheet("color:"+theme.CONNECTED)
         tid = teacher.id
         self.actions = {
             "edit": QAction(_menu_icon("edit"), "Επεξεργασία…"),
@@ -369,10 +379,14 @@ class TeacherRow(QWidget):
         self.actions["code"].triggered.connect(lambda: panel.new_code(tid))
         self.actions["active"].triggered.connect(lambda: panel.toggle_active(tid))
         self.actions["delete"].triggered.connect(lambda: panel.delete(tid))
-        self.menu_button = _menu_button(
-            f"Ενέργειες για {teacher.full_name}",
-            [self.actions["edit"], self.actions["code"], self.actions["active"], None,
-             self.actions["delete"]])
+        menu = [self.actions["edit"], self.actions["code"]]
+        if online:
+            action = QAction(_menu_icon("exit"), "Έξοδος τώρα")
+            action.triggered.connect(lambda: panel.kick(tid))
+            self.actions["kick"] = action
+            menu.append(action)
+        self.menu_button = _menu_button(f"Ενέργειες για {teacher.full_name}",
+                                        menu + [self.actions["active"], None,self.actions["delete"]])
         _columns(layout, name_box, self.username, section_box, self.login, self.menu_button)
 
 
@@ -381,9 +395,10 @@ class TeachersPanel(QWidget):
 
     def __init__(self, teachers: Teachers, show: Callable[[QDialog], int],
                  now: Callable[[], datetime] = datetime.now,
-                 allowed: Callable[[], bool] = lambda: True, importer=None, parent=None):
+                 allowed: Callable[[], bool] = lambda: True, importer=None, parent=None, accounts=None):
         super().__init__(parent)
         self.teachers = teachers
+        self.accounts = accounts
         self.roles = TeacherRoles(teachers.store)
         #: :class:`director.qt_school_import.ImportFlow` (None = χωρίς εισαγωγή).
         self.importer = importer
@@ -559,7 +574,18 @@ class TeachersPanel(QWidget):
     def new_code(self, teacher_id: str) -> bool:
         if not self.allowed():
             return False
-        return self._run(CodeDialog(self.teachers, self.teachers.get(teacher_id), self))
+        teacher = self.teachers.get(teacher_id)
+        done = self._run(CodeDialog(self.teachers, teacher, self))
+        if done and self.accounts:
+            self.accounts.work.submit(self.accounts.unlock, teacher.username, notify=True)
+            self.accounts.work.submit(self.accounts.kick, teacher_id,"password")
+            self.refresh()
+        return done
+
+    def kick(self,teacher_id):
+        if self.allowed() and self.accounts:
+            self.accounts.work.submit(self.accounts.kick, teacher_id)
+            self.refresh()
 
     def delete(self, teacher_id: str) -> bool:
         if not self.allowed():

@@ -82,6 +82,8 @@ class AudioBroadcaster:
         self._volume_frame: bytes | None = None
         #: Επιβεβαίωση ακρόασης: (client_id, αίθουσα, όνομα, id αιτήματος) όταν ένας Client
         #: πατήσει «Ναι» (director.confirm.ConfirmRequests).
+        self.on_account = None
+        self.account_disconnect = None
         self.on_confirm: Callable[[str, str, str, str], None] | None = None
 
     @property
@@ -224,7 +226,7 @@ class AudioBroadcaster:
                                      self.queue_blocks, self._remove_client,
                                      self._record_heartbeat, self.heartbeat_timeout,
                                      on_change_request=self._change_request,
-                                     on_confirm=self._confirm_answer)
+                                     on_confirm=self._confirm_answer, on_account=self._account_request)
             session.selected = self._is_selected(session)
             if name is not None:
                 session.name = name
@@ -365,6 +367,13 @@ class AudioBroadcaster:
         if status is not None:
             session.enqueue(encode_change_status(**status))
 
+    def _account_request(self, session, data):
+        with self._lock:
+            if self._sessions.get(session.client_id) is not session:
+                return
+        if self.on_account is not None:
+            self.on_account(session.client_id, session.room, session.name, data, session.enqueue)
+
     def _confirm_answer(self, session: "_ClientSession", ident: str) -> None:
         """Από το νήμα ανάγνωσης του Client: «Ναι» στην επιβεβαίωση ακρόασης."""
         with self._lock:
@@ -489,6 +498,8 @@ class AudioBroadcaster:
                 oldest = min(self._offline, key=lambda key: self._offline[key][1])
                 del self._offline[oldest]
         session.stop()
+        if self.account_disconnect is not None:
+            self.account_disconnect(session.client_id)
         self.on_event(f"[Manager] {session.client_id} αποσυνδέθηκε — σύνολο {self.client_count}")
 
 
@@ -571,10 +582,11 @@ class _ClientSession:
                  on_heartbeat: Callable[["_ClientSession", float], None] | None = None,
                  heartbeat_timeout: float = HEARTBEAT_TIMEOUT_SECONDS,
                  on_change_request: Callable[["_ClientSession", str, str], None] | None = None,
-                 on_confirm: Callable[["_ClientSession", str], None] | None = None):
+                 on_confirm: Callable[["_ClientSession", str], None] | None = None, on_account=None):
         self.client_id = client_id
         self.on_change_request = on_change_request
         self.on_confirm = on_confirm
+        self.on_account = on_account
         self.room = room
         self.name = ""
         self.connection = connection
@@ -628,7 +640,9 @@ class _ClientSession:
                                on_change_request=None if self.on_change_request is None
                                else lambda room, name: self.on_change_request(self, room, name),
                                on_confirm=None if self.on_confirm is None
-                               else lambda ident: self.on_confirm(self, ident))
+                               else lambda ident: self.on_confirm(self, ident),
+                               on_account=None if self.on_account is None
+                               else lambda data: self.on_account(self, data))
         except (OSError, EOFError, ValueError, TimeoutError):
             pass
         finally:

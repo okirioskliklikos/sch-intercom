@@ -11,6 +11,7 @@
   αλλά ο χρήστης μπορεί να τους κρατήσει (:mod:`director.school_import`).
 """
 from __future__ import annotations
+from director.messages_store import transactional
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -202,6 +203,7 @@ class Students:
             return str(exc)
         return None
 
+    @transactional
     def add(self, surname: str, first_name: str, section: str, am: str = "") -> Student:
         content, records = self._load()
         self._check(records, surname, first_name, section, am)
@@ -210,6 +212,7 @@ class Students:
         self.store.save(content)
         return Student.from_record(record)
 
+    @transactional
     def update(self, student_id: str, surname: str, first_name: str, section: str,
                am: str = "") -> Student:
         content, records = self._load()
@@ -223,6 +226,7 @@ class Students:
         self.store.save(content)
         return Student.from_record(record)
 
+    @transactional
     def delete(self, student_id: str) -> None:
         content, records = self._load()
         record = next((r for r in records if r["id"] == student_id), None)

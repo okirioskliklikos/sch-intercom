@@ -257,6 +257,7 @@ def main() -> int:
                         help="Α4: κείμενο ανακοίνωσης (Μαζί / Στο τέλος / μακρύ)")
     parser.add_argument("--popup-ended", action="store_true",
                         help="Α4: στιγμιότυπο μετά το τέλος (2 s ήχου)")
+    parser.add_argument("--account", choices=("login","wrong","locked","disabled","first","inside","change","ask","stay","out","unavailable","offline"))
     parser.add_argument("--confirm", choices=("ask",), default=None,
                         help="Επιβεβαίωση ακρόασης: παράθυρο ερώτησης")
     parser.add_argument("--licenses", action="store_true",
@@ -279,9 +280,37 @@ def main() -> int:
         status, history = build(Path(temp), args.state, time.time())
         parts = popup_parts(args.animation)
         status.update(animation=parts["choice"].snapshot())
-        tray = ClientTray(status, history, popup=parts)
+        account = None
+        if args.account:
+            from client.account import AccountState
+            account = AccountState()
+            account.enabled = True
+            account.connected = args.account != "offline"
+            account.available = args.account not in ("offline","unavailable")
+            if args.account in ("wrong","locked","disabled"):
+                account.error = args.account
+                if args.account=="locked":
+                    account.locked_until = account.clock()+900
+            me = dict(name="Αθανασίου Ελένη",username="eathanasiou",section="Α1",roles=["Αγγλικών"],
+                      since="10:03",exit={"at":"10:45","label":"στο τέλος της 3ης ώρας"})
+            if args.account in ("first","inside","change","ask","stay"):
+                account.me = me
+                account.first = args.account=="first"
+            if args.account=="ask":
+                account.ask = dict(period="3η",ends="10:45",next="4η",deadline=account.clock()+112)
+            elif args.account=="stay":
+                me["exit"]={"at":"11:30","label":"στο τέλος της 4ης ώρας"}
+                account.notice=("stay",account.clock()+5)
+            elif args.account=="out":
+                account.notice=("period",me)
+        tray = ClientTray(status, history, popup=parts, account=account)
+        if account:
+            tray.window.resize(1024,740)
+            tray.window.show_tab("Μηνύματα")
         if args.popup:
             return run_popup(app, tray, parts, args)
+        if args.account:
+            tray.window.show_tab("Μηνύματα")
         if args.confirm:
             return run_confirm(app, args)
         window = tray.window
@@ -289,7 +318,7 @@ def main() -> int:
                                                     "clone-naming") or
                            args.state.startswith("revoked") or args.state == "reenrolled" or
                            args.state.startswith("change") or args.dialog else "history")
-        window.show_tab({"info": "Ρυθμίσεις", "about": "Πληροφορίες"}.get(tab, "Ιστορικό"))
+        window.show_tab("Μηνύματα" if args.account else {"info": "Ρυθμίσεις", "about": "Πληροφορίες"}.get(tab, "Ιστορικό"))
         if args.licenses:
             window.show_tab("Πληροφορίες")
 
@@ -325,7 +354,20 @@ def main() -> int:
             window.show()
             for _ in range(5):
                 app.processEvents()
-            window.grab().save(str(args.screenshot))
+            if args.account == "first":
+                window.account_panel.user.setText("Test1234")
+                window.account_panel.password.setText("Test1234")
+            if args.account == "change":
+                def account_hook(dialog, old, new, repeat):
+                    old.setText("Test1234"); new.setText("NewTest1234"); repeat.setText("NewTest1234")
+                    dialog.show()
+                    for _ in range(5): app.processEvents()
+                    dialog.grab().save(str(args.screenshot))
+                    dialog.close()
+                window.account_panel.dialog_hook = account_hook
+                window.account_panel.change()
+            else:
+                window.grab().save(str(args.screenshot))
             print(f"Στιγμιότυπο: {args.screenshot}")
             if args.licenses:
                 window.about.open_licenses()

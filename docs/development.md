@@ -564,3 +564,7 @@ Windows CI **48851840855**, κώδικας **69582a3**: η τελευταία ε
 Πραγματικός Client **11/11 PASS**, Manager **19/19 PASS**, Windows **33 tests +16 subtests PASS**. Unicode εντολή και Firewall smoke PASS. Payload Client 7/8 PASS +1 αναμενόμενο SKIP υπογραφής, Manager 3/3 PASS. Τοπικά **74 PASS, 1 Windows-only SKIP, 16 subtests PASS**, με την ήδη τεκμηριωμένη εξαίρεση socket του περιβάλλοντος.
 
 Ενημερώθηκαν κοινό wizard-style.isi, οι δύο .iss, native UI capture, ui-style/manager-installer και οι πραγματικές λήψεις/μετρήσεις στο docs/mockups/installer-wizards. Τα JSON κανονικοποιήθηκαν μόνο σε LF. Παραμένουν τα προηγούμενα όρια για όλα τα DPI/themes, νέο πραγματικό test του κατόχου, διαφορετικό admin/άρνηση UAC, reboot, πραγματική εγγραφή/αλλαγή δικτύου και ήχο. Η αναδίπλωση πολύ μεγάλων ονομάτων λογαριασμού ελέγχθηκε στον κώδικα· το Windows fixture χρησιμοποίησε τον πραγματικό λογαριασμό CI. Το PR παραμένει draft για οπτική αποδοχή, χωρίς merge.
+
+## PR #143 — Είσοδος εκπαιδευτικού στον Client
+
+Στις 19/12/2026 ο χρήστης εκτέλεσε στα Windows το `tools/teacher_login_live_test.ps1` για το `f954da2` και ανέφερε **ΣΥΝΟΛΟ 24/24**. Η δοκιμή έγινε σε loopback με mTLS, Client Qt offscreen και εικονική έξοδο ήχου.

@@ -233,8 +233,9 @@ class MessagesPage(QWidget):
     def __init__(self, store: MessagesStore, *, clock: Callable[[], float] = time.monotonic,
                  dialog_hook: Callable[[QDialog], None] | None = None,
                  lock_seconds: float = LOCK_SECONDS, import_options: dict | None = None,
-                 parent=None):
+                 parent=None, accounts=None):
         super().__init__(parent)
+        self.accounts = accounts
         self.store = store
         self.clock = clock
         self.dialog_hook = dialog_hook
@@ -332,7 +333,7 @@ class MessagesPage(QWidget):
         self.stack.addWidget(self.students_panel)
         self.teachers_panel = TeachersPanel(self.teachers, self._show,
                                             allowed=lambda: not self.locked,
-                                            importer=self.importer)
+                                            importer=self.importer, accounts=self.accounts)
         self.stack.addWidget(_scroll(self.teachers_panel))
         self.stack.addWidget(_scroll(self._build_settings()))
         self.show_tab(self.tab_names[0])
@@ -363,15 +364,19 @@ class MessagesPage(QWidget):
         align_kv_labels(card)
         column = QVBoxLayout()
         column.addWidget(card)
-        column.addStretch(1)
-        grid.addLayout(column)
-        # «Ρόλοι εκπαιδευτικών» (mockup roloi v1): όλοι οι ρόλοι, «Διαχείριση ρόλων…».
+        # Διατηρούμε τους ήδη εγκεκριμένους ρόλους, κάτω από τον κωδικό.
         self.roles_card = RolesCard(TeacherRoles(self.store), self.manage_roles)
         self.roles_card.setFixedWidth(px(theme.MAINTENANCE_CARD))
-        column = QVBoxLayout()
         column.addWidget(self.roles_card)
         column.addStretch(1)
         grid.addLayout(column)
+        from director.qt_teaching_hours import HoursCard
+        self.hours_card = HoursCard(self.store,self._show)
+        self.hours_card.setFixedWidth(px(theme.MAINTENANCE_CARD))
+        right = QVBoxLayout()
+        right.addWidget(self.hours_card)
+        right.addStretch(1)
+        grid.addLayout(right)
         grid.addStretch(1)
         return body
 
@@ -387,6 +392,7 @@ class MessagesPage(QWidget):
         if name == TAB_SETTINGS:
             self.facts.set("changed", _date(self.store.password_changed()))
             self.roles_card.refresh()
+            self.hours_card.refresh()
 
     @property
     def current_tab(self) -> str:
@@ -454,6 +460,11 @@ class MessagesPage(QWidget):
     def poll(self) -> None:
         if not self.locked and self.clock() - self.last_activity >= self.lock_seconds:
             self.lock()
+        if not self.locked and self.current_tab == TAB_TEACHERS and self.accounts:
+            signature = [(r.teacher.id, self.accounts.online(r.teacher.id), self.accounts.lock_info(r.teacher.username)) for r in self.teachers_panel.rows]
+            if signature != getattr(self, "_account_signature", None):
+                self._account_signature = signature
+                self.teachers_panel.refresh()
 
     def shown(self) -> None:
         """Από το μενού: φρέσκια οθόνη κωδικού με εστίαση στο πεδίο."""

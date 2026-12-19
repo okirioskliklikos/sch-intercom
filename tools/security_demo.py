@@ -741,6 +741,16 @@ def main() -> None:
                 if args.messages == "settings":
                     page.show_tab("Ρυθμίσεις")
                 if args.messages == "teachers":
+                    if window.accounts is not None:
+                        # Μόνο δεδομένα επίδειξης: δεν αποστέλλονται στοιχεία στο δίκτυο.
+                        from director.teachers import Teachers
+                        teacher = next((t for t in Teachers(messages).all() if t.active),None)
+                        if teacher:
+                            window.accounts.approved = lambda cid: True
+                            window.accounts.sessions["demo"] = dict(teacher_id=teacher.id,
+                                room=teacher.section or "Α1",pc="Board1",first=False,lost=None,
+                                token="0"*64,since="10:03",period=None,ends=None,asked=False,
+                                credential=Teachers(messages).credential_revision(teacher.id))
                     page.show_tab("Εκπαιδευτικοί")
             if args.order != "none":
                 show_order(window, args.order)

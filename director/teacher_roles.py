@@ -15,6 +15,7 @@
   ρόλους.
 """
 from __future__ import annotations
+from director.messages_store import transactional
 
 from dataclasses import dataclass
 import re
@@ -152,6 +153,7 @@ class TeacherRoles:
                 return TEXT_TAKEN.format(role.name)
         return None
 
+    @transactional
     def add(self, name: str) -> Role:
         name = " ".join(name.split())
         problem = self.problem(name)
@@ -166,6 +168,7 @@ class TeacherRoles:
         self.store.save(content)
         return Role(record["id"], name)
 
+    @transactional
     def rename(self, role_id: str, name: str) -> Role:
         name = " ".join(name.split())
         problem = self.problem(name, except_id=role_id)
@@ -179,6 +182,7 @@ class TeacherRoles:
                 return Role(role_id, name)
         raise MessagesError(TEXT_MISSING)
 
+    @transactional
     def delete(self, role_id: str) -> None:
         """Σβήνει τον ρόλο και τον αφαιρεί από όσους εκπαιδευτικούς τον έχουν."""
         content = self.store.load()
