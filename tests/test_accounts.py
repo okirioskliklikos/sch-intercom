@@ -75,3 +75,63 @@ class AccountTests(unittest.TestCase):
         self.assertTrue(self.login("Test-456")["ok"])
         self.accounts.kick(self.teacher.id)
         self.assertFalse(self.accounts.sessions)
+
+    def test_one_load_for_all_sessions(self):
+        from unittest.mock import patch
+        self.enter()
+        for i in range(29):
+            self.accounts.sessions[str(i)] = self.accounts.sessions["pc"].copy()
+        for minute in (30, 58, 60):
+            self.now = datetime(2026, 12, 18, 8) + timedelta(minutes=minute)
+            with patch.object(self.store, "load", wraps=self.store.load) as load:
+                self.accounts.tick()
+                self.assertEqual(load.call_count, 1)
+        self.assertEqual(sum(r["event"] == "period" for r in self.store.load()["logins"]), 30)
+
+    def test_tick_interval(self):
+        from unittest.mock import patch
+        with patch.object(self.accounts, "tick") as tick:
+            for delta in (0, .1, .5, .4):
+                self.mono += delta
+                self.accounts.schedule_tick()
+                self.accounts._tick_future.result(timeout=2)
+            self.assertEqual(tick.call_count, 2)
+
+    def test_same_initial_password(self):
+        self.login()
+        self.assertEqual(self.request("first", **{"pass": "12345678"})["error"], "rules")
+
+    def test_disabled_session(self):
+        self.enter()
+        self.teachers.set_active(self.teacher.id, False)
+        self.accounts.tick()
+        self.assertFalse(self.accounts.online(self.teacher.id))
+
+    def test_deleted_session(self):
+        self.enter()
+        self.teachers.delete(self.teacher.id)
+        self.accounts.tick()
+        self.assertFalse(self.accounts.sessions)
+
+    def test_locked_service(self):
+        self.enter()
+        self.store.forget()
+        self.accounts.tick()
+        self.assertFalse(self.accounts.sessions)
+        self.assertEqual(self.login()["error"], "unavailable")
+
+    def test_log_limit(self):
+        content = self.store.load()
+        content["logins"] = [{"event": str(i)} for i in range(5000)]
+        self.store.save(content)
+        self.login("bad")
+        rows = self.store.load()["logins"]
+        self.assertEqual(len(rows), 5000)
+        self.assertEqual(rows[0]["event"], "1")
+        self.assertEqual(rows[-1]["event"], "failed")
+
+    def test_expired_before_tick(self):
+        self.enter()
+        self.accounts._disconnect("pc")
+        self.mono += 61
+        self.assertFalse(self.request("resume")["ok"])

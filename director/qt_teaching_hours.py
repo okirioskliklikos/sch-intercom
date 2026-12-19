@@ -94,6 +94,7 @@ class HoursCard(QWidget):
         row=QHBoxLayout();row.addWidget(title,1)
         imp=QToolButton();imp.setObjectName("importButton")
         imp.setIcon(icons.icon("import",theme.TEXT,size=px(18)));imp.setIconSize(QSize(px(18),px(18)))
+        imp.setStyleSheet("QToolButton#importButton {min-width:0; min-height:0; padding:0;}")
         imp.setFixedSize(px(38),px(38));imp.setToolTip("Εισαγωγή από sch-apps (.data)…")
         imp.clicked.connect(self.import_hours);row.addWidget(imp);box.addLayout(row)
         self.grid=QGridLayout();box.addLayout(self.grid)

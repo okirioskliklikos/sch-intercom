@@ -125,6 +125,87 @@ def run(root):
             return not receive("state")["enabled"] and not accounts.sessions
         step("Απενεργοποίηση Μηνυμάτων",off)
         step("Κρυπτογραφημένο ιστορικό",lambda:len(store.load()["logins"])>5 and b"Test-789" not in store.path.read_bytes())
+        import subprocess
+        import json
+        connection.close()
+        enabled[0] = True
+        clock[0] = datetime(2026, 12, 18, 8, 20)
+        accounts.tick()
+        identity = root / "client.json"
+        identity.write_text(json.dumps(dict(client_id=cid, room="Α1")))
+        proc = subprocess.Popen([
+            sys.executable, "-m", "tools.teacher_login_client", str(root),
+            "--host", "127.0.0.1", "--port", str(server.getsockname()[1]),
+            "--identity-file", str(identity), "--tls-ca", str(cert),
+            "--client-credentials-dir", str(root / "client"),
+            "--status-dump", str(root / "status.json"), "--test-no-graphics-check",
+            "--test-no-popup", "--announcement-volume", "0"])
+        def action(name):
+            (root / "command").write_text(name)
+            (root / "command").replace(root / "action")
+        def wait(**expected):
+            deadline = time.monotonic() + 12
+            while proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    data = json.loads((root / "probe").read_text())
+                    if all(data[k] == v for k, v in expected.items()):
+                        return True
+                except (OSError, ValueError):
+                    pass
+                time.sleep(.05)
+            raise TimeoutError(expected)
+        def enter():
+            action("login")
+            return wait(inside=True, pending=False) and bool(accounts.online(teacher.id))
+        def ask():
+            clock[0] = datetime(2026, 12, 18, 8, 58)
+            accounts.tick()
+            return wait(ask=True)
+        def stay():
+            action("stay")
+            return wait(stay=True, ask=False) and accounts.sessions[cid]["period"] == 2
+        def reconnect():
+            from unittest.mock import patch
+            resumed = threading.Event()
+            request_handler = accounts.request
+            def observe(client_id, room, pc, data):
+                result = request_handler(client_id, room, pc, data)
+                if client_id == cid and data["op"] == "resume" and result["ok"]:
+                    resumed.set()
+                return result
+            with patch.object(accounts, "request", observe):
+                broadcast.disconnect_client(cid)
+                return resumed.wait(10) and wait(inside=True, connected=True, pending=False)
+        def kick_client():
+            accounts.kick(teacher.id)
+            return wait(inside=False)
+        def disable():
+            enabled[0] = False
+            accounts.tick()
+            return wait(tab=False, inside=False)
+        try:
+            step("Client Qt — καρτέλα", lambda: wait(tab=True, connected=True))
+            if results[-1]:
+                step("Είσοδος από Qt", enter)
+                step("Παράθυρο ερώτησης χωρίς ενεργοποίηση", ask)
+                step("Κουμπί Παραμονή", stay)
+                step("Αυτόματη επανασύνδεση και resume", reconnect)
+                step("Έξοδος τώρα στον Client", kick_client)
+                step("Απόκρυψη καρτέλας", disable)
+                def shutdown():
+                    enabled[0] = True
+                    accounts.tick()
+                    wait(tab=True, connected=True)
+                    if not enter():
+                        return False
+                    action("quit")
+                    return (proc.wait(timeout=8) == 0 and cid not in accounts.sessions
+                            and store.load()["logins"][-1]["event"] == "out")
+                step("Έξοδος λογαριασμού κατά τον τερματισμό Client", shutdown)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
     finally:
         if connection:connection.close()
         stop.set();server.close();listener.join(timeout=2);broadcast.close();accounts.close()

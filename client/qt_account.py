@@ -33,8 +33,8 @@ def button(text, name="primaryAction", icon=None):
     b.setObjectName(name)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if name == "pill":
-        b.setStyleSheet(f"QPushButton#pill {{min-height:0px; padding: 0px 12px; border-radius:{px(12)}px; border: 1px solid {theme.CONTROL_BORDER}; background:{theme.CARD_BG}; color:{theme.TEXT};}}")
-        b.setMinimumHeight(px(32))
+        b.setStyleSheet(f"QPushButton#pill {{min-height:{px(30)}px; max-height:{px(30)}px; padding: 0px 12px; border-radius:{px(15)}px; border: 1px solid {theme.CONTROL_BORDER}; background:{theme.CARD_BG}; color:{theme.TEXT};}}")
+        b.setFixedHeight(px(32))
     if icon:
         b.setIcon(icons.icon(icon, theme.TEXT, size=px(18)))
         b.setIconSize(QSize(px(18),px(18)))
@@ -145,7 +145,8 @@ class AccountPanel(QWidget):
                     self.window.show()
                     self.window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating,False)
             if self.ask_text:
-                self.ask_text.setText(f"Η {ask['period']} ώρα τελειώνει στις {ask['ends']}. Θα μείνετε μέσα και την {ask['next']} ώρα;\nΧωρίς απάντηση, έξοδος σε {countdown(ask['deadline']-self.state.clock())}")
+                when = f"και την {ask['next']} ώρα" if ask['next'] else "και μετά"
+                self.ask_text.setText(f"Η {ask['period']} ώρα τελειώνει στις {ask['ends']}. Θα μείνετε μέσα {when};\nΧωρίς απάντηση, έξοδος σε {countdown(ask['deadline']-self.state.clock())}")
         else:
             self.ask_key=None
 

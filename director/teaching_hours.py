@@ -39,11 +39,11 @@ class TeachingHours:
         content["teaching_hours"] = validate(hours)
         self.store.save(content)
 
-    def remaining(self, now):
+    def remaining(self, now, content=None):
         if now.weekday() >= 5:
             return []
         return [(i + 1, datetime.combine(now.date(), time.fromisoformat(end)))
-                for i, (_, end) in enumerate(self.all())
+                for i, (_, end) in enumerate(self.all() if content is None else content.get("teaching_hours", DEFAULT_HOURS))
                 if now < datetime.combine(now.date(), time.fromisoformat(end))]
 
 def from_schapps(source, year):

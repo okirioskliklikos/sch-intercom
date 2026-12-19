@@ -577,14 +577,14 @@ class TeachersPanel(QWidget):
         teacher = self.teachers.get(teacher_id)
         done = self._run(CodeDialog(self.teachers, teacher, self))
         if done and self.accounts:
-            self.accounts.unlock(teacher.username, notify=True)
-            self.accounts.kick(teacher_id,"password")
+            self.accounts.work.submit(self.accounts.unlock, teacher.username, notify=True)
+            self.accounts.work.submit(self.accounts.kick, teacher_id,"password")
             self.refresh()
         return done
 
     def kick(self,teacher_id):
         if self.allowed() and self.accounts:
-            self.accounts.kick(teacher_id)
+            self.accounts.work.submit(self.accounts.kick, teacher_id)
             self.refresh()
 
     def delete(self, teacher_id: str) -> bool:

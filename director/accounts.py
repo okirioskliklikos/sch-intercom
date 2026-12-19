@@ -6,7 +6,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from director.teachers import Teachers, teacher_password_problem
+from contextlib import contextmanager
+from director.teachers import Teacher, Teachers, teacher_password_problem
 from director.teacher_roles import TeacherRoles
 from director.teaching_hours import TeachingHours
 from director.messages_store import MessagesError
@@ -30,6 +31,8 @@ class Accounts:
         self.lock = threading.RLock()
         self.work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="teacher-account")
         self.last_state = None
+        self._next_tick = 0
+        self._view = ((), {})
         broadcaster.on_account = self.submit
         broadcaster.join_hooks.append(self.join)
         broadcaster.account_disconnect = self.disconnect
@@ -64,8 +67,8 @@ class Accounts:
                     self.pending.discard(cid)
         self.work.submit(run)
 
-    def _log(self, session, event, teacher_id=None):
-        content = self.store.load()
+    def _log(self, session, event, teacher_id=None, *, batch=None):
+        content = self.store.load() if batch is None else batch
         log = content.setdefault("logins", [])
         row = dict(teacher_id=teacher_id or session.get("teacher_id"), at=self.clock().isoformat(timespec="seconds"),
                    room=session["room"], pc=session["pc"], event=event)
@@ -73,7 +76,8 @@ class Accounts:
             row["username"] = session["username"]
         log.append(row)
         del log[:-5000]
-        self.store.save(content)
+        if batch is None:
+            self.store.save(content)
 
     def _period(self, session, *, after=None):
         periods = self.hours.remaining(self.clock() if after is None else after)
@@ -83,6 +87,10 @@ class Accounts:
     def _me(self, session):
         teacher = self.teachers.get(session["teacher_id"])
         roles = {r.id: r.name for r in TeacherRoles(self.store).all()}
+        return self._profile(session, teacher, roles)
+
+    @staticmethod
+    def _profile(session, teacher, roles):
         ends = session["ends"]
         return dict(name=teacher.full_name, username=teacher.username,
                     section=teacher.section, roles=[roles[r] for r in teacher.roles if r in roles],
@@ -101,12 +109,12 @@ class Accounts:
         self.teachers.record_login(session["teacher_id"], session["room"], session["pc"], self.clock())
         self._log(session, "in")
 
-    def _end(self, cid, reason, *, notify=True):
+    def _end(self, cid, reason, *, notify=True, batch=None):
         s = self.sessions.pop(cid, None)
         if not s:
             return
         if not s["first"] and self.store.unlocked:
-            self._log(s, reason if reason in ("idle", "period", "out") else "kicked")
+            self._log(s, reason if reason in ("idle", "period", "out") else "kicked", batch=batch)
         if notify and reason != "out":
             self._send(cid, "out", reason=reason)
 
@@ -116,37 +124,47 @@ class Accounts:
             self.work.submit(self._disconnect, cid)
 
     def _disconnect(self, cid):
-        with self.lock:
+        with self._changing():
             if cid in self.sessions:
                 self.sessions[cid]["lost"] = self.monotonic()
 
     def kick(self, teacher_id, reason="kicked"):
-        with self.lock:
+        with self._changing():
             for cid, s in list(self.sessions.items()):
                 if s["teacher_id"] == teacher_id:
                     self._end(cid, reason)
 
     def unlock(self, username, *, notify=False):
-        with self.lock:
+        with self._changing():
             self.locks.pop(username, None)
             self.failures.pop(username, None)
             if notify:
                 for cid, _ in self.broadcast.clients_snapshot():
                     self._send(cid, "state", **self.state())
 
+    @contextmanager
+    def _changing(self):
+        # Το Qt διαβάζει μόνο ολοκληρωμένες, αμετάβλητες εκδόσεις.
+        with self.lock:
+            try:
+                yield
+            finally:
+                self._view = (tuple((s["teacher_id"], s["room"], s["pc"])
+                                    for s in self.sessions.values()
+                                    if not s["first"] and s["lost"] is None), self.locks.copy())
+
     def online(self, teacher_id):
         # Μόνο μη ευαίσθητα για τον ήδη ξεκλειδωμένο πίνακα του Manager.
-        return [(s["room"], s["pc"]) for s in list(self.sessions.values())
-                if s["teacher_id"] == teacher_id and not s["first"] and s["lost"] is None]
+        return [(room, pc) for tid, room, pc in self._view[0] if tid == teacher_id]
 
     def lock_info(self, username):
-        value = self.locks.get(username)
+        value = self._view[1].get(username)
         if value and value[0] > self.monotonic():
             return value[1:]
         return None
 
     def request(self, cid, room, pc, d):
-        with self.lock, self.store.transaction:
+        with self._changing(), self.store.transaction:
             if not self.state()["available"] or not self.approved(cid):
                 return dict(ok=False, error="unavailable")
             op, now = d["op"], self.monotonic()
@@ -244,52 +262,74 @@ class Accounts:
             return dict(ok=False,error="rules")
 
     def tick(self):
-        with self.lock, self.store.transaction:
+        with self._changing(), self.store.transaction:
             state = self.state()
             if state != self.last_state:
                 self.last_state = state
                 for cid, _ in self.broadcast.clients_snapshot():
                     self._send(cid, "state", **state)
+            if not self.sessions:
+                return
+            content = self.store.load() if self.store.unlocked else None
+            records = (content or {}).get("teachers", [])
+            teachers = {r["id"]: Teacher.from_record(r) for r in records
+                        if isinstance(r, dict) and "id" in r and "username" in r}
+            credentials = {r["id"]: r["password"]["salt"] for r in records
+                           if isinstance(r, dict) and r.get("id") in teachers}
+            roles = {str(r["id"]): str(r["name"]) for r in TeacherRoles.records(content or {})}
+            dirty = False
+
+            def end(cid, reason, **kwargs):
+                nonlocal dirty
+                dirty |= content is not None and not self.sessions[cid]["first"]
+                self._end(cid, reason, batch=content, **kwargs)
+
             for cid, s in list(self.sessions.items()):
                 if not state["available"]:
-                    self._end(cid, "off")
+                    end(cid, "off")
                     continue
                 if not self.approved(cid):
-                    self._end(cid,"revoked")
+                    end(cid,"revoked")
                     continue
                 if s["lost"] is not None and self.monotonic()-s["lost"] >= 60:
-                    self._end(cid,"out",notify=False)
+                    end(cid,"out",notify=False)
                     continue
-                try:
-                    teacher = self.teachers.get(s["teacher_id"])
-                except MessagesError:
-                    self._end(cid,"deleted")
+                teacher = teachers.get(s["teacher_id"])
+                if teacher is None:
+                    end(cid,"deleted")
                     continue
                 if not teacher.active:
-                    self._end(cid,"disabled")
+                    end(cid,"disabled")
                     continue
-                if s["credential"] != self.teachers.credential_revision(teacher.id):
-                    self._end(cid,"password")
+                if s["credential"] != credentials[teacher.id]:
+                    end(cid,"password")
                     continue
                 if s["first"]:
                     continue
-                me = self._me(s)
+                me = self._profile(s, teacher, roles)
                 if me != s.get("me"):
                     s["me"] = me
                     self._send(cid,"me",me=me)
                 if s["ends"]:
                     secs = (s["ends"]-self.clock()).total_seconds()
                     if secs <= 0:
-                        self._end(cid,"period")
+                        end(cid,"period")
                     elif secs <= 120 and not s["asked"] and s["lost"] is None:
                         s["asked"] = True
-                        more = self.hours.remaining(s["ends"])
+                        more = self.hours.remaining(s["ends"], content)
                         self._send(cid,"ask",secs=max(1,int(secs)),period=f"{s['period']}η",
-                                   ends=s["ends"].strftime("%H:%M"),next=f"{more[0][0]}η" if more else "εκτός ωραρίου")
+                                   ends=s["ends"].strftime("%H:%M"),next=f"{more[0][0]}η" if more else "")
+
+            if dirty:
+                self.store.save(content)
 
     def schedule_tick(self):
         # Ο timer του Qt προγραμματίζει μόνο· δεν περιμένει εκτέλεση PBKDF2.
+        now = self.monotonic()
+        if now < self._next_tick:
+            return
         if not self.closed and (getattr(self,"_tick_future",None) is None or self._tick_future.done()):
+            self._next_tick = now + 1
             self._tick_future = self.work.submit(self.tick)
 
     def close(self):
@@ -301,6 +341,6 @@ class Accounts:
         if self.join in self.broadcast.join_hooks:
             self.broadcast.join_hooks.remove(self.join)
         self.work.shutdown(wait=True, cancel_futures=True)
-        with self.lock:
+        with self._changing():
             for cid in list(self.sessions):
                 self._end(cid,"out",notify=False)

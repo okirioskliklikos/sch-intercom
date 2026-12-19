@@ -1533,6 +1533,8 @@ class ClientTray(QObject):
         if visible:
             self.window.move(position)
             self.window.show()
+        if old.account_panel is not None:
+            QApplication.instance().removeEventFilter(old.account_panel.activity)
         old.hide_on_close = False
         old.close()
         old.deleteLater()
