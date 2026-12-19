@@ -136,8 +136,10 @@ def roles_cell(section: str, names: list[str], *, new: list[str] = (),
         row.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
         box.section = pill
         used = max(_pill_width(pill), px(44)) + spacing
-    items = [(name, name, "rolePill") for name in names]
-    items += [(name, f"+ {name}", "roleNew") for name in new]
+    # Οι νέοι ρόλοι (η προτεινόμενη αλλαγή) μπαίνουν πρώτοι: στο «+N» κρύβονται οι
+    # υπάρχοντες, όχι οι νέοι.
+    items = [(name, f"+ {name}", "roleNew") for name in new]
+    items += [(name, name, "rolePill") for name in names]
     more_width = _pill_width(_pill(f"+{len(items)}", "roleMore")) + spacing
     shown = 0
     for index, (_name, text, kind) in enumerate(items):

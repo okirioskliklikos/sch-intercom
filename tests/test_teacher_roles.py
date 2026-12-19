@@ -259,6 +259,15 @@ class QtTests(_StoreCase):
             self.assertEqual(cell.more.text(), "+1")
             self.assertLessEqual(cell.sizeHint().width(), px_(qr.CELL_WIDTH))
 
+    def test_new_roles_shown_before_existing(self):
+        existing = ["Μουσικής", "Καλλιτεχνικών", "Θεατρικής Αγωγής", "Παράλληλη Στήριξη"]
+        cell = qr.roles_cell("", existing, new=["Τμήμα Ένταξης"], width=px_(200))
+        self.assertEqual(cell.pills[0].text(), "+ Τμήμα Ένταξης")
+        self.assertEqual(cell.pills[0].objectName(), "roleNew")
+        hidden = cell.more.toolTip().split(", ")
+        self.assertNotIn("+ Τμήμα Ένταξης", hidden)
+        self.assertEqual(hidden, existing[len(cell.pills) - 1:])
+
     def test_role_checks_elide_and_scroll(self):
         long = "Συντονιστής Περιβαλλοντικών Προγραμμάτων"
         roles = [tr.Role(f"r{i}", long if i == 0 else f"Ρόλος {i}") for i in range(60)]
