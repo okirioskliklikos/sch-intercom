@@ -28,6 +28,8 @@ try:
     from director import qt_school_import as qi
     from director import qt_teacher_roles as qr
     from director import qt_teachers as qt
+    from director.qt_gui import px as px_
+    from shared.ui import theme
 except ImportError as exc:  # pragma: no cover
     QT_ERROR = exc
 
@@ -236,15 +238,85 @@ class QtTests(_StoreCase):
         panel.refresh()
         return panel
 
-    def test_visible_roles_budget(self):
-        self.assertEqual(qr.visible_roles(["Μουσικής", "Θεατρικής Αγωγής"], 22), 1)
-        self.assertEqual(qr.visible_roles(["Μουσικής", "Αγγλικών"], 22), 2)
-        self.assertEqual(qr.visible_roles(["Παράλληλη Στήριξη και κάτι πολύ μακρύ"], 5), 1)
-        cell = qr.roles_cell("", ["Μουσικής", "Θεατρικής Αγωγής"])
+    def test_cell_fits_real_width(self):
+        cell = qr.roles_cell("", ["Μουσικής", "Θεατρικής Αγωγής"], width=px_(130))
         self.assertEqual([p.text() for p in cell.pills], ["Μουσικής"])
         self.assertEqual((cell.more.text(), cell.more.toolTip()), ("+1", "Θεατρικής Αγωγής"))
         self.assertEqual(cell.section.text(), qt.NO_SECTION)
         self.assertTrue(cell.section.isHidden())
+        wide = qr.roles_cell("", ["Μουσικής", "Θεατρικής Αγωγής"], width=px_(400))
+        self.assertEqual(len(wide.pills), 2)
+        self.assertIsNone(wide.more)
+        # Όνομα 40 χαρακτήρων: κόβεται με «…» στο πραγματικό πλάτος, πλήρες στο tooltip.
+        long = "Συντονιστής Περιβαλλοντικών Προγραμμάτων"
+        self.assertEqual(len(long), 40)
+        for section in ("", "Α1"):
+            cell = qr.roles_cell(section, [long, "Μουσικής"])
+            cell.adjustSize()
+            pill = cell.pills[0]
+            self.assertTrue(pill.text().endswith("…"), pill.text())
+            self.assertEqual(pill.toolTip(), long)
+            self.assertEqual(cell.more.text(), "+1")
+            self.assertLessEqual(cell.sizeHint().width(), px_(qr.CELL_WIDTH))
+
+    def test_role_checks_elide_and_scroll(self):
+        long = "Συντονιστής Περιβαλλοντικών Προγραμμάτων"
+        roles = [tr.Role(f"r{i}", long if i == 0 else f"Ρόλος {i}") for i in range(60)]
+        checks = qr.RoleChecks(roles, ["r0"])
+        self.addCleanup(checks.deleteLater)
+        self.assertTrue(checks.checks["r0"].text().endswith("…"))
+        self.assertEqual(checks.checks["r0"].toolTip(), long)
+        self.assertEqual(checks.value(), ["r0"])
+        self.assertLessEqual(checks.sizeHint().height(), checks.cap_height)
+        self.assertLessEqual(checks.sizeHint().width(),
+                             px_(theme.TEACHER_DIALOG_WIDTH) - 2 * px_(15))
+        few = qr.RoleChecks(roles[1:4])
+        self.addCleanup(few.deleteLater)
+        self.assertLess(few.sizeHint().height(), few.cap_height)
+
+    def test_roles_dialog_fits_small_screen(self):
+        for index in range(47):
+            self.roles.add(f"Ρόλος δοκιμής {index}")
+        with mock.patch.object(qr, "screen_height", return_value=728):   # 1366×768
+            dialog = qr.RolesDialog(self.roles, self.hook, heads=lambda: 0)
+            self.addCleanup(dialog.deleteLater)
+            dialog.adjustSize()
+            self.assertEqual(len(dialog.rows), 60)
+            self.assertLessEqual(dialog.sizeHint().height(), 728)
+            self.assertLessEqual(dialog.height(), 728)
+            self.assertGreater(dialog.rows_host.sizeHint().height(),
+                               dialog.scroll.sizeHint().height())       # κυλά
+            dialog.start_new()
+            self.assertLessEqual(dialog.sizeHint().height(), 728)
+        few = TeacherRoles(self.store)
+        for role in few.all()[13:]:
+            few.delete(role.id)
+        dialog = qr.RolesDialog(few, self.hook, heads=lambda: 0)
+        self.addCleanup(dialog.deleteLater)
+        self.assertLess(dialog.scroll.sizeHint().height(), dialog.list_cap())
+
+    def test_delete_note_counts_inactive(self):
+        self.assertEqual(qr.delete_note(0, 0), "Δεν τον έχει κανένας εκπαιδευτικός.")
+        self.assertEqual(qr.delete_note(1, 0), "Αφαιρείται από 1 εκπαιδευτικό.")
+        self.assertEqual(qr.delete_note(0, 1),
+                         "Αφαιρείται από 1 εκπαιδευτικό (απενεργοποιημένο).")
+        self.assertEqual(qr.delete_note(2, 1),
+                         "Αφαιρείται από 3 εκπαιδευτικούς (1 απενεργοποιημένος).")
+        off = self.add("Παππά", "Ιουλία", "ipappa", "", ["music"])
+        self.teachers.set_active(off.id, False)
+        self.assertEqual(self.roles.holders("music"), (0, 1))
+        self.assertEqual(self.roles.counts()["music"], 0)        # το φίλτρο: μόνο ενεργοί
+        seen = {}
+
+        def confirm(dialog):
+            seen["note"] = dialog.note.text()
+            dialog.ok.click()
+        dialog = qr.RolesDialog(self.roles, self.hook, heads=lambda: 0)
+        self.addCleanup(dialog.deleteLater)
+        self.answers.append(confirm)
+        self.assertTrue(dialog.delete("music"))
+        self.assertEqual(seen["note"], "Αφαιρείται από 1 εκπαιδευτικό (απενεργοποιημένο).")
+        self.assertEqual(self.teachers.get(off.id).roles, ())
 
     def test_column_and_filter(self):
         self.add("Αθανασίου", "Ελένη", "eathanasiou", "Α1")

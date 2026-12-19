@@ -128,6 +128,17 @@ class TeacherRoles:
                         counts[role_id] += 1
         return counts
 
+    def holders(self, role_id: str) -> tuple[int, int]:
+        """(ενεργοί, απενεργοποιημένοι) που έχουν τον ρόλο· η διαγραφή τον αφαιρεί από όλους."""
+        active = inactive = 0
+        for record in self.store.load().get(TEACHERS) or []:
+            if isinstance(record, dict) and role_id in (record.get("roles") or []):
+                if record.get("active", True):
+                    active += 1
+                else:
+                    inactive += 1
+        return active, inactive
+
     def problem(self, name: str, except_id: str | None = None) -> str | None:
         name = " ".join(name.split())
         if not name:

@@ -35,7 +35,7 @@ from tools import students_live_test as base_test  # noqa: E402
 from tools.students_live_test import PASSWORD, schapps_payload  # noqa: E402
 
 DATA_PASSWORD = "sch-apps-roloi"
-TOTAL = 14
+TOTAL = 15
 
 
 def roles_payload() -> dict:
@@ -139,15 +139,19 @@ class LiveTest(base_test.LiveTest):
             f"στήλη {row.section.text()} + {row.role_names}, ένδειξη {keep.get('hint')}"
 
     def s03_two_roles_plus_more(self):
-        self.answers.append(self.teacher_fill("Χριστοδούλου", "Άρης", "", ["music", "theatre"]))
+        # Το «+N» μετρά το πραγματικό πλάτος (QFontMetrics): τρεις ρόλοι δεν χωρούν.
+        self.answers.append(self.teacher_fill("Χριστοδούλου", "Άρης", "",
+                                              ["music", "art", "theatre"]))
         self.panel.new_button.click()
         self.settle()
         row = self.panel.row("achristodoulou")
         cell = row.roles_box
         shown = [p.text() for p in cell.pills]
         more = (cell.more.text(), cell.more.toolTip()) if cell.more else None
-        return shown == ["Μουσικής"] and more == ("+1", "Θεατρικής Αγωγής"), \
-            f"φαίνονται {shown}, {more}"
+        names = ["Μουσικής", "Καλλιτεχνικών", "Θεατρικής Αγωγής"]
+        hidden = more[1].split(", ") if more else []
+        return (len(shown) < 3 and shown == names[:len(shown)] and hidden == names[len(shown):]
+                and more[0] == f"+{len(hidden)}"), f"φαίνονται {shown}, {more}"
 
     def s04_encrypted_and_restart(self):
         raw = self.store.path.read_bytes()
@@ -156,7 +160,7 @@ class LiveTest(base_test.LiveTest):
         self.open_window()
         self.to_teachers()
         roles = self.panel.row("achristodoulou").teacher.roles
-        return not plain and roles == ("music", "theatre"), \
+        return not plain and roles == ("music", "art", "theatre"), \
             f"απλό κείμενο στο αρχείο: {plain}, μετά την επανεκκίνηση {roles}"
 
     def s05_filter(self):
@@ -186,13 +190,14 @@ class LiveTest(base_test.LiveTest):
         def edit(dialog):
             seen["before"] = dialog.roles.value()
             dialog.roles.checks["theatre"].setChecked(False)
+            dialog.roles.checks["art"].setChecked(False)
             dialog.roles.checks["informatics"].setChecked(True)
             dialog.ok.click()
         self.answers.append(edit)
         self.panel.row("achristodoulou").actions["edit"].trigger()
         self.settle()
         after = self.by_user("achristodoulou").roles
-        return seen.get("before") == ["music", "theatre"] and after == ("informatics", "music"), \
+        return seen.get("before") == ["music", "art", "theatre"] and after == ("informatics", "music"), \
             f"πριν {seen.get('before')}, μετά {after}"
 
     def s07_disabled_not_counted(self):
@@ -246,7 +251,11 @@ class LiveTest(base_test.LiveTest):
         return row.role_names == ["Πληροφορική", "Μουσικής"], f"στήλη {row.role_names}"
 
     def s11_delete(self):
+        # Ο εκπαιδευτικός είναι απενεργοποιημένος: η επιβεβαίωση πρέπει να τον μετρά.
         seen = {}
+        self.to_teachers()
+        self.panel.row("achristodoulou").actions["active"].trigger()
+        self.settle()
 
         def delete(dialog):
             def confirm(d):
@@ -257,7 +266,11 @@ class LiveTest(base_test.LiveTest):
             seen["rows"] = [r.role.name for r in dialog.rows]
         self.manage(delete)
         roles = self.by_user("achristodoulou").roles
-        return (seen.get("note") == "Αφαιρείται από 1 εκπαιδευτικό."
+        self.to_teachers()
+        self.panel.row("achristodoulou").actions["active"].trigger()
+        self.settle()
+        active = self.by_user("achristodoulou").active
+        return (seen.get("note") == "Αφαιρείται από 1 εκπαιδευτικό (απενεργοποιημένο)." and active
                 and "Μουσικής" not in seen.get("rows", []) and roles == ("informatics",)), \
             f"«{seen.get('note')}», ρόλοι του εκπαιδευτικού {roles}"
 
@@ -311,6 +324,67 @@ class LiveTest(base_test.LiveTest):
         cleared = self.panel.role_filter.value is None
         return closed and no_more and cleared, \
             f"έκλεισε={closed}, ενέργειες μπλοκαρισμένες={no_more}, φίλτρο καθαρό={cleared}"
+
+    def s13b_many_long_roles(self):
+        """60 ρόλοι και όνομα 40 χαρακτήρων: η «Διαχείριση ρόλων» χωρά σε 1366×768 με
+        κύλιση, τα κουτάκια του εκπαιδευτικού κυλούν, το όνομα κόβεται με «…»."""
+        from unittest import mock
+        from director import qt_teacher_roles as qr
+        screens = Path.home() / "sch-intercom-test-screens"
+        screens.mkdir(exist_ok=True)
+        roles = self.roles()
+        long = "Συντονιστής Περιβαλλοντικών Προγραμμάτων"
+        before = len(roles.all())
+        added = [roles.add(long)]
+        while len(roles.all()) < 60:
+            added.append(roles.add(f"Ρόλος δοκιμής {len(roles.all())}"))
+        self.to_teachers()
+        teacher = self.by_user("achristodoulou")
+        self.teachers().update(teacher.id, teacher.surname, teacher.first_name,
+                               teacher.username, teacher.section,
+                               roles=[added[0].id])
+        self.panel.refresh()
+        self.settle()
+        cell = self.panel.row("achristodoulou").roles_box
+        first = cell.pills[0]
+        elided = first.text().endswith("…") and first.toolTip() == long
+        fits = cell.sizeHint().width() <= qr.px(qr.CELL_WIDTH)
+        seen = {}
+
+        def checks(dialog):
+            self.settle(6)
+            grid = dialog.roles
+            seen["checks"] = (grid.sizeHint().height() <= grid.cap_height,
+                              grid.checks[added[0].id].toolTip() == long,
+                              dialog.sizeHint().height())
+            dialog.grab().save(str(screens / "roloi-polloi-epexergasia.png"))
+        self.answers.append(checks)
+        self.panel.row("achristodoulou").actions["edit"].trigger()
+        self.settle()
+
+        def measure(dialog):
+            self.settle(6)
+            seen["dialog"] = (len(dialog.rows), dialog.height(), dialog.sizeHint().height(),
+                              dialog.rows_host.sizeHint().height()
+                              > dialog.scroll.height())
+            dialog.grab().save(str(screens / "roloi-polloi-diaxeirisi.png"))
+        with mock.patch.object(qr, "screen_height", return_value=728):   # 1366×768
+            self.manage(measure)
+        rows, height, hint, scrolls = seen.get("dialog", (0, 0, 0, False))
+        grid_ok, grid_tip, edit_height = seen.get("checks", (False, False, 0))
+        # Επαναφορά: οι πρόσθετοι ρόλοι σβήνουν (και από τον εκπαιδευτικό).
+        for role in added:
+            roles.delete(role.id)
+        self.teachers().update(teacher.id, teacher.surname, teacher.first_name,
+                               teacher.username, teacher.section, roles=teacher.roles)
+        self.to_teachers()
+        self.panel.refresh()
+        self.settle()
+        ok = (elided and fits and rows == 60 and max(height, hint) <= 728 and scrolls
+              and grid_ok and grid_tip and edit_height <= 728 and len(roles.all()) == before)
+        return ok, (f"κομμένο={elided} «{first.text()}», χωρά={fits}; Διαχείριση: {rows} ρόλοι, "
+                    f"ύψος {height}/{hint} ≤ 728, κύλιση={scrolls}; Επεξεργασία: κύλιση "
+                    f"κουτακιών={grid_ok}, tooltip={grid_tip}, ύψος {edit_height}")
 
     def s14_screens(self):
         screens = Path.home() / "sch-intercom-test-screens"
@@ -378,7 +452,7 @@ class LiveTest(base_test.LiveTest):
              self.s01_enable_defaults),
             ("Νέος εκπαιδευτικός με τμήμα και ρόλο (στήλη «Τμήμα · Ρόλοι»)",
              self.s02_new_with_section_and_role),
-            ("Δύο ρόλοι: ο δεύτερος γίνεται «+1»", self.s03_two_roles_plus_more),
+            ("Τρεις ρόλοι: όσοι δεν χωρούν γίνονται «+N»", self.s03_two_roles_plus_more),
             ("Κρυπτογραφημένα και μετά από επανεκκίνηση", self.s04_encrypted_and_restart),
             ("Φίλτρο ρόλων: ρόλος, Υπεύθυνοι τμήματος, Όλοι", self.s05_filter),
             ("⋮ Επεξεργασία…: αλλαγή ρόλων", self.s06_edit_roles),
@@ -389,6 +463,7 @@ class LiveTest(base_test.LiveTest):
             ("Διαγραφή ρόλου τον αφαιρεί από τους εκπαιδευτικούς", self.s11_delete),
             ("Εισαγωγή από .data: προτάσεις ρόλων, μόνο προσθήκη", self.s12_import_suggests),
             ("Κλείδωμα με ανοιχτή τη «Διαχείριση ρόλων»", self.s13_lock_closes_manage),
+            ("60 ρόλοι, όνομα 40 χαρακτήρων: χωρά σε 1366×768", self.s13b_many_long_roles),
             ("Στιγμιότυπα για οπτικό έλεγχο", self.s14_screens),
         ]
         for name, action in steps:

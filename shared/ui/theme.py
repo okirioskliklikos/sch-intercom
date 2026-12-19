@@ -1382,7 +1382,7 @@ QDateEdit#field::drop-down {{
     font-size: {m.font_pt():.1f}pt;
 }}
 QScrollArea, #roomGrid, #securityBody, #roomsBody, #roomsGrid, #orderBody, #orderColumn, #maintenanceBody, #appearanceBody, #messagesBody, #updatesBody,
-#soundsBody, #aboutBody, #scenariosBody, #editorBody, #previewBody, #studentsBody {{
+#soundsBody, #aboutBody, #scenariosBody, #editorBody, #previewBody, #studentsBody, #roleScrollBody {{
     background: transparent;
     border: none;
 }}

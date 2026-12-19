@@ -13,9 +13,10 @@ from html import escape
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtGui import QAction, QActionGroup, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QStyle, QVBoxLayout,
+                               QWidget)
 
 from director.messages_store import MessagesError
 from director.qt_gui import ElidedLabel, px
@@ -37,10 +38,55 @@ DELETE_NOTE = "Η διαγραφή ρόλου τον αφαιρεί από το�
 NO_SECTION = "—"
 #: Φίλτρο «Υπεύθυνοι τμήματος» (όσοι έχουν τμήμα).
 FILTER_SECTION = "__section__"
-#: Χαρακτήρες ρόλων που χωρούν στη στήλη πριν από το «+N» (mockup roloi v1).
-CHIP_BUDGET = 22
-CHIP_BUDGET_WITH_SECTION = 16
+#: Πλάτος της στήλης «Τμήμα · Ρόλοι» (= qt_teachers.SECTION_WIDTH) όταν δεν δίνεται άλλο.
+CELL_WIDTH = 235
 GRID_COLUMNS = 3
+#: Γραμμές κουτακιών ρόλων που φαίνονται στον διάλογο εκπαιδευτικού πριν από την κύλιση.
+CHECK_ROWS = 6
+#: Γραμμές ρόλων που φαίνονται στη «Διαχείριση ρόλων» πριν από την κύλιση (αν χωρούν).
+LIST_ROWS = 15
+#: Ό,τι άλλο πιάνει ο διάλογος «Διαχείριση ρόλων» εκτός από τη λίστα (τίτλος, κουμπιά,
+#: γραμμή τίτλου παραθύρου).
+LIST_OVERHEAD = 180
+
+
+def screen_height(widget: QWidget | None = None) -> int:
+    """Διαθέσιμο ύψος οθόνης (χωρίς γραμμή εργασιών) για τον widget ή την κύρια οθόνη."""
+    screen = widget.screen() if widget is not None else None
+    screen = screen or QGuiApplication.primaryScreen()
+    return screen.availableGeometry().height() if screen is not None else 768
+
+
+class CappedScroll(QScrollArea):
+    """Κύλιση που έχει το ύψος του περιεχομένου έως ``cap()``· πέρα από αυτό κυλά.
+    Χρειάζεται επειδή οι διάλογοι έχουν σταθερό μέγεθος (SetFixedSize) από το περιεχόμενο."""
+
+    def __init__(self, body: QWidget, cap: Callable[[], int], parent=None):
+        super().__init__(parent)
+        self.cap = cap
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        body.setObjectName("roleScrollBody")     # διάφανο φόντο (theme.py)
+        self.setWidget(body)
+
+    def sizeHint(self) -> QSize:   # noqa: N802 (Qt)
+        hint = self.widget().sizeHint()
+        height = min(hint.height(), max(self.cap(), px(40)))
+        width = hint.width()
+        if hint.height() > height:
+            width += self.verticalScrollBar().sizeHint().width()
+        return QSize(width, height)
+
+    def minimumSizeHint(self) -> QSize:   # noqa: N802 (Qt)
+        return self.sizeHint()
+
+
+def elide_to(widget, text: str, width: int) -> str:
+    """Το ``text`` κομμένο με «…» στο πραγματικό πλάτος ``width`` (QFontMetrics)."""
+    widget.ensurePolished()
+    return widget.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(width, 0))
 
 
 def count_text(count: int) -> str:
@@ -54,48 +100,65 @@ def _pill(text: str, name: str) -> QLabel:
     return label
 
 
-def visible_roles(names: list[str], budget: int) -> int:
-    """Πόσοι ρόλοι φαίνονται πριν από το «+N» (πάντα τουλάχιστον ένας)."""
-    shown, used = 0, 0
-    for name in names:
-        if shown and used + len(name) > budget:
-            break
-        shown += 1
-        used += len(name) + 3
-    return shown
+def _pill_width(pill: QLabel) -> int:
+    pill.ensurePolished()
+    return pill.sizeHint().width()
 
 
-def roles_cell(section: str, names: list[str], *, new: list[str] = ()) -> QWidget:
-    """Pill τμήματος και ετικέτες ρόλων· όσοι δεν χωρούν γίνονται «+N» (tooltip).
+def _fit_pill(pill: QLabel, text: str, width: int) -> None:
+    """Κόβει το κείμενο του pill με «…» ώστε να χωρά σε ``width`` px· πλήρες στο tooltip."""
+    extra = _pill_width(pill) - pill.fontMetrics().horizontalAdvance(pill.text())
+    short = elide_to(pill, text, width - extra)
+    if short != text:
+        pill.setText(short)
+        pill.setToolTip(text)
+
+
+def roles_cell(section: str, names: list[str], *, new: list[str] = (),
+               width: int | None = None) -> QWidget:
+    """Pill τμήματος και ετικέτες ρόλων· όσοι δεν χωρούν στο πλάτος ``width`` (px, από
+    προεπιλογή η στήλη «Τμήμα · Ρόλοι») γίνονται «+N» (tooltip). Ο πρώτος ρόλος φαίνεται
+    πάντα, κομμένος με «…» αν χρειάζεται (πλήρες όνομα στο tooltip του).
     ``new``: ρόλοι που προστίθενται (πράσινοι «+ Ρόλος», στην προεπισκόπηση εισαγωγής)."""
     box = QWidget()
     row = QHBoxLayout(box)
     row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(px(6))
+    spacing = px(6)
+    row.setSpacing(spacing)
     box.pills = []
     #: Το pill τμήματος ή η παύλα «—» (κρυφή όταν υπάρχουν ρόλοι).
     box.section = None
+    limit = (px(CELL_WIDTH) if width is None else width) - px(4)
+    used = 0
     if section:
         pill = _pill(section, "sectionPill")
         pill.setMinimumWidth(px(44))
         row.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
         box.section = pill
-    budget = CHIP_BUDGET_WITH_SECTION if section else CHIP_BUDGET
-    shown = visible_roles(names, budget) if not new else len(names)
-    for name in names[:shown]:
-        pill = _pill(name, "rolePill")
+        used = max(_pill_width(pill), px(44)) + spacing
+    items = [(name, name, "rolePill") for name in names]
+    items += [(name, f"+ {name}", "roleNew") for name in new]
+    more_width = _pill_width(_pill(f"+{len(items)}", "roleMore")) + spacing
+    shown = 0
+    for index, (_name, text, kind) in enumerate(items):
+        pill = _pill(text, kind)
+        reserve = more_width if index < len(items) - 1 else 0
+        room = limit - used - reserve
+        if shown and _pill_width(pill) > room:
+            pill.deleteLater()
+            break
+        if _pill_width(pill) > room:
+            _fit_pill(pill, text, room)
         box.pills.append(pill)
         row.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
-    rest = names[shown:]
+        used += _pill_width(pill) + spacing
+        shown += 1
+    rest = items[shown:]
     box.more = None
     if rest:
         box.more = _pill(f"+{len(rest)}", "roleMore")
-        box.more.setToolTip(", ".join(rest))
+        box.more.setToolTip(", ".join(text for _name, text, _kind in rest))
         row.addWidget(box.more, 0, Qt.AlignmentFlag.AlignVCenter)
-    for name in new:
-        pill = _pill(f"+ {name}", "roleNew")
-        box.pills.append(pill)
-        row.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
     if not section:
         box.section = _label(NO_SECTION, "sectionNone")
         if names or new:
@@ -232,21 +295,41 @@ class RoleFilter(QPushButton):
 class RoleChecks(QWidget):
     """Πλέγμα 3 στηλών με ένα κουτάκι ανά ρόλο (διάλογοι «Νέος» / «Επεξεργασία»)."""
 
-    def __init__(self, roles: list[Role], selected=(), parent=None):
+    def __init__(self, roles: list[Role], selected=(), parent=None, *,
+                 width: int | None = None):
         super().__init__(parent)
-        grid = QGridLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.body = QWidget()
+        grid = QGridLayout(self.body)
         grid.setContentsMargins(0, px(2), 0, 0)
-        grid.setHorizontalSpacing(px(18))
-        grid.setVerticalSpacing(px(8))
+        hspace, vspace = px(18), px(8)
+        grid.setHorizontalSpacing(hspace)
+        grid.setVerticalSpacing(vspace)
         self.checks: dict[str, QCheckBox] = {}
+        width = px(theme.TEACHER_DIALOG_WIDTH) - 2 * px(15) if width is None else width
+        # Χώρος για τη γραμμή κύλισης όταν οι ρόλοι είναι πολλοί.
+        width -= px(theme.SCROLL_GAP)
+        column = (width - (GRID_COLUMNS - 1) * hspace) // GRID_COLUMNS
         for index, role in enumerate(roles):
             check = QCheckBox(role.name)
             check.setAccessibleName(role.name)
             check.setChecked(role.id in selected)
+            style = check.style()
+            text_width = column - style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth) \
+                - style.pixelMetric(QStyle.PixelMetric.PM_CheckBoxLabelSpacing) - px(4)
+            short = elide_to(check, role.name, text_width)
+            if short != role.name:
+                check.setText(short)
+                check.setToolTip(role.name)
             grid.addWidget(check, index // GRID_COLUMNS, index % GRID_COLUMNS)
             self.checks[role.id] = check
-        for column in range(GRID_COLUMNS):
-            grid.setColumnStretch(column, 1)
+        for col in range(GRID_COLUMNS):
+            grid.setColumnStretch(col, 1)
+        row_height = max((c.sizeHint().height() for c in self.checks.values()), default=0)
+        self.cap_height = CHECK_ROWS * (row_height + vspace) + px(2)
+        self.scroll = CappedScroll(self.body, lambda: self.cap_height)
+        outer.addWidget(self.scroll)
 
     def value(self) -> list[str]:
         return [key for key, check in self.checks.items() if check.isChecked()]
@@ -329,19 +412,31 @@ class _NameDialog(_Dialog):
         self.accept()
 
 
+def delete_note(active: int, inactive: int) -> str:
+    """Από πόσους αφαιρείται ο ρόλος· μετρά και τους απενεργοποιημένους λογαριασμούς."""
+    total = active + inactive
+    if total == 0:
+        return "Δεν τον έχει κανένας εκπαιδευτικός."
+    text = f"Αφαιρείται από {total} εκπαιδευτικ{'ό' if total == 1 else 'ούς'}"
+    if inactive == total:
+        text += f" (απενεργοποιημέν{'ο' if total == 1 else 'ους'})"
+    elif inactive:
+        text += f" ({inactive} απενεργοποιημέν{'ος' if inactive == 1 else 'οι'})"
+    return text + "."
+
+
 class _DeleteDialog(_Dialog):
     """«Διαγραφή ρόλου»: λέει πόσοι εκπαιδευτικοί τον χάνουν."""
 
-    def __init__(self, roles: TeacherRoles, role: Role, count: int, parent=None):
+    def __init__(self, roles: TeacherRoles, role: Role, holders: tuple[int, int],
+                 parent=None):
         super().__init__("Διαγραφή ρόλου", parent)
         self.roles = roles
         self.role = role
         text = _label(f"Να διαγραφεί ο ρόλος <b>{escape(role.name)}</b>;")
         text.setTextFormat(Qt.TextFormat.RichText)
         self.body.addWidget(text)
-        note = ("Δεν τον έχει κανένας εκπαιδευτικός." if count == 0 else
-                f"Αφαιρείται από {count} εκπαιδευτικ{'ό' if count == 1 else 'ούς'}.")
-        self.note = _label(note, "muted")
+        self.note = _label(delete_note(*holders), "muted")
         self.body.addWidget(self.note)
         self.error = _label("", "warnText")
         self.error.hide()
@@ -431,9 +526,14 @@ class RolesDialog(_Dialog):
         spacer.setFixedWidth(px(26))
         line.addWidget(spacer)
         self.list_box.addWidget(fixed)
+        # Οι ρόλοι (έως 60) κυλούν· ο διάλογος χωρά στην οθόνη και τα κουμπιά φαίνονται.
+        self.rows_host = QWidget()
+        self.rows_layout = QVBoxLayout(self.rows_host)
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(0)
         self.rows_box = QVBoxLayout()
         self.rows_box.setSpacing(0)
-        self.list_box.addLayout(self.rows_box)
+        self.rows_layout.addLayout(self.rows_box)
         # Γραμμή «Νέος ρόλος» (κρυφή μέχρι το κουμπί).
         self.new_row = QFrame()
         self.new_row.setObjectName("roleRow")
@@ -447,7 +547,10 @@ class RolesDialog(_Dialog):
         new_line.addWidget(self.new_name, 1)
         new_line.addWidget(_label("νέος", "muted"))
         self.new_row.hide()
-        self.list_box.addWidget(self.new_row)
+        self.rows_layout.addWidget(self.new_row)
+        self.rows_layout.addStretch(1)
+        self.scroll = CappedScroll(self.rows_host, self.list_cap)
+        self.list_box.addWidget(self.scroll)
         self.body.addWidget(self.list)
         self.error = _label("", "warnText")
         self.error.setWordWrap(True)
@@ -465,6 +568,15 @@ class RolesDialog(_Dialog):
         self.body.addSpacing(px(4))
         self.body.addLayout(row)
         self.refresh()
+
+    def list_cap(self) -> int:
+        """Ύψος λίστας: έως LIST_ROWS γραμμές και πάντα μέσα στην οθόνη (π.χ. 1366×768)."""
+        rows = LIST_ROWS * px(36) + px(40)
+        return min(rows, screen_height(self) - px(LIST_OVERHEAD))
+
+    def _resize_list(self) -> None:
+        self.rows_host.adjustSize()
+        self.scroll.updateGeometry()
 
     def refresh(self) -> None:
         for row in self.rows:
@@ -484,6 +596,7 @@ class RolesDialog(_Dialog):
             row = RoleRow(role, counts.get(role.id, 0), self)
             self.rows_box.addWidget(row)
             self.rows.append(row)
+        self._resize_list()
 
     def row(self, name: str) -> RoleRow:
         for row in self.rows:
@@ -501,6 +614,8 @@ class RolesDialog(_Dialog):
         self.error.hide()
         self.new_name.clear()
         self.new_row.show()
+        self._resize_list()
+        self.scroll.ensureWidgetVisible(self.new_row)
         self.new_name.setFocus()
 
     def add(self) -> bool:
@@ -509,6 +624,7 @@ class RolesDialog(_Dialog):
         name = self.new_name.text().strip()
         if not name:
             self.new_row.hide()
+            self._resize_list()
             return False
         try:
             self.roles.add(name)
@@ -527,6 +643,7 @@ class RolesDialog(_Dialog):
         if event.key() == Qt.Key.Key_Escape and self.new_row.isVisible():
             self.new_name.clear()
             self.new_row.hide()
+            self._resize_list()
             self.error.hide()
             event.accept()
             return
@@ -554,7 +671,7 @@ class RolesDialog(_Dialog):
         role = self._role(role_id)
         if role is None or not self.allowed():
             return False
-        dialog = _DeleteDialog(self.roles, role, self.roles.counts().get(role_id, 0), self)
+        dialog = _DeleteDialog(self.roles, role, self.roles.holders(role_id), self)
         self.last_dialog = dialog
         if self.show_dialog(dialog) != QDialog.DialogCode.Accepted:
             return False
@@ -564,4 +681,4 @@ class RolesDialog(_Dialog):
 
 
 __all__ = ["roles_cell", "RoleFilter", "RoleChecks", "RolesCard", "RolesDialog",
-           "section_hint", "FILTER_SECTION", "visible_roles", "count_text"]
+           "section_hint", "FILTER_SECTION", "count_text", "delete_note", "CappedScroll"]

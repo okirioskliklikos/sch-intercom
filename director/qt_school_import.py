@@ -46,6 +46,8 @@ TEXT_KEPT = "Κρατιούνται μόνο οι {} μπλε στήλες. Οι
 TEXT_CODES_ONCE = ("Οι κωδικοί δεν θα ξαναεμφανιστούν. Ο εκπαιδευτικός τον αλλάζει στην πρώτη "
                    "σύνδεση.")
 TEXT_NO_CHANGES = "Δεν υπάρχουν αλλαγές."
+#: Πλάτος της στήλης ρόλων στην προεπισκόπηση εισαγωγής εκπαιδευτικών.
+PREVIEW_ROLES_WIDTH = 360
 YEAR_RE = re.compile(r"^\d{4}-\d{4}$")
 MAX_PILLS_ROW = 6
 MAX_WARNINGS = 4
@@ -584,7 +586,7 @@ class TeacherPreviewDialog(_PreviewDialog):
                 self.item(group, item, item.full_name, _label(username, "muted"),
                           roles_cell(item.section or "",
                                      [names[r] for r in plan.new_roles.get(id(item), [])
-                                      if r in names]))
+                                      if r in names], width=px(PREVIEW_ROLES_WIDTH)))
         if plan.changed:
             group = self.group("changed", "Αλλαγή τμήματος", len(plan.changed))
             for teacher, item in plan.changed:
@@ -596,7 +598,8 @@ class TeacherPreviewDialog(_PreviewDialog):
             for teacher, added in plan.roles:
                 self.item(group, (teacher, added), teacher.full_name,
                           roles_cell("", [names[r] for r in teacher.roles if r in names],
-                                     new=[names[r] for r in added if r in names]))
+                                     new=[names[r] for r in added if r in names],
+                                     width=px(PREVIEW_ROLES_WIDTH)))
         if plan.missing:
             self.group("missing", f"Δεν υπάρχουν στο {origin}", len(plan.missing),
                        checkable=False)
