@@ -41,8 +41,11 @@ class RulesTests(unittest.TestCase):
             self.assertEqual(len(code), 8)
             self.assertTrue(code.isdigit())
             self.assertIsNone(tm.code_problem(code))
-        for bad in ("1234567", "123456789", "1234567a", "１２３４５６７８"):
+        for bad in ("1234567", "123456789", "１２３４５６７８", "12345", "abc12", "123456!"):
             self.assertEqual(tm.code_problem(bad), tm.TEXT_CODE, bad)
+        # Αυτός που γράφει ο διευθυντής μπορεί να έχει και γράμματα.
+        for good in ("1234567a", "abc123", "Σχολείο1", "kalimera"):
+            self.assertIsNone(tm.code_problem(good), good)
 
     def test_teacher_password_needs_six_and_a_letter(self):
         self.assertEqual(tm.teacher_password_problem("ab123"), tm.TEXT_PW_SHORT)
@@ -511,7 +514,7 @@ class LockClosesDialogsTests(unittest.TestCase):
         self.page.lock()
         self.page.password.setText(PASSWORD)
         self.assertTrue(self.page.try_unlock())
-        self.assertEqual(self.page.current_tab, qm.TAB_TEACHERS)
+        self.assertEqual(self.page.current_tab, qm.TAB_STUDENTS)
 
 
 if __name__ == "__main__":

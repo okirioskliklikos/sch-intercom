@@ -198,7 +198,7 @@ class LiveTest:
         page = self.window.messages_page
         tab = page.current_tab
         page.show_tab("Ρυθμίσεις")
-        return opened and tab == "Εκπαιδευτικοί" and page.password.text() == "", \
+        return opened and tab == "Μαθητές" and page.password.text() == "", \
             f"καρτέλα «{tab}», τελευταία αλλαγή {page.facts.values['changed'].text()}"
 
     def s06_idle_lock(self):

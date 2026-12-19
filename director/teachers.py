@@ -40,7 +40,8 @@ TEXT_NO_FIRST = "Γράψτε το όνομα."
 TEXT_USERNAME = ("Το όνομα χρήστη θέλει 2–32 λατινικά πεζά γράμματα ή αριθμούς "
                  "(επιτρέπονται και . _ -).")
 TEXT_USERNAME_TAKEN = "Το όνομα χρήστη «{}» υπάρχει ήδη."
-TEXT_CODE = f"Ο αρχικός κωδικός θέλει ακριβώς {CODE_DIGITS} αριθμούς."
+TEXT_CODE = (f"Ο αρχικός κωδικός θέλει {CODE_DIGITS} αριθμούς ή τουλάχιστον "
+             "6 χαρακτήρες με ένα γράμμα.")
 TEXT_PW_SHORT = f"Ο κωδικός θέλει τουλάχιστον {MIN_TEACHER_PASSWORD} χαρακτήρες."
 TEXT_PW_LETTER = "Ο κωδικός θέλει τουλάχιστον ένα γράμμα."
 TEXT_SECTION = "Το τμήμα θέλει έως 8 γράμματα ή αριθμούς (π.χ. Α1, ΣΤ2)."
@@ -55,7 +56,11 @@ def random_code() -> str:
 
 
 def code_problem(code: str) -> str | None:
-    return None if len(code) == CODE_DIGITS and code.isascii() and code.isdigit() else TEXT_CODE
+    """Αρχικός κωδικός: ο αυτόματος είναι 8 ψηφία· αυτός που γράφει ο διευθυντής
+    μπορεί να είναι 8 ψηφία ή ≥6 χαρακτήρες με ≥1 γράμμα (απόφαση χρήστη 18/12/2026)."""
+    if len(code) == CODE_DIGITS and code.isascii() and code.isdigit():
+        return None
+    return None if teacher_password_problem(code) is None else TEXT_CODE
 
 
 def teacher_password_problem(password: str) -> str | None:
@@ -253,10 +258,17 @@ class Teachers:
         return None
 
     def sections(self) -> list[str]:
-        """Τμήματα που έχουν ήδη εκπαιδευτικό (προτάσεις στο πεδίο «Τμήμα»)."""
+        """Προτάσεις στο πεδίο «Τμήμα»: τα τμήματα των μαθητών και όσα έχουν ήδη
+        εκπαιδευτικό, με τη σειρά των τάξεων (Α1 … ΣΤ2)."""
+        from director.students import Students, sort_sections
         found = {t.section for t in self.all() if t.section}
-        return sorted(found, key=lambda s: (sort_key(re.sub(r"\d", "", s)),
-                                            int(re.sub(r"\D", "", s) or 0), s))
+        return sort_sections(found | set(Students(self.store).sections()))
+
+    def sections_without_teacher(self) -> list[str]:
+        """Τμήματα με μαθητές χωρίς ενεργό εκπαιδευτικό («Τμήμα χωρίς εκπαιδευτικό»)."""
+        from director.students import Students, sort_sections
+        held = {t.section for t in self.all() if t.section and t.active}
+        return sort_sections(set(Students(self.store).sections()) - held)
 
     # --- έλεγχος στοιχείων --------------------------------------------------------
     def problem(self, surname: str, first_name: str, username: str, section: str,

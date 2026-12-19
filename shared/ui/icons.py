@@ -159,6 +159,10 @@ _PATHS = {
     "replay": '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>',
     "vol_off": '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
     "no_color": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 20 20 4"/>',
+    # Μηνύματα → Μαθητές (mockup minimata v5): αναζήτηση μαθητή, «Εκτύπωση…» κωδικών.
+    "search": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    "print": ('<path d="M7 9V4h10v5"/><rect x="3" y="9" width="18" height="8" rx="2"/>'
+              '<path d="M7 14h10v6H7z"/>'),
 }
 
 

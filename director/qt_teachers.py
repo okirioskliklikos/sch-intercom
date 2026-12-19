@@ -3,7 +3,9 @@
 Mockups: project files minimata/v1, v2 και v5 (εγκρίθηκαν 18/12/2026), ui-style.md §15β.
 Πίνακας χωρίς γραμμές με Εκπαιδευτικός, Όνομα χρήστη, Τμήμα (pill), Τελευταία σύνδεση
 και ⋮ ανά γραμμή (Επεξεργασία…, Νέος κωδικός…, Απενεργοποίηση/Ενεργοποίηση, Διαγραφή…).
-Η εισαγωγή από .data/CSV έρχεται σε δικό της PR.
+Εισαγωγή από sch-apps (.data) ή myschool (CSV) με το κουμπί-εικονίδιο αριστερά του
+«Νέος εκπαιδευτικός» (:mod:`director.qt_school_import`), κόκκινη ένδειξη «Τμήμα χωρίς
+εκπαιδευτικό» για τμήματα με μαθητές χωρίς ενεργό εκπαιδευτικό.
 """
 from __future__ import annotations
 
@@ -25,6 +27,8 @@ from director.teachers import (Teacher, Teachers, code_problem, last_login_text,
 from shared.ui import icons, theme
 
 TITLE = "Εκπαιδευτικοί"
+IMPORT_TIP = "Εισαγωγή εκπαιδευτικών"
+NO_TEACHER_TEXT = "Τμήμα χωρίς εκπαιδευτικό: {}"
 NEW_TEXT = "Νέος εκπαιδευτικός"
 EMPTY_TEXT = "Δεν υπάρχουν εκπαιδευτικοί"
 OFF_TAG = "Απενεργοποιημένος"
@@ -360,9 +364,11 @@ class TeachersPanel(QWidget):
 
     def __init__(self, teachers: Teachers, show: Callable[[QDialog], int],
                  now: Callable[[], datetime] = datetime.now,
-                 allowed: Callable[[], bool] = lambda: True, parent=None):
+                 allowed: Callable[[], bool] = lambda: True, importer=None, parent=None):
         super().__init__(parent)
         self.teachers = teachers
+        #: :class:`director.qt_school_import.ImportFlow` (None = χωρίς εισαγωγή).
+        self.importer = importer
         #: False όσο η σελίδα είναι κλειδωμένη: καμία ενέργεια (π.χ. από μενού ⋮ που
         #: έμεινε ανοιχτό ή καθυστερημένο κλικ) δεν ανοίγει διάλογο ούτε αλλάζει δεδομένα.
         self.allowed = allowed
@@ -385,10 +391,28 @@ class TeachersPanel(QWidget):
         self.title = _label(TITLE, "cardTitle")
         head.addWidget(self.title)
         head.addStretch(1)
+        self.import_button = None
+        if importer is not None:
+            from director.qt_school_import import import_button
+            self.import_button = import_button(IMPORT_TIP, lambda: self.run_import("sch-apps"),
+                                               lambda: self.run_import("myschool"))
+            head.addWidget(self.import_button)
         self.new_button = _button(NEW_TEXT, "primaryAction", "plus", theme.WHITE)
         self.new_button.clicked.connect(self.new)
         head.addWidget(self.new_button)
         box.addWidget(self.header)
+        # «⚠ Τμήμα χωρίς εκπαιδευτικό: Ε2» (τμήματα με μαθητές, χωρίς ενεργό εκπαιδευτικό).
+        self.warning = QWidget()
+        warn = QHBoxLayout(self.warning)
+        warn.setContentsMargins(0, 0, 0, px(4))
+        warn.setSpacing(px(6))
+        warn_icon = QLabel()
+        warn_icon.setPixmap(icons.pixmap("alert", theme.LIVE, px(theme.ICON)))
+        warn.addWidget(warn_icon)
+        self.warning_text = _label("", "warnText")
+        warn.addWidget(self.warning_text, 1)
+        self.warning.hide()
+        box.addWidget(self.warning)
         # Επικεφαλίδες στηλών.
         self.head_row = QWidget()
         heads = QHBoxLayout(self.head_row)
@@ -412,13 +436,26 @@ class TeachersPanel(QWidget):
         circle.setObjectName("lockCircle")
         circle.setFixedSize(px(52), px(52))
         circle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        circle.setPixmap(icons.pixmap("new_identity", theme.PRIMARY, px(26)))
+        circle.setPixmap(icons.pixmap("import" if importer is not None else "new_identity",
+                                      theme.PRIMARY, px(26)))
         empty.addWidget(circle, 0, Qt.AlignmentFlag.AlignHCenter)
         self.empty_text = _label(EMPTY_TEXT, "cardTitle")
         empty.addWidget(self.empty_text, 0, Qt.AlignmentFlag.AlignHCenter)
         self.empty_button = _button(NEW_TEXT, "secondaryAction", "plus")
         self.empty_button.clicked.connect(self.new)
-        empty.addWidget(self.empty_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(px(12))
+        buttons.addStretch(1)
+        self.empty_import = []
+        if importer is not None:
+            from director.qt_school_import import empty_buttons
+            self.empty_import = empty_buttons(lambda: self.run_import("sch-apps"),
+                                              lambda: self.run_import("myschool"))
+            for button in self.empty_import:
+                buttons.addWidget(button)
+        buttons.addWidget(self.empty_button)
+        buttons.addStretch(1)
+        empty.addLayout(buttons)
         empty.addStretch(2)
         box.addWidget(self.empty, 1)
 
@@ -441,6 +478,12 @@ class TeachersPanel(QWidget):
             self.rows.append(row)
         has = bool(teachers)
         self.title.setText(f"{TITLE} ({len(teachers)})")
+        try:
+            missing = self.teachers.sections_without_teacher() if has else []
+        except MessagesError:
+            missing = []
+        self.warning_text.setText(NO_TEACHER_TEXT.format(", ".join(missing)))
+        self.warning.setVisible(bool(missing))
         self.header.setVisible(has)
         self.head_row.setVisible(has)
         self.empty.setVisible(not has)
@@ -479,6 +522,15 @@ class TeachersPanel(QWidget):
         if not self.allowed():
             return False
         return self._run(DeleteDialog(self.teachers, self.teachers.get(teacher_id), self))
+
+    def run_import(self, kind: str) -> bool:
+        """Εισαγωγή από sch-apps ή myschool (προεπισκόπηση, μετά λίστα αρχικών κωδικών)."""
+        if not self.allowed() or self.importer is None:
+            return False
+        done = self.importer.teachers(kind, self)
+        self.last_dialog = self.importer.last_dialog
+        self.refresh()
+        return done
 
     def toggle_active(self, teacher_id: str) -> bool:
         """Απενεργοποίηση/Ενεργοποίηση από το ⋮· αν δεν αποθηκευτεί, μήνυμα σφάλματος."""

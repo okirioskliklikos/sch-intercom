@@ -119,6 +119,9 @@ class LiveTest:
             page.password.setText(PASSWORD)
             page.unlock_button.click()
             self.settle()
+            # Το ξεκλείδωμα ανοίγει τους «Μαθητές» (πρώτη καρτέλα από το PR 140).
+            page.show_tab("Εκπαιδευτικοί")
+            self.settle()
         return not page.locked
 
     @property
@@ -163,8 +166,8 @@ class LiveTest:
         page = self.window.messages_page
         tabs = list(page.tab_buttons)
         empty = not self.panel.empty.isHidden()
-        return (page.current_tab == "Εκπαιδευτικοί" and tabs == ["Εκπαιδευτικοί", "Ρυθμίσεις"]
-                and empty), f"καρτέλες {tabs}, ανοίγει «{page.current_tab}», κενή κατάσταση={empty}"
+        return (page.current_tab == "Εκπαιδευτικοί"
+                and tabs == ["Μαθητές", "Εκπαιδευτικοί", "Ρυθμίσεις"] and empty), f"καρτέλες {tabs}, ανοίγει «{page.current_tab}», κενή κατάσταση={empty}"
 
     def s02_new(self):
         keep: dict = {}
