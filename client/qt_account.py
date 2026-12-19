@@ -132,16 +132,21 @@ class AccountPanel(QWidget):
         self.window.set_account_visible(d["enabled"])
         if self.dialog is not None and (not d["me"] or not d["available"]):
             self.dialog.reject()
-        if self.revision!=d["revision"]:
-            self.revision=d["revision"]
+        if self.revision != d["revision"]:
+            self.revision = d["revision"]
             self.render(d)
-        if getattr(self,"chat",None) is not None:
-            n=sum(r["unread"] for r in self.state.chat.rows)
+        if getattr(self, "chat", None) is not None:
+            n = sum(r["unread"] for r in self.state.chat.rows)
             from shared.ui.chat import badge
-            self.chat_buttons[0].setText("Συζητήσεις    " if n else "Συζητήσεις")
+
+            button = self.chat_buttons[0]
+            if button.property("unread") != bool(n):
+                button.setProperty("unread", bool(n))
+                button.style().unpolish(button)
+                button.style().polish(button)
             self.chat_buttons[0].setMinimumWidth(162 if n else 136)
-            badge(self.chat_buttons[0],n)
-        ask=d["ask"]
+            badge(self.chat_buttons[0], n)
+        ask = d["ask"]
         if ask and d["connected"]:
             if self.ask_key!=ask["deadline"]:
                 self.ask_key=ask["deadline"]
@@ -250,84 +255,118 @@ class AccountPanel(QWidget):
         self.password.returnPressed.connect(send)
         box.addWidget(submit)
         if not first:
-            box.addWidget(label("Έξοδος αυτόματα στο τέλος της διδακτικής ώρας","muted",True))
+            box.addWidget(label("Έξοδος αυτόματα στο τέλος της διδακτικής ώρας", "muted", True))
 
-    def _inside(self,d):
-        me=d["me"]
-        self.username=""
-        top=QWidget();row=QHBoxLayout(top);row.setContentsMargins(0,0,0,0)
-        row.addWidget(emblem("user",size=28));row.addWidget(label(me["name"],"cardTitle"))
+    def _inside(self, d):
+        me = d["me"]
+        self.username = ""
+        top = QWidget()
+        row = QHBoxLayout(top)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(emblem("user", size=28))
+        row.addWidget(label(me["name"], "cardTitle"))
         if me["section"]:
             row.addWidget(self.pill(me["section"]))
         row.addStretch(1)
-        out=button("Έξοδος","pill","exit");out.clicked.connect(lambda:self.state.request("logout"));row.addWidget(out)
+        out = button("Έξοδος", "pill", "exit")
+        out.clicked.connect(lambda: self.state.request("logout"))
+        row.addWidget(out)
         self.box.addWidget(top)
         if d["ask"]:
-            self._banner("",True)
-        elif d["notice"] and d["notice"][0]=="stay":
-            self._banner("Μένετε μέσα μέχρι τις "+str(me["exit"]["at"] or "")+", "+me["exit"]["label"]+".")
+            self._banner("", True)
+        elif d["notice"] and d["notice"][0] == "stay":
+            self._banner(
+                "Μένετε μέσα μέχρι τις " + str(me["exit"]["at"] or "") + ", " + me["exit"]["label"] + "."
+            )
         from client.qt_chat import ClientChats
         from PySide6.QtWidgets import QStackedWidget
+
         tabs = QHBoxLayout()
         self.chat_tabs = QStackedWidget()
         self.chat = ClientChats(self.state.chat)
         self.chat_tabs.addWidget(self.chat)
         self.chat_buttons = []
-        for i,title in enumerate(("Συζητήσεις","Ο λογαριασμός μου")):
-            tab = button(title,"tab")
+        for i, title in enumerate(("Συζητήσεις", "Ο λογαριασμός μου")):
+            tab = button(title, "tab")
             tab.setCheckable(True)
-            tab.setStyleSheet(f"QPushButton{{background:{theme.CARD_BG};border:1px solid {theme.CARD_BORDER};"
-                              f"border-radius:6px;padding:8px 20px;font-size:16px;}}"
-                              f"QPushButton:checked{{background:{theme.PRIMARY_LIGHT};color:{theme.PRIMARY};border-color:{theme.PRIMARY};}}")
-            tab.clicked.connect(lambda _,n=i:self.switch(n))
+            tab.setStyleSheet(
+                f"QPushButton{{background:{theme.CARD_BG};border:1px solid {theme.CARD_BORDER};"
+                f"border-radius:6px;padding:8px 20px;font-size:16px;}}"
+                'QPushButton[unread="true"] {padding-right:42px;}'
+                f"QPushButton:checked{{background:{theme.PRIMARY_LIGHT};color:{theme.PRIMARY};border-color:{theme.PRIMARY};}}"
+            )
+            tab.clicked.connect(lambda _, n=i: self.switch(n))
             tabs.addWidget(tab)
             self.chat_buttons.append(tab)
         tabs.addStretch()
         self.box.addLayout(tabs)
-        self.box.addWidget(self.chat_tabs,1)
-        w,box=card();box.addWidget(label("Ο λογαριασμός μου","cardTitle"))
-        grid=QGridLayout();grid.setHorizontalSpacing(px(20));grid.setVerticalSpacing(px(14))
-        values=[("Εκπαιδευτικός",me["name"]),("Όνομα χρήστη",me["username"]),
-                ("Τμήμα",me["section"] or "—"),("Ρόλοι"," · ".join(me["roles"]) or "—"),
-                ("Κωδικός","••••••••"),("Είσοδος","σήμερα "+me["since"]+" από αυτόν τον υπολογιστή"),
-                ("Έξοδος",("στις "+me["exit"]["at"]+", " if me["exit"]["at"] else "")+me["exit"]["label"])]
-        for i,(k,v) in enumerate(values):
-            grid.addWidget(label(k,"muted"),i,0)
-            if i==3 and me["roles"]:
-                tags=QWidget(); tags_layout=QHBoxLayout(tags); tags_layout.setContentsMargins(0,0,0,0)
+        self.box.addWidget(self.chat_tabs, 1)
+        w, box = card()
+        box.addWidget(label("Ο λογαριασμός μου", "cardTitle"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(px(20))
+        grid.setVerticalSpacing(px(14))
+        values = [
+            ("Εκπαιδευτικός", me["name"]),
+            ("Όνομα χρήστη", me["username"]),
+            ("Τμήμα", me["section"] or "—"),
+            ("Ρόλοι", " · ".join(me["roles"]) or "—"),
+            ("Κωδικός", "••••••••"),
+            ("Είσοδος", "σήμερα " + me["since"] + " από αυτόν τον υπολογιστή"),
+            (
+                "Έξοδος",
+                ("στις " + me["exit"]["at"] + ", " if me["exit"]["at"] else "") + me["exit"]["label"],
+            ),
+        ]
+        for i, (k, v) in enumerate(values):
+            grid.addWidget(label(k, "muted"), i, 0)
+            if i == 3 and me["roles"]:
+                tags = QWidget()
+                tags_layout = QHBoxLayout(tags)
+                tags_layout.setContentsMargins(0, 0, 0, 0)
                 for role in me["roles"]:
-                    tag=label(role,center=True); tag.setStyleSheet(f"border:1px solid {theme.CARD_BORDER}; border-radius:10px; padding:0 10px; color:{theme.TEXT_MUTED};")
+                    tag = label(role, center=True)
+                    tag.setStyleSheet(
+                        f"border:1px solid {theme.CARD_BORDER}; border-radius:10px; padding:0 10px; color:{theme.TEXT_MUTED};"
+                    )
                     tags_layout.addWidget(tag)
-                tags_layout.addStretch(1); grid.addWidget(tags,i,1)
-            elif i==2 and me["section"]:
-                grid.addWidget(self.pill(v),i,1,Qt.AlignmentFlag.AlignLeft)
+                tags_layout.addStretch(1)
+                grid.addWidget(tags, i, 1)
+            elif i == 2 and me["section"]:
+                grid.addWidget(self.pill(v), i, 1, Qt.AlignmentFlag.AlignLeft)
             else:
-                value=label(v);value.setWordWrap(False)
-                if i in (0,1): value.setStyleSheet("font-weight:600;")
-                grid.addWidget(value,i,1)
-        change=button("Αλλαγή…","pill","edit")
-        change.clicked.connect(self.change);grid.addWidget(change,4,2,Qt.AlignmentFlag.AlignRight)
-        grid.setColumnMinimumWidth(0,px(150));grid.setColumnStretch(1,1)
+                value = label(v)
+                value.setWordWrap(False)
+                if i in (0, 1):
+                    value.setStyleSheet("font-weight:600;")
+                grid.addWidget(value, i, 1)
+        change = button("Αλλαγή…", "pill", "edit")
+        change.clicked.connect(self.change)
+        grid.addWidget(change, 4, 2, Qt.AlignmentFlag.AlignRight)
+        grid.setColumnMinimumWidth(0, px(150))
+        grid.setColumnStretch(1, 1)
         box.addLayout(grid)
         account = QWidget()
         container = QVBoxLayout(account)
-        container.setContentsMargins(0,0,0,0)
+        container.setContentsMargins(0, 0, 0, 0)
         container.addWidget(w)
         container.addStretch()
         self.chat_tabs.addWidget(account)
         self.switch(0)
         if d["error"]:
-            self.box.addWidget(label(ERRORS.get(d["error"],""),"warnText"))
+            self.box.addWidget(label(ERRORS.get(d["error"], ""), "warnText"))
 
     def switch(self, index):
         self.chat_tabs.setCurrentIndex(index)
-        for i,b in enumerate(self.chat_buttons):
-            b.setChecked(i==index)
+        for i, b in enumerate(self.chat_buttons):
+            b.setChecked(i == index)
 
-    def pill(self,text):
-        w=label(text,center=True)
+    def pill(self, text):
+        w = label(text, center=True)
         w.setFixedHeight(px(22))
-        w.setStyleSheet(f"color:{theme.PRIMARY};background:{theme.PRIMARY_LIGHT};border-radius:{px(11)}px;padding:0 12px;")
+        w.setStyleSheet(
+            f"color:{theme.PRIMARY};background:{theme.PRIMARY_LIGHT};border-radius:{px(11)}px;padding:0 12px;"
+        )
         return w
 
     def change(self):

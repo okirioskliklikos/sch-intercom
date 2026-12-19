@@ -81,6 +81,10 @@ def client_demo(window, account, mode):
     view.refresh()
     if mode in ("thread", "group"):
         view.panel.select("direct" if mode == "thread" else "group")
+    if mode == "writing":
+        view.panel.select("direct")
+        view.panel.edit.setPlainText("Ευχαριστώ, καλή συνέχεια!")
+        view.panel.edit.setFocus()
     if mode == "account":
         window.account_panel.switch(1)
     if mode == "new":
@@ -98,6 +102,14 @@ def manager_demo(window, store):
         with store.transaction:
             teachers = [p for p in Teachers(store).all() if p.active]
             data = store.load()
+            # Συνθετικός κατάλογος για το αναπτυσσόμενο μενού του προτύπου.
+            from director.teacher_roles import DEFAULT_ROLES
+
+            data["teacher_roles"] = [
+                dict(id=k, name=n)
+                for k, n in DEFAULT_ROLES
+                if k in ("english", "informatics", "physical", "inclusion", "french")
+            ]
             chats = section(data)
             for i, teacher in enumerate([teachers[j] for j in (0, 3, 2, 6, 7)]):
                 c = conversation(
@@ -147,10 +159,15 @@ def manager_demo(window, store):
                 title="Υπεύθυνοι τμήματος",
             )
             chats["conversations"].append(group)
-            chats["messages"].extend(messages(group["id"], "", True))
+            group_thread = list(messages(group["id"], "", True))
+            chats["messages"].extend(group_thread)
+            from director.chats import members
+
+            ids = sorted(members(group, {t.id: t for t in teachers}))
+            chats["read"][group["id"]] = {tid: group_thread[2]["id"] for tid in ids[:9]}
             store.save(data)
             chat.publish(data)
-            window.accounts._view = (((teachers[0].id, "Α1", "Board1"),), {})
+            window.accounts._view = (tuple((p.id, p.section, "Board1") for p in teachers[:4]), {})
 
     window.accounts.work.submit(seed).result()
     from PySide6.QtWidgets import QApplication
@@ -158,3 +175,220 @@ def manager_demo(window, store):
     QApplication.processEvents()
     window.messages_page.chats_panel.select(chat.view[0][0]["id"])
     window.refresh()
+
+
+def manager_gallery(window, folder):
+    """Λήψη των πραγματικών widgets. Το offscreen Qt δεν συνθέτει top-level παράθυρα."""
+    from PySide6.QtWidgets import QApplication, QPushButton, QLabel
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QPainter, QColor
+    from director.qt_chats import GroupDialog, new_menu, thread_menu
+    from shared.ui.chat import label, t
+
+    app = QApplication.instance()
+    page = window.messages_page
+    panel = page.chats_panel
+    service = panel.service
+    panel.timer.stop()
+    page.timer.stop()
+
+    def settle():
+        for _ in range(6):
+            app.processEvents()
+
+    def grab(name, dialog=None, menu=None, anchor=None, tip=None):
+        settle()
+        image = window.grab()
+        painter = QPainter(image)
+        parent = window
+        origin = QPoint()
+        if dialog:
+            dialog.show()
+            settle()
+            origin = window.rect().center() - dialog.rect().center()
+            parent = dialog
+            painter.fillRect(window.rect(), QColor(31, 41, 55, 80))
+            painter.drawPixmap(origin, dialog.grab())
+        if menu:
+            menu.ensurePolished()
+            menu.resize(menu.sizeHint())
+            point = origin + anchor.mapTo(parent, anchor.rect().bottomLeft())
+            if not dialog:
+                point.setX(point.x() + anchor.width() - menu.width())
+            point.setY(min(point.y(), window.height() - menu.height() - 10))
+            menu.show()
+            settle()
+            painter.drawPixmap(point, menu.grab())
+            menu.hide()
+        if tip:
+            text = label(tip.toolTip(), size=14)
+            text.setWordWrap(True)
+            text.setFixedWidth(330)
+            text.setStyleSheet(
+                f"background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};padding:10px;font-size:14px;"
+            )
+            text.adjustSize()
+            text.setFixedHeight(text.heightForWidth(330))
+            point = tip.mapTo(window, tip.rect().bottomRight()) - QPoint(330, -4)
+            point.setY(min(point.y(), window.height() - text.height() - 16))
+            painter.drawPixmap(point, text.grab())
+        painter.end()
+        if dialog:
+            dialog.hide()
+        assert image.save(str(folder / f"syzitiseis-app-m-{name}.png"))
+
+    def select(row):
+        panel.select(row["id"])
+        service.a.work.submit(lambda: None).result()
+        panel.refresh()
+        window.refresh()
+        settle()
+
+    rows = service.view[0]
+    direct = rows[0]
+    group = next(r for r in rows if r["title"] == "Υπεύθυνοι τμήματος")
+    select(direct)
+    grab("lista")
+    panel.edit.setPlainText("Ευχαριστώ πολύ για την άμεση ενημέρωση!")
+    panel.edit.setFocus()
+    grab("grafei")
+    panel.edit.clear()
+    grab("nea", menu=new_menu(panel), anchor=panel.new)
+    grab("nea-atomiki", panel.direct_dialog()[0])
+
+    def options(name, row):
+        anchor = panel.header.findChild(QPushButton, "chatOptions")
+        grab(name, menu=thread_menu(panel, row), anchor=anchor)
+
+    options("menou", direct)
+    grab("diagrafi-periexomenou", panel.delete_dialog(direct, False))
+
+    def change(op, row):
+        assert service.submit(op, conv=row["id"]).result() is None
+        select(row)
+
+    change("auto", direct)
+    grab("xoris-autodiagrafi")
+    change("auto", direct)
+    select(group)
+    grab("omadiki")
+    receipt = panel.thread.widget().findChild(QLabel, "receipt")
+    assert receipt and "9/12" in receipt.text(), receipt.text() if receipt else "receipt"
+    grab("diavastike-apo", tip=receipt)
+    options("menou-omadas", group)
+    grab("diagrafi-syzitisis", panel.delete_dialog(group, True))
+    grab("meli", GroupDialog(*service.view[2:], group["source"], panel))
+    dialog = GroupDialog(*service.view[2:], {}, panel)
+    dialog.title.setText(group["title"])
+    dialog.change("roles", "@section")
+    settle()
+    grab("nea-omada", dialog)
+    for k, name in (("roles", "rolos"), ("people", "atomo")):
+        grab(
+            "nea-omada-" + name,
+            dialog,
+            dialog.popup_menu(k),
+            dialog.lines[k].itemAt(dialog.lines[k].count() - 2).widget(),
+        )
+
+    def change_members():
+        with service.a.store.transaction:
+            data = service.a.store.load()
+            for r in data["teachers"]:
+                if r["surname"] == "Ευαγγέλου":
+                    r["section"] = ""
+                if r["surname"] == "Κυριακίδης":
+                    r["section"] = "Γ1"
+            service.a.store.save(data)
+            service.publish(data)
+
+    service.a.work.submit(change_members).result()
+    select(group)
+    grab("omadiki-allagi")
+    change("clear", direct)
+    grab("meta-diagrafi")
+    page.lock()
+    grab("kleidomeno")
+    page.password.setText("demo-2026")
+    page.try_unlock()
+    service.a.work.submit(lambda: None).result()
+    service.view = ([], {}, *service.view[2:])
+    panel.select(None)
+    panel.refresh()
+    window.refresh()
+    grab("keno")
+
+
+def notification_preview(tray):
+    """Προσομοίωση της επιφάνειας εργασίας. Η εμφάνιση του toast ανήκει στα Windows."""
+    from PySide6.QtGui import QPixmap, QPainter, QLinearGradient, QColor, QFont
+    from shared.ui import icons, theme
+    from unittest.mock import patch
+
+    tray.window.hide()
+    tray.account.chat.notice = "direct"
+    with patch.object(tray.tray, "showMessage") as toast:
+        tray.chat_notice()
+        title, message = toast.call_args.args[:2]
+    canvas = QPixmap(1024, 740)
+    p = QPainter(canvas)
+    background = QLinearGradient(0, 0, 500, 700)
+    background.setColorAt(0, QColor("#3c709f"))
+    background.setColorAt(1, QColor("#24486f"))
+    p.fillRect(canvas.rect(), background)
+    p.fillRect(0, 696, 1024, 44, QColor(theme.SIDEBAR_BG))
+    p.setBrush(QColor(theme.CARD_BG))
+    p.setPen(QColor(theme.CARD_BORDER))
+    p.drawRoundedRect(650, 614, 356, 68, 10, 10)
+    p.drawPixmap(665, 627, icons.app_pixmap(28))
+    p.drawPixmap(872, 705, tray.tray.icon().pixmap(24, 24))
+    p.setPen(QColor(theme.TEXT))
+    p.setFont(QFont("Sans", 11, QFont.Weight.Bold))
+    p.drawText(704, 642, title)
+    p.setFont(QFont("Sans", 11))
+    p.drawText(704, 664, message)
+    p.drawText(978, 643, "×")
+    p.setFont(QFont("Sans", 9))
+    p.drawText(905, 720, "ΕΛ")
+    p.drawText(966, 714, "10:44")
+    p.drawText(940, 731, "19/12/2026")
+    p.end()
+    return canvas
+
+
+if __name__ == "__main__":
+    import sys, subprocess
+    from pathlib import Path
+    from shared.ui.offscreen import use_offscreen
+
+    use_offscreen()
+    folder = Path(sys.argv[1])
+    folder.mkdir(exist_ok=True, parents=True)
+    subprocess.run(
+        [sys.executable, "-m", "tools.security_demo", "--chat-gallery", str(folder)], check=True
+    )
+    for mode, name in zip(
+        ("list", "thread", "group", "projector", "account", "new", "writing", "notification"),
+        (
+            "lista",
+            "synomilia",
+            "omadiki",
+            "provoleas",
+            "logariasmos",
+            "neo-minima",
+            "grafei",
+            "eidopoiisi",
+        ),
+    ):
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tools.client_demo",
+                "--chat",
+                mode,
+                "--screenshot",
+                str(folder / f"syzitiseis-app-c-{name}.png"),
+            ],
+            check=True,
+        )

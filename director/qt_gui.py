@@ -1528,7 +1528,9 @@ class DirectorWindow(QMainWindow):
                 from shared.ui.chat import badge
                 badge(self.nav_buttons["messages"],count)
                 tab = self.messages_page.tab_buttons["Συζητήσεις"]
-                tab.setText("Συζητήσεις   " if count else "Συζητήσεις")
+                if tab.property("unread") != bool(count):
+                    tab.setProperty("unread", bool(count))
+                    tab.setStyleSheet("QPushButton#tab {padding-right:42px;}" if count else "")
                 fit_tab_text(tab)
                 if count:
                     tab.setMinimumWidth(max(tab.minimumWidth(),164))

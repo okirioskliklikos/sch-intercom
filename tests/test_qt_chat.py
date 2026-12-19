@@ -49,3 +49,59 @@ class ChatQt(unittest.TestCase):
         self.assertTrue(dialog.ok.isEnabled())
         dialog.change("people", "a")
         self.assertEqual(dialog.listing.count(), 1)
+
+    def test_menus(self):
+        from director.qt_chats import thread_menu, new_menu
+        from PySide6.QtWidgets import QWidget
+
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        self.assertEqual(len(new_menu(parent).actions()), 2)
+        for group in (True, False):
+            menu = thread_menu(parent, dict(kind="group" if group else "direct", auto_delete=group))
+            actions = [item for item in menu.actions() if not item.isSeparator()]
+            self.assertEqual(
+                [a.data()[0] for a in actions],
+                ["users", "edit", "chat_clock", "eraser", "trash"]
+                if group
+                else ["chat_clock", "eraser"],
+            )
+            self.assertEqual(sum(a.data()[1] for a in actions), 2 if group else 1)
+            self.assertEqual(next(a for a in actions if a.isCheckable()).isChecked(), group)
+            menu.resize(menu.sizeHint())
+            self.assertFalse(menu.grab().isNull())
+
+    def test_role_popup(self):
+        teacher = Teacher.from_record(dict(id="a", username="demo", surname="Δοκιμή", section="Α1"))
+        dialog = GroupDialog(
+            {"a": teacher},
+            {"@all": "Όλοι", "@section": "Υπεύθυνοι τμήματος", "test": "Δοκιμή"},
+            {},
+            None,
+        )
+        self.addCleanup(dialog.deleteLater)
+        menu = dialog.popup_menu("roles")
+        first, separator, section, empty = menu.actions()
+        self.assertEqual(first.text(), "@Όλοι")
+        self.assertTrue(separator.isSeparator())
+        self.assertEqual(section.data()[2], 1)
+        self.assertTrue(empty.isEnabled())
+        self.assertEqual(empty.data()[2], 0)
+        empty.trigger()
+        self.assertEqual(dialog.selection["roles"], ["test"])
+
+    def test_gallery_matches_reference_states_and_sizes(self):
+        from pathlib import Path
+        from PySide6.QtGui import QImageReader
+
+        root = Path(__file__).resolve().parents[1] / "docs" / "mockups"
+        references = {
+            p.name.replace("syzitiseis-", "syzitiseis-app-"): p
+            for p in root.glob("syzitiseis-[cm]-*.png")
+        }
+        self.assertEqual(set(references), {p.name for p in root.glob("syzitiseis-app-*.png")})
+        for name, reference in references.items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    QImageReader(str(root / name)).size(), QImageReader(str(reference)).size()
+                )

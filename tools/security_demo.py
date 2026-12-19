@@ -670,7 +670,12 @@ def main() -> None:
                         help="κλίμακα περιβάλλοντος %% (προεπιλογή: όπως η εφαρμογή, 90 στα Windows)")
     parser.add_argument("--screenshot", type=Path, default=None,
                         help="μόνο στιγμιότυπο (offscreen) και έξοδος")
+    parser.add_argument("--chat-gallery",type=Path)
     args = parser.parse_args()
+    if args.chat_gallery:
+        args.page,args.messages,args.width="messages","chats",1366
+        args.chat_gallery.mkdir(parents=True,exist_ok=True)
+        args.screenshot=args.chat_gallery/"syzitiseis-app-m-lista.png"
     if args.screenshot:
         from shared.ui.offscreen import use_offscreen
         use_offscreen()  # offscreen· στα Windows και γραμματοσειρές του συστήματος
@@ -770,7 +775,11 @@ def main() -> None:
             if args.screenshot:
                 for _ in range(12):
                     app.processEvents()
-                window.grab().save(str(args.screenshot))
+                if args.chat_gallery:
+                    from tools.chat_demo import manager_gallery
+                    manager_gallery(window, args.chat_gallery)
+                else:
+                    window.grab().save(str(args.screenshot))
                 print(f"Στιγμιότυπο: {args.screenshot}")
             else:
                 print("Κλείστε το παράθυρο για τέλος· όλα τα δεδομένα επίδειξης σβήνονται.")

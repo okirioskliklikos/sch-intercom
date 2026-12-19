@@ -126,3 +126,57 @@ class ChatTests(unittest.TestCase):
         self.assertEqual([m["text"] for m in frames[-1]["messages"]], ["0", "1"])
         TeacherRoles(self.store).delete(role.id)
         self.assertEqual(self.call("open", conv=key, **self.client), "gone")
+
+    def test_batch_reads_and_tick(self):
+        from unittest.mock import patch
+
+        key = self.group(["@all"])
+        self.call("send", conv=key, text="α")
+        last = self.service.view[1][key][-1]["id"]
+        with (
+            patch.object(self.store, "save", wraps=self.store.save) as save,
+            patch.object(self.store, "load", wraps=self.store.load) as load,
+        ):
+            for _ in range(30):
+                self.assertIsNone(self.call("seen", conv=key, upto=last, **self.client))
+            self.assertEqual((load.call_count, save.call_count), (0, 0))
+            self.assertEqual(self.service.read[key][self.tid], last)
+            self.mono += 4
+            self.accounts.tick()
+            self.assertEqual(save.call_count, 0)
+            self.mono += 1
+            load.reset_mock()
+            self.accounts.tick()
+            self.assertEqual((load.call_count, save.call_count), (1, 1))
+            self.assertFalse(self.service.pending)
+        self.assertEqual(self.store.load()["chats"]["read"][key][self.tid], last)
+
+    def test_next_save_and_shutdown(self):
+        from director.messages_store import MessagesStore
+
+        key = self.group(["@all"])
+        for i in range(2):
+            self.call("send", conv=key, text=str(i))
+            last = self.service.view[1][key][-1]["id"]
+            self.call("seen", conv=key, upto=last, **self.client)
+            if i:
+                self.accounts.close()
+            else:
+                self.teachers.update(self.tid, "Δοκιμή", "Ελένη", "demo", "Β1")
+            fresh = MessagesStore(self.store.folder)
+            fresh.unlock("demo-test")
+            self.assertEqual(fresh.load()["chats"]["read"][key][self.tid], last)
+
+    def test_consecutive_role_changes(self):
+        from director.teacher_roles import TeacherRoles
+
+        other = self.add()
+        role = TeacherRoles(self.store).add("Εκδρομές")
+        key = self.group(["@section", role.id])
+        for roles in ([role.id], []):
+            self.teachers.update(
+                other.id, other.surname, other.first_name, other.username, "", roles=roles
+            )
+        rows = [m for m in self.store.load()["chats"]["messages"] if m["conv"] == key]
+        self.assertEqual([m["event"] for m in rows], ["join", "leave"])
+        self.assertTrue(all("τμήμα" not in m["text"] for m in rows))

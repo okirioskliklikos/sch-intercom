@@ -147,6 +147,7 @@ class MessagesStore:
 
     def __init__(self, folder: Path):
         self.transaction = threading.RLock()
+        self.after_load = self.before_save = self.after_save = self.before_forget = None
         self.folder = Path(folder)
         self.path = self.folder / FILE_NAME
         self.key_path = self.folder / KEY_NAME
@@ -283,8 +284,9 @@ class MessagesStore:
     @_locked
     def forget(self) -> None:
         """Απενεργοποίηση: η υπηρεσία κλείνει και το κλειδί σβήνεται· τα δεδομένα μένουν."""
+        if self.before_forget:
+            self.before_forget()
         self._key = self._header = None
-        self._chat_people = {}
         self.key_path.unlink(missing_ok=True)
 
     @_locked
@@ -292,32 +294,19 @@ class MessagesStore:
         if self._key is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
         _old, content = self._decrypt(self._key)
-        if getattr(self, "chat_service", None):
-            from director.chats import roster
-            self._chat_people = roster(content)
-            self._chat_roles = repr(content.get("teacher_roles"))
+        if self.after_load:
+            self.after_load(content)
         return content
 
     @_locked
     def save(self, content: dict) -> None:
         if self._key is None or self._header is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
-        service = getattr(self, "chat_service", None)
-        if service and content.get("chats", {}).get("conversations") and hasattr(self, "_chat_people"):
-            from director.chats import reconcile, roster
-            reconcile(content["chats"], self._chat_people, roster(content), service.a.clock())
+        if self.before_save:
+            self.before_save(content)
         self._write(self._key, self._header, content)
-        if service and not service.a.closed:
-            from director.chats import roster
-            previous = getattr(self,"_chat_people",{})
-            self._chat_people = roster(content)
-            roles = repr(content.get("teacher_roles"))
-            roles_changed = getattr(self,"_chat_roles",roles) != roles
-            self._chat_roles = roles
-            def membership(teachers):
-                return [(p.id,p.full_name,p.section,p.roles,p.active) for p in teachers.values()]
-            if roles_changed or membership(previous) != membership(self._chat_people):
-                service.changed()
+        if self.after_save:
+            self.after_save(content)
 
     @_locked
     def change_password(self, old: str, new: str) -> None:

@@ -1275,7 +1275,8 @@ class ClientTray(QObject):
         self.tray = QSystemTrayIcon()
         self.chat_timer = QTimer(self.tray)
         self.chat_timer.timeout.connect(self.chat_notice)
-        self.chat_timer.start(250)
+        if self.account is not None:
+            self.chat_timer.start(500)
         self.chat_dot = False
         self.menu = QMenu()
         # 4/12/2026: μία γκρι γραμμή «αίθουσα · PC» με κουκκίδα κατάστασης (η κατάσταση
@@ -1420,25 +1421,36 @@ class ClientTray(QObject):
         self.write_dump()
 
     def chat_notice(self):
-        if not self.account or not hasattr(self.account,"chat"):
+        if not self.account or not hasattr(self.account, "chat"):
             return
         chat = self.account.chat
         with self.account.lock:
             count = sum(r["unread"] for r in chat.rows)
-            notice,chat.notice = chat.notice,None
+            notice, chat.notice = chat.notice, None
         window = self.window
         from shared.ui.chat import badge
-        badge(window.tab_buttons["Μηνύματα"],count)
+
+        badge(window.tab_buttons["Μηνύματα"], count)
         hidden = not window.isVisible() or window.isMinimized()
-        if not count or window.current_tab=="Μηνύματα" and getattr(window.account_panel,"chat",None) and window.account_panel.chat.isVisible():
+        if (
+            not count
+            or window.current_tab == "Μηνύματα"
+            and getattr(window.account_panel, "chat", None)
+            and window.account_panel.chat.isVisible()
+        ):
             window.chat_bar.hide()
         if notice:
             if hidden:
-                self.tray.showMessage("School Intercom","Νέο μήνυμα",QSystemTrayIcon.MessageIcon.NoIcon)
-            elif not getattr(window.account_panel,"chat",None) or not window.account_panel.chat.isVisible():
+                self.tray.showMessage(
+                    "School Intercom", "Νέο μήνυμα", QSystemTrayIcon.MessageIcon.NoIcon
+                )
+            elif (
+                not getattr(window.account_panel, "chat", None)
+                or not window.account_panel.chat.isVisible()
+            ):
                 window.chat_bar.show()
         dot = bool(count and hidden)
-        if dot!=self.chat_dot:
+        if dot != self.chat_dot:
             self.chat_dot = dot
             self._icon = None
             self.refresh()
@@ -1452,11 +1464,11 @@ class ClientTray(QObject):
             self._icon = icon
             image = tray_icon(*icon)
             if self.chat_dot:
-                pix = image.pixmap(32,32)
+                pix = image.pixmap(32, 32)
                 painter = QPainter(pix)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(theme.PRIMARY))
-                painter.drawEllipse(21,0,11,11)
+                painter.drawEllipse(21, 0, 11, 11)
                 painter.end()
                 image = QIcon(pix)
             self.tray.setIcon(image)

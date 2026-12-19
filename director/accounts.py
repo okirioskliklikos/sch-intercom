@@ -36,7 +36,7 @@ class Accounts:
         self._view = ((), {})
         from director.chats import Chats
         self.chats = Chats(self)
-        store.chat_service = self.chats
+        store.submit_forget = self.work.submit
         broadcaster.on_account = self.submit
         broadcaster.join_hooks.append(self.join)
         broadcaster.account_disconnect = self.disconnect
@@ -296,9 +296,11 @@ class Accounts:
                 for cid, _ in self.broadcast.clients_snapshot():
                     self._send(cid, "state", **state)
             if not self.sessions:
+                self.chats.flush_if_due()
                 self.chats.refresh()
                 return
             content = self.store.load() if self.store.unlocked else None
+            self.chats.flush_if_due(content)
             if state["available"] and (self.chats.dirty or self.chats.day != self.clock().date()):
                 self.chats.publish(content)
             elif not state["available"]:
@@ -372,7 +374,11 @@ class Accounts:
         self.broadcast.account_disconnect = None
         if self.join in self.broadcast.join_hooks:
             self.broadcast.join_hooks.remove(self.join)
-        self.work.shutdown(wait=True, cancel_futures=True)
+        # Η τελευταία εγγραφή γίνεται στην ίδια ουρά, μετά τις εκκρεμείς αναγνώσεις.
+        final = self.work.submit(self.chats.flush)
+        self.work.shutdown(wait=True)
+        final.result()
+        self.store.submit_forget = None
         with self._changing():
             for cid in list(self.sessions):
                 self._end(cid,"out",notify=False)

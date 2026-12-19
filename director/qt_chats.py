@@ -1,12 +1,102 @@
 """Καρτέλα Manager και διάλογοι Συζητήσεων."""
 
-from PySide6.QtCore import QTimer, Qt, QSize
+from PySide6.QtCore import QTimer, Qt, QSize, QRect
+from PySide6.QtGui import QPainter, QColor
 from PySide6.QtWidgets import QMenu, QListWidget, QListWidgetItem, QHBoxLayout, QWidget, QWidgetAction
 from director.chats import members
 from director.teachers import last_login_text
 from director.qt_maintenance import _Dialog, _line_edit
 from shared.chat import FULL
 from shared.ui.chat import ChatPanel, action, label, clear, t, pill, icons
+
+
+class ChatMenu(QMenu):
+    """Το QMenu χειρίζεται ποντίκι και πληκτρολόγιο. Χρώμα και εικονίδιο ανά πράξη."""
+
+    def __init__(self, parent, width):
+        super().__init__(parent)
+        self.setMinimumWidth(width)
+        self.setStyleSheet(
+            f"QMenu{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};padding:4px;}}"
+            "QMenu::item{padding:9px 36px;font-size:15px;}QMenu::separator{height:7px;}"
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+
+    def option(self, title, icon=None, *, danger=False, count=None, checked=None):
+        item = self.addAction(title)
+        item.setData((icon, danger, count))
+        if checked is not None:
+            item.setCheckable(True)
+            item.setChecked(checked)
+        return item
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(t.CARD_BG))
+        painter.setPen(QColor(t.CARD_BORDER))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        font = self.font()
+        font.setPixelSize(15)
+        painter.setFont(font)
+        for item in self.actions():
+            rect = self.actionGeometry(item)
+            y = rect.center().y()
+            if item.isSeparator():
+                painter.setPen(QColor(t.CARD_BORDER))
+                painter.drawLine(6, y, self.width() - 6, y)
+                continue
+            icon, danger, count = item.data()
+            color = t.LIVE if danger else t.TEXT_OFF if count == 0 else t.TEXT
+            if self.activeAction() == item:
+                painter.fillRect(rect, QColor(t.ERROR_LIGHT if danger else t.WINDOW_BG))
+            if icon:
+                painter.drawPixmap(
+                    QRect(14, y - 9, 18, 18), icons.pixmap(icon, t.LIVE if danger else t.TEXT_MUTED, 18)
+                )
+            if item.isChecked():
+                x = 14 if count is not None else self.width() - 32
+                painter.drawPixmap(QRect(x, y - 9, 18, 18), icons.pixmap("check", t.PRIMARY, 18))
+            painter.setPen(QColor(color))
+            painter.drawText(rect.adjusted(36, 0, -30, 0), Qt.AlignmentFlag.AlignVCenter, item.text())
+            if count is not None:
+                painter.setPen(QColor(t.TEXT_MUTED if count else t.TEXT_OFF))
+                painter.drawText(
+                    rect.adjusted(0, 0, -12, 0),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    str(count),
+                )
+        painter.end()
+
+
+def new_menu(parent):
+    menu = ChatMenu(parent, 290)
+    menu.option("Μήνυμα σε εκπαιδευτικό…", "user")
+    menu.option("Ομαδική συζήτηση…", "users")
+    return menu
+
+
+def thread_menu(parent, row):
+    menu = ChatMenu(parent, 386)
+    group = row["kind"] == "group"
+    if group:
+        menu.option("Μέλη…", "users")
+        menu.option("Μετονομασία…", "edit")
+        menu.addSeparator()
+    menu.option("Αυτόματη διαγραφή μετά από 2 μήνες", "chat_clock", checked=row["auto_delete"])
+    menu.addSeparator()
+    menu.option("Διαγραφή περιεχομένου…", "eraser", danger=True)
+    if group:
+        menu.option("Διαγραφή συζήτησης…", "trash", danger=True)
+    return menu
+
+
+def choose(menu, button):
+    menu.ensurePolished()
+    point = button.mapToGlobal(button.rect().bottomRight())
+    point.setX(point.x() - menu.sizeHint().width())
+    result = menu.exec(point)
+    menu.deleteLater()
+    return result.text() if result else None
 
 
 class ChatDialog(_Dialog):
@@ -67,7 +157,8 @@ def chooser(people, parent, chosen):
     search = _line_edit()
     search.setPlaceholderText("Αναζήτηση")
     listing = QListWidget()
-    listing.setMinimumSize(320, 260)
+    listing.setMinimumSize(320, 230)
+    search.addAction(icons.icon("search", t.TEXT_MUTED, size=18), search.ActionPosition.LeadingPosition)
     for p in sorted(people.values(), key=lambda p: p.full_name):
         if p.active:
             person(listing, p)
@@ -86,12 +177,14 @@ def chooser(people, parent, chosen):
 
 class GroupDialog(ChatDialog):
     def __init__(self, people, roles, source, parent):
-        super().__init__("Μέλη" if source else "Νέα ομαδική συζήτηση", parent)
+        super().__init__("Μέλη · " + source["title"] if source else "Νέα ομαδική συζήτηση", parent)
         self.body.addStrut(600)
+        self.body.setSpacing(9)
         self.setMinimumWidth(640)
         self.people, self.roles = people, roles
         self.title = _line_edit()
         self.title.setMaxLength(60)
+        self.title.setReadOnly(bool(source))
         self.title.setText(source.get("title", ""))
         self.body.addWidget(label("Τίτλος", t.TEXT_MUTED, 14))
         self.body.addWidget(self.title)
@@ -107,12 +200,14 @@ class GroupDialog(ChatDialog):
             area = QScrollArea()
             area.setFrameShape(QScrollArea.Shape.NoFrame)
             area.setWidgetResizable(True)
-            area.setFixedSize(600, 47)
+            area.setFixedSize(600, 40)
+            area.setStyleSheet("QScrollArea {background: transparent; border: none;}")
             area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             content = QWidget()
             content.setLayout(self.lines[key])
             self.lines[key].setContentsMargins(0, 0, 0, 0)
             area.setWidget(content)
+            content.setAutoFillBackground(False)
             self.body.addWidget(area)
         note = label(
             "Όποιος αποκτήσει έναν από τους ρόλους μπαίνει αυτόματα στη συζήτηση, και όποιος τον χάσει βγαίνει (εκτός αν είναι και ονομαστικά μέλος).",
@@ -129,7 +224,9 @@ class GroupDialog(ChatDialog):
         self.body.addWidget(self.listing)
         _, self.ok = self.footer("Αποθήκευση" if source else "Δημιουργία")
         self.ok.clicked.connect(self.accept)
-        self.title.textChanged.connect(self.render)
+        self.title.textChanged.connect(
+            lambda: self.ok.setEnabled(bool(self.title.text().strip() and self.listing.count()))
+        )
         self.render()
 
     def change(self, key, value):
@@ -140,13 +237,13 @@ class GroupDialog(ChatDialog):
             values.append(value)
         self.render()
 
-    def popup(self, button, key):
-        menu = QMenu(self)
+    def popup_menu(self, key):
+        menu = ChatMenu(self, 280) if key == "roles" else QMenu(self)
         if key == "roles":
             for ident, name in self.roles.items():
-                act = menu.addAction("@" + name + "    " + str(len(self.holders[ident])))
-                act.setCheckable(True)
-                act.setChecked(ident in self.selection[key])
+                act = menu.option(
+                    "@" + name, count=len(self.holders[ident]), checked=ident in self.selection[key]
+                )
                 act.triggered.connect(lambda _, v=ident: self.change(key, v))
                 if ident == "@all":
                     menu.addSeparator()
@@ -155,11 +252,17 @@ class GroupDialog(ChatDialog):
 
             w = QWidget()
             box = QVBoxLayout(w)
-            chooser(self.people, box, lambda v: (menu.close(), self.change(key, v)))
+            listing = chooser(self.people, box, lambda v: (menu.close(), self.change(key, v)))
+            listing.setFixedHeight(230)
             a = QWidgetAction(menu)
             a.setDefaultWidget(w)
             menu.addAction(a)
+        return menu
+
+    def popup(self, button, key):
+        menu = self.popup_menu(key)
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
 
     def render(self):
         self.holders = {
@@ -174,7 +277,7 @@ class GroupDialog(ChatDialog):
                     text = self.people[ident].full_name
                 else:
                     continue
-                tag = action(text + "  ×")
+                tag = action(text + "  ×", "user" if key == "people" else None)
                 tag.setStyleSheet(
                     f"background:{t.PRIMARY_LIGHT};color:{t.PRIMARY};border-radius:14px;padding:6px;"
                 )
@@ -184,6 +287,7 @@ class GroupDialog(ChatDialog):
             add.setStyleSheet(
                 f"background:{t.CARD_BG};color:{t.TEXT};border-radius:15px;border:1px solid {t.CONTROL_BORDER};padding:5px 13px;"
             )
+            add.setObjectName("add_" + key)
             add.clicked.connect(lambda _, w=add, k=key: self.popup(w, k))
             line.addWidget(add)
             line.addStretch()
@@ -327,22 +431,29 @@ class ManagerChats(ChatPanel):
     def create(self):
         if not self.service:
             return
-        menu = QMenu(self)
-        direct = menu.addAction("Μήνυμα σε εκπαιδευτικό…")
-        group = menu.addAction("Ομαδική συζήτηση…")
-        result = menu.exec(self.new.mapToGlobal(self.new.rect().bottomLeft()))
-        if result is group:
+        result = choose(new_menu(self), self.new)
+        if self.page.locked:
+            return
+        if result == "Ομαδική συζήτηση…":
             self.group({})
-        elif result is direct:
-            d = ChatDialog("Μήνυμα σε εκπαιδευτικό", self)
-            d.body.addStrut(500)
-            listing = chooser(self.service.view[2], d.body, lambda _: ok.setEnabled(True))
-            _, ok = d.footer("Άνοιγμα")
-            ok.setEnabled(False)
-            ok.clicked.connect(d.accept)
+        elif result == "Μήνυμα σε εκπαιδευτικό…":
+            d, listing = self.direct_dialog()
             if self.page._show(d) and not self.page.locked:
                 self.temp = listing.currentItem().data(Qt.ItemDataRole.UserRole)
                 self.select("direct")
+
+    def direct_dialog(self):
+        d = ChatDialog("Μήνυμα σε εκπαιδευτικό", self)
+        d.body.addStrut(520)
+        listing = chooser(self.service.view[2], d.body, lambda _: ok.setEnabled(True))
+        listing.setFixedHeight(320)
+        d.body.addWidget(
+            label("Αν υπάρχει ήδη συζήτηση με τον εκπαιδευτικό, ανοίγει αυτή.", t.TEXT_MUTED, 14)
+        )
+        _, ok = d.footer("Άνοιγμα")
+        ok.setEnabled(False)
+        ok.clicked.connect(d.accept)
+        return d, listing
 
     def group(self, source):
         d = GroupDialog(*self.service.view[2:], source, self)
@@ -358,25 +469,15 @@ class ManagerChats(ChatPanel):
     def menu(self, button, row):
         if self.key == "direct":
             return
-        menu = QMenu(self)
         group = row["kind"] == "group"
-        if group:
-            edit = menu.addAction("Μέλη…")
-            rename = menu.addAction("Μετονομασία…")
-        auto = menu.addAction("Αυτόματη διαγραφή μετά από 2 μήνες")
-        auto.setCheckable(True)
-        auto.setChecked(row["auto_delete"])
-        menu.addAction("Διαγραφή περιεχομένου…")
-        if group:
-            delete = menu.addAction("Διαγραφή συζήτησης…")
-        choice = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        choice = choose(thread_menu(self, row), button)
         if not choice or self.page.locked:
             return
-        if choice is auto:
+        if choice == "Αυτόματη διαγραφή μετά από 2 μήνες":
             self.run("auto", conv=self.key)
-        elif group and choice is edit:
+        elif group and choice == "Μέλη…":
             self.group(row["source"])
-        elif group and choice is rename:
+        elif group and choice == "Μετονομασία…":
             d = ChatDialog("Μετονομασία", self)
             title = _line_edit()
             title.setMaxLength(60)
@@ -387,21 +488,28 @@ class ManagerChats(ChatPanel):
             if self.page._show(d) and not self.page.locked:
                 self.run("rename", conv=self.key, title=title.text())
         else:
-            entire = group and choice is delete
-            d = ChatDialog(choice.text().rstrip("…"), self)
-            n = len(self.service.view[1].get(self.key, []))
-            text = (
-                f"Θα διαγραφεί η συζήτηση «{row['title']}» και όλα τα μηνύματα για όλα τα μέλη."
-                if entire
-                else f"Θα διαγραφούν όλα τα μηνύματα ({n}) της συζήτησης «{row['title']}» για όλους. Η συζήτηση μένει."
-            )
-            note = label(text)
-            note.setWordWrap(True)
-            note.setFixedWidth(460)
-            d.body.addWidget(note)
-            d.body.addWidget(label("Η ενέργεια δεν αναιρείται.", t.LIVE))
-            _, ok = d.footer("Διαγραφή")
-            ok.setStyleSheet(f"background:{t.LIVE};color:{t.CARD_BG};")
-            ok.clicked.connect(d.accept)
+            entire = group and choice == "Διαγραφή συζήτησης…"
+            d = self.delete_dialog(row, entire)
             if self.page._show(d) and not self.page.locked:
-                self.run("delete" if entire else "clear", conv=self.key)
+                self.run("delete" if entire else "clear", conv=row["id"])
+
+    def delete_dialog(self, row, entire):
+        d = ChatDialog("Διαγραφή συζήτησης" if entire else "Διαγραφή περιεχομένου", self)
+        n = len(self.service.view[1].get(row["id"], []))
+        text = (
+            f"Θα διαγραφεί η συζήτηση «{row['title']}» και όλα τα μηνύματα ({n}) για όλα τα μέλη."
+            if entire
+            else f"Θα διαγραφούν όλα τα μηνύματα ({n}) της συζήτησης με {row['title']}, και για τον παραλήπτη. Η συζήτηση μένει."
+            if row["kind"] == "direct"
+            else f"Θα διαγραφούν όλα τα μηνύματα ({n}) της συζήτησης «{row['title']}» για όλα τα μέλη. Η συζήτηση μένει."
+        )
+        note = label(text)
+        note.setWordWrap(True)
+        note.setFixedWidth(480)
+        d.body.addWidget(note)
+        d.body.addWidget(label("Η ενέργεια δεν αναιρείται.", t.LIVE))
+        _, ok = d.footer("Διαγραφή")
+        ok.setIcon(icons.icon("trash" if entire else "eraser", t.CARD_BG, size=18))
+        ok.setStyleSheet(f"background:{t.LIVE};color:{t.CARD_BG};border-radius:6px;padding:8px 18px;")
+        ok.clicked.connect(d.accept)
+        return d

@@ -168,7 +168,15 @@ class DisableDialog(_PasswordDialog):
         if not correct:
             self.fail(TEXT_WRONG)
             return
-        self.store.forget()
+        submit = getattr(self.store, "submit_forget", None)
+        try:
+            if submit:
+                submit(self.store.forget).result()
+            else:
+                self.store.forget()
+        except (MessagesError, OSError) as exc:
+            self.fail(str(exc))
+            return
         self.clear()
         self.accept()
 

@@ -1,5 +1,6 @@
 """Συζητήσεις. Όλες οι πράξεις εκτελούνται στην ουρά των Accounts."""
 
+from bisect import bisect_right
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from secrets import compare_digest, token_hex
@@ -62,11 +63,16 @@ def reconcile(chats, old, current, now):
                 else "role"
             )
             detail = "αλλαγή ρόλου"
-            if "@section" in c["roles"]:
+            if (
+                "@section" in c["roles"]
+                and tid in old
+                and tid in current
+                and bool(old[tid].section) != bool(t.section)
+            ):
                 detail = (
-                    "νέος υπεύθυνος τμήματος " + t.section
+                    "νέο μέλος από το τμήμα " + t.section
                     if joined
-                    else "δεν είναι πια υπεύθυνος τμήματος"
+                    else "έληξε η ευθύνη του τμήματος " + old[tid].section
                 )
             if reason == "disabled":
                 detail = "απενεργοποίηση λογαριασμού"
@@ -119,6 +125,108 @@ class Chats:
         self.day = None
         self.sent = {}
         self.dirty = True
+        self.committed = None
+        self.pending = {}
+        self.deadline = None
+        self.cache = None
+        self.lists = {}
+        store = accounts.store
+        store.after_load = self.after_load
+        store.before_save = self.before_save
+        store.after_save = self.after_save
+        store.before_forget = self.forget
+
+    @staticmethod
+    def signature(data):
+        return (
+            {tid: (t.full_name, t.section, t.active, t.roles) for tid, t in roster(data).items()},
+            tuple((r["id"], r["name"]) for r in data.get("teacher_roles", [])),
+            tuple((r["id"], r["password"]["salt"]) for r in data.get("teachers", [])),
+        )
+
+    def after_load(self, data):
+        # Αφετηρία η τελευταία επιτυχής εγγραφή, ανεξάρτητα από ενδιάμεσες load().
+        if self.committed is None:
+            self.committed = self.signature(data), roster(data)
+        if self.pending:
+            chats = section(data)
+            for (key, reader), (upto, stamp) in self.pending.items():
+                chats["read"].setdefault(key, {})[reader] = upto
+                chats.setdefault("seen_at", {}).setdefault(key, {})[reader] = stamp
+
+    def before_save(self, data):
+        if self.committed and data.get("chats") and self.signature(data) != self.committed[0]:
+            reconcile(data["chats"], self.committed[1], roster(data), self.a.clock())
+
+    def after_save(self, data):
+        old = self.committed
+        self.committed = self.signature(data), roster(data)
+        self.pending.clear()
+        self.deadline = None
+        if not old or old[0][:2] != self.committed[0][:2]:
+            self.changed()
+        elif old[0][2] != self.committed[0][2]:
+            self.cache = None
+
+    def forget(self):
+        if self.pending:
+            # Η αποδέσμευση του κλειδιού γίνεται αφού ολοκληρωθεί η εγγραφή.
+            self.flush()
+        self.committed = self.cache = None
+        self.lists.clear()
+
+    def flush_if_due(self, content=None):
+        if self.deadline is not None and self.a.monotonic() >= self.deadline:
+            if content is None:
+                self.flush()
+            else:
+                self.a.store.save(content)
+
+    def flush(self):
+        with self.a.store.transaction:
+            if self.pending and self.a.store.unlocked:
+                self.a.store.save(self.a.store.load())
+
+    def unread(self, key, reader, upto):
+        positions, all_text, own = self.index[key]
+        i = positions.get(upto, -1)
+        authored = own.get(reader, ())
+        return len(all_text) - bisect_right(all_text, i) - len(authored) + bisect_right(authored, i)
+
+    def seen(self, data, reader, key, upto):
+        c = self.conversations.get(key)
+        if not c or (reader != MANAGER and reader not in self.ids[key]):
+            return "gone"
+        positions = self.index[key][0]
+        if upto not in positions:
+            return "gone"
+        current = self.read.get(key, {})
+        if positions[upto] <= positions.get(current.get(reader), -1):
+            return None
+        stamp = self.a.clock().strftime("%H:%M")
+        self.read[key] = {**current, reader: upto}
+        self.times[key] = {**self.times.get(key, {}), reader: stamp}
+        self.pending[key, reader] = upto, stamp
+        if self.deadline is None:
+            self.deadline = self.a.monotonic() + 5
+        unread = self.unread(key, reader, upto)
+        rows, *rest = self.view
+        self.view = (
+            [dict(r, unread=unread) if reader == MANAGER and r["id"] == key else r for r in rows],
+            *rest,
+        )
+        frame = encode_chat("read", conv=key, by=reader, upto=upto, at=stamp)
+        for dest in self.a.sessions:
+            session = self.active(dest, data)
+            if session and session["teacher_id"] in self.ids[key]:
+                self.a.broadcast.send_to([dest], frame)
+                if session["teacher_id"] == reader and dest in self.lists:
+                    items = self.lists[dest]
+                    for item in items:
+                        if item["id"] == key:
+                            item["unread"] = unread
+                    self.a.broadcast.send_to([dest], encode_chat("list", convs=items, me=reader))
+        return None
 
     def changed(self):
         self.dirty = True
@@ -131,6 +239,8 @@ class Chats:
                 self.view = ([], {}, {}, {})
                 self.read, self.times, self.full = {}, {}, False
                 self.sent.clear()
+                self.cache = None
+                self.lists.clear()
                 self.day = None
                 return
             if self.dirty or self.day != self.a.clock().date():
@@ -164,10 +274,41 @@ class Chats:
         for m in chats["messages"]:
             threads[m["conv"]].append(m)
 
+        self.cache = {
+            "teachers": [
+                {
+                    "id": r["id"],
+                    "active": r.get("active", True),
+                    "password": {"salt": r["password"]["salt"]},
+                }
+                for r in data.get("teachers", [])
+            ]
+        }
+        self.lists.clear()
+        self.conversations = {c["id"]: c for c in chats["conversations"]}
+        self.ids = {k: members(c, people) for k, c in self.conversations.items()}
+        self.index = {}
+        for key in self.conversations:
+            positions, all_text, own = {}, [], defaultdict(list)
+            for i, m in enumerate(threads[key]):
+                positions[m["id"]] = i
+                if "from" in m:
+                    all_text.append(i)
+                    own[m["from"]].append(i)
+            self.index[key] = positions, all_text, own
+
+        summaries = {
+            key: " + ".join(
+                ["@" + roles[r] for r in c.get("roles", []) if r in roles]
+                + [people[p].full_name for p in c.get("people", []) if p in self.ids[key]]
+            )
+            for key, c in self.conversations.items()
+        }
+
         def rows(reader):
             items = []
             for c in chats["conversations"]:
-                ids = members(c, people)
+                ids = self.ids[c["id"]]
                 if reader != MANAGER and reader not in ids:
                     continue
                 direct = c["kind"] == "direct"
@@ -178,18 +319,8 @@ class Chats:
                 key = c["id"]
                 msgs = threads[key]
                 read = chats["read"].get(key, {})
-                unread = 0
-                for m in reversed(msgs):
-                    if m["id"] == read.get(reader):
-                        break
-                    if m.get("from") not in (reader, None):
-                        unread += 1
-                names = {p: people[p].full_name for p in sorted(ids)}
-                names[MANAGER] = "Διεύθυνση"
-                summary = " + ".join(
-                    ["@" + roles[r] for r in c.get("roles", []) if r in roles]
-                    + [names[p] for p in c.get("people", []) if p in names]
-                )
+                unread = self.unread(key, reader, read.get(reader))
+                summary = summaries[key]
                 entry = dict(
                     id=key,
                     kind=c["kind"],
@@ -277,6 +408,7 @@ class Chats:
                         item["last"]["name"] = item["last"].get("name", "")[:24]
             push("list", convs=items, me=tid)
             self.sent[cid] = updated
+            self.lists[cid] = items
 
     def submit(self, op, **fields):
         return self.a.work.submit(self.run, op, **fields)
@@ -285,7 +417,12 @@ class Chats:
         with self.a.lock, self.a.store.transaction:
             if not self.a.state()["available"]:
                 return "unavailable"
-            data = self.a.store.load()
+            if op == "seen":
+                if self.dirty or self.cache is None:
+                    self.publish(self.a.store.load())
+                data = self.cache
+            else:
+                data = self.a.store.load()
             reader = MANAGER
             if cid is not None:
                 s = self.active(cid, data)
@@ -294,6 +431,8 @@ class Chats:
                 reader = s["teacher_id"]
                 if op not in ("open", "more", "seen", "send"):
                     return "rules"
+            if op == "seen":
+                return self.seen(data, reader, conv, args["upto"])
             people = roster(data)
             chats = section(data)
             cs, msgs, reads = chats["conversations"], chats["messages"], chats["read"]
@@ -377,16 +516,6 @@ class Chats:
                         **{"from": reader},
                     )
                 )
-            elif op == "seen":
-                pos = {m["id"]: i for i, m in enumerate(thread)}
-                upto = args["upto"]
-                read = reads.setdefault(key, {})
-                if upto not in pos:
-                    return "gone"
-                if pos[upto] <= pos.get(read.get(reader), -1):
-                    return None
-                read[reader] = upto
-                chats.setdefault("seen_at", {}).setdefault(key, {})[reader] = now.strftime("%H:%M")
             elif op in ("group", "edit", "rename") and c["kind"] == "group":
                 title = args.get("title", c["title"]).strip()
                 old = members(c, people)
@@ -431,15 +560,5 @@ class Chats:
             else:
                 return "rules"
             self.a.store.save(data)
-            if op == "seen":
-                for dest in self.a.sessions:
-                    session = self.active(dest, data)
-                    if session and session["teacher_id"] in members(c, people):
-                        self.a.broadcast.send_to(
-                            [dest],
-                            encode_chat(
-                                "read", conv=key, by=reader, at=now.strftime("%H:%M"), upto=upto
-                            ),
-                        )
             self.publish(data)
             return None

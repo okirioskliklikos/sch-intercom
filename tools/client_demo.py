@@ -266,7 +266,7 @@ def main() -> int:
                         help="μόνο στιγμιότυπο παραθύρου (offscreen) και έξοδος")
     parser.add_argument("--tray", type=Path, default=None,
                         help="και στιγμιότυπο των εικονιδίων tray (πράσινο/κίτρινο/κόκκινο)")
-    parser.add_argument("--chat", choices=("list","thread","group","projector","new","account"))
+    parser.add_argument("--chat", choices=("list","thread","group","projector","new","account","writing","notification"))
     args = parser.parse_args()
     if args.chat:
         args.account = "inside"
@@ -377,7 +377,11 @@ def main() -> int:
                 window.account_panel.dialog_hook = account_hook
                 window.account_panel.change()
             else:
-                window.grab().save(str(args.screenshot))
+                if args.chat=="notification":
+                    from tools.chat_demo import notification_preview
+                    notification_preview(tray).save(str(args.screenshot))
+                else:
+                    window.grab().save(str(args.screenshot))
             print(f"Στιγμιότυπο: {args.screenshot}")
             if args.licenses:
                 window.about.open_licenses()

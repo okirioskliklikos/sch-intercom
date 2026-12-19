@@ -66,6 +66,12 @@ def badge(button, count):
     w.setVisible(bool(count))
 
 
+def empty_icon():
+    icon = label("")
+    icon.setPixmap(icons.pixmap("messages", t.TEXT_MUTED, 26))
+    return icon
+
+
 def action(text, icon=None, primary=False):
     w = QPushButton(text)
     color = t.CARD_BG if primary else t.PRIMARY
@@ -154,6 +160,8 @@ class ChatPanel(QWidget):
         self.search = QLineEdit()
         if manager:
             self.left.setFixedWidth(360)
+            left.setContentsMargins(18, 14, 18, 10)
+            left.setSpacing(10)
             head = QHBoxLayout()
             head.addWidget(label("Συζητήσεις", size=18, bold=True), 1)
             self.new = action("Νέα", "plus", True)
@@ -171,8 +179,12 @@ class ChatPanel(QWidget):
         left.addWidget(self.listing, 1)
         self.right, right = card()
         root.addWidget(self.right, 1)
-        self.placeholder = label("Επιλέξτε ή ξεκινήστε μια συζήτηση", t.TEXT_MUTED)
-        self.placeholder.setAlignment(CENTER)
+        self.placeholder = QWidget()
+        empty = QVBoxLayout(self.placeholder)
+        empty.addStretch()
+        empty.addWidget(empty_icon(), 0, CENTER)
+        empty.addWidget(label("Επιλέξτε ή ξεκινήστε μια συζήτηση", t.TEXT_MUTED), 0, CENTER)
+        empty.addStretch()
         right.addWidget(self.placeholder, 1)
         self.header = QWidget()
         self.head = QHBoxLayout(self.header)
@@ -312,6 +324,8 @@ class ChatPanel(QWidget):
             col.addLayout(bottom)
             box.addWidget(b)
         if not box.count():
+            box.addSpacing(34)
+            box.addWidget(empty_icon(), 0, CENTER)
             box.addWidget(label("Δεν υπάρχουν συζητήσεις", t.TEXT_MUTED), 0, CENTER)
         box.addStretch()
         if not self.manager:
@@ -337,6 +351,12 @@ class ChatPanel(QWidget):
         heading.addWidget(label(row["title"], size=18, bold=True))
         if row.get("section"):
             heading.addWidget(pill(row["section"]))
+        if not row["auto_delete"]:
+            tag = label("Χωρίς αυτόματη διαγραφή", t.TEXT_MUTED, 13)
+            tag.setStyleSheet(
+                f"background:{t.WINDOW_BG};color:{t.TEXT_MUTED};border-radius:11px;padding:4px 10px;font-size:13px;"
+            )
+            heading.addWidget(tag)
         heading.addStretch()
         col.addLayout(heading)
         if detail:
@@ -345,19 +365,19 @@ class ChatPanel(QWidget):
             line.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             col.addWidget(line)
         self.head.addLayout(col, 1)
-        if not row["auto_delete"]:
-            self.head.addWidget(label("Χωρίς αυτόματη διαγραφή", t.TEXT_MUTED, 13))
         if self.manager:
             menu = action("", "more")
+            menu.setObjectName("chatOptions")
             menu.clicked.connect(lambda: self.menu(menu, row))
             self.head.addWidget(menu)
         self.footer.setEnabled(row.get("enabled", True))
         body = QWidget()
         box = QVBoxLayout(body)
         box.setContentsMargins(8, 4, 8, 4)
-        box.setSpacing(6)
+        box.setSpacing(8)
         box.addStretch()
         if not messages:
+            box.addWidget(empty_icon(), 0, CENTER)
             empty = label("Δεν υπάρχουν μηνύματα", t.TEXT_MUTED)
             box.addWidget(empty, 0, CENTER)
             if row["cleared_at"]:
@@ -396,8 +416,8 @@ class ChatPanel(QWidget):
                 f"QFrame#bubble{{background:{t.PRIMARY_LIGHT if mine else t.WINDOW_BG};border:1px solid {t.CARD_BORDER};border-radius:12px;border-bottom-{side}-radius:2px;}}"
             )
             lines = QVBoxLayout(bubble)
-            lines.setSpacing(2)
-            lines.setContentsMargins(12, 7, 12, 7)
+            lines.setSpacing(4)
+            lines.setContentsMargins(12, 9, 12, 9)
             if group and not mine:
                 lines.addWidget(label(m["name"], t.PRIMARY, 14, True))
             line = QHBoxLayout()
@@ -423,6 +443,7 @@ class ChatPanel(QWidget):
                         else next(((seen_at or {}).get(p, "") for p in peers), "")
                     )
                     receipt = label("✓ Διαβάστηκε " + text, t.TEXT_MUTED, 13)
+                    receipt.setObjectName("receipt")
                     receipt.setToolTip(
                         f"Διαβάστηκε ({len(seen)}): "
                         + ", ".join(seen)

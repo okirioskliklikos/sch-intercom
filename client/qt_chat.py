@@ -55,7 +55,7 @@ class ClientChats(QStackedWidget):
         app.screenRemoved.connect(self.refresh)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
-        self.timer.start(100)
+        self.timer.start(500)
         self.refresh()
 
     def showEvent(self, event):
