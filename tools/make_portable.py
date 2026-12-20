@@ -5,6 +5,10 @@
 πακέτων (και tests, για τα δείγματα ήχου), τα δείγματα κινούμενων εικόνων ``samples/``
 (φτιάχνονται εδώ, ώστε το σχολικό PC να μην κωδικοποιεί) και ``run-grafika.bat``.
 
+Με ``--player`` (μέτρηση player για σενάρια MP3/MP4, PR 147) φτιάχνει το
+``dist/sch-intercom-player.zip``: όπως το ``--graphics`` και PySide6-Addons (QtMultimedia),
+το δοκιμαστικό MP4 στο ``samples/`` και ``run-player.bat``.
+
 Τρέχει στον υπολογιστή του χρήστη (με internet) και φτιάχνει το
 ``dist/sch-intercom-client.zip``:
 
@@ -43,6 +47,10 @@ GRAPHICS_REQUIREMENTS = REQUIREMENTS + ("PySide6-Essentials>=6.6,<7", "av>=19")
 GRAPHICS_PACKAGES = PACKAGES + ("tests",)
 GRAPHICS_ZIP = "sch-intercom-grafika.zip"
 GRAPHICS_FOLDER = "sch-intercom-grafika"
+#: --player: + QtMultimedia (ίδια έκδοση με το Essentials· το pip τα ταιριάζει).
+PLAYER_REQUIREMENTS = GRAPHICS_REQUIREMENTS + ("PySide6-Addons>=6.6,<7",)
+PLAYER_ZIP = "sch-intercom-player.zip"
+PLAYER_FOLDER = "sch-intercom-player"
 EMBED_URL = "https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
 ZIP_NAME = "sch-intercom-client.zip"
 FOLDER = "sch-intercom-client"
@@ -67,6 +75,31 @@ set PYTHONUNBUFFERED=1
 "%~dp0python\python.exe" "%~dp0app\tools\school_graphics_test.py" --samples "%~dp0samples" --report-dir "%~dp0." %*
 echo.
 pause
+"""
+
+#: Μόνο ASCII.
+RUN_PLAYER_BAT = r"""@echo off
+rem sch-intercom: scenario player measurement (QtMultimedia vs PyAV). Double click. About 2 minutes.
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
+set PYTHONUNBUFFERED=1
+"%~dp0python\python.exe" "%~dp0app\tools\player_bench.py" --samples "%~dp0samples" --report-dir "%~dp0." %*
+echo.
+pause
+"""
+
+README_PLAYER = """sch-intercom: μέτρηση player για σενάρια MP3/MP4 σε αυτόν τον υπολογιστή
+
+1. Αποσυμπιέστε τον φάκελο οπουδήποτε (π.χ. στην Επιφάνεια εργασίας).
+2. Κλείστε άλλα προγράμματα και βάλτε τα ηχεία σε χαμηλή ένταση.
+3. Διπλό κλικ στο run-player.bat. Διαρκεί περίπου 2 λεπτά.
+   Ένα βίντεο παίζει δύο φορές σε μεγάλο παράθυρο και ακούγονται σύντομα «μπιπ».
+   Μην πατάτε τίποτα.
+4. Στο τέλος, δίπλα στο run-player.bat, υπάρχουν τα αρχεία
+   player-<υπολογιστής>-<ημερομηνία>.txt και .json. Στείλτε τα και τα δύο.
+
+Δεν χρειάζεται εγκατάσταση, δικαιώματα διαχειριστή ή internet.
+Για αφαίρεση: διαγραφή του φακέλου.
 """
 
 README_GRAFIKA = """sch-intercom: μετρήσεις γραφικών σε αυτόν τον υπολογιστή (βήμα 6)
@@ -178,6 +211,17 @@ def make_samples(folder: Path, extra: list[Path], report=print) -> None:
         shutil.copy2(path, folder / Path(path).name)
 
 
+PLAYER_SAMPLE = "player-1080p30-h264-aac.mp4"
+
+
+def make_player_sample(folder: Path, report=print) -> Path:
+    """Το δοκιμαστικό MP4 του tools/player_bench (μία φορά, ώστε το σχολικό PC να μην κωδικοποιεί)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools import player_bench
+    return player_bench.make_sample(folder / PLAYER_SAMPLE, report=report)
+
+
 def unpack_embed(data: bytes, target: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         archive.extractall(target)
@@ -189,13 +233,20 @@ def unpack_embed(data: bytes, target: Path) -> None:
 
 def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
           root: Path = ROOT, report=print, graphics: bool = False,
-          samples: list[Path] | None = None, samples_cache: Path | None = None) -> Path:
+          samples: list[Path] | None = None, samples_cache: Path | None = None,
+          player: bool = False) -> Path:
     """``graphics``: το zip των μετρήσεων γραφικών· ``samples``: επιπλέον πραγματικά GIF/WebM·
     ``samples_cache``: φάκελος όπου κρατιούνται τα δείγματα για το επόμενο build."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    requirements = GRAPHICS_REQUIREMENTS if graphics else REQUIREMENTS
+    if player:
+        graphics = True                     # ίδιο πακετάρισμα (όλα τα αρχεία, tests)
+        requirements, folder, zip_name = PLAYER_REQUIREMENTS, PLAYER_FOLDER, PLAYER_ZIP
+    elif graphics:
+        requirements, folder, zip_name = GRAPHICS_REQUIREMENTS, GRAPHICS_FOLDER, GRAPHICS_ZIP
+    else:
+        requirements, folder, zip_name = REQUIREMENTS, FOLDER, ZIP_NAME
     with tempfile.TemporaryDirectory(dir=out_dir) as work:
-        stage = Path(work) / (GRAPHICS_FOLDER if graphics else FOLDER)
+        stage = Path(work) / folder
         python_dir = stage / "python"
         if embed_zip is not None:
             report(f"Ενσωματωμένη Python από {embed_zip}")
@@ -217,7 +268,15 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
             destination = stage / "app" / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / relative, destination)
-        if graphics:
+        if player:
+            cache = samples_cache or (out_dir / "samples")
+            make_player_sample(cache, report=report)
+            (stage / "samples").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cache / PLAYER_SAMPLE, stage / "samples" / PLAYER_SAMPLE)
+            for path in samples or []:
+                shutil.copy2(path, stage / "samples" / Path(path).name)
+            bat_name, bat, readme = "run-player.bat", RUN_PLAYER_BAT, README_PLAYER
+        elif graphics:
             cache = samples_cache or (out_dir / "samples")
             make_samples(cache, [], report=report)
             shutil.copytree(cache, stage / "samples",
@@ -230,7 +289,7 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
         (stage / bat_name).write_bytes(bat.replace("\n", "\r\n").encode("utf-8"))
         (stage / "README.txt").write_bytes(
             b"\xef\xbb\xbf" + readme.replace("\n", "\r\n").encode("utf-8"))
-        result = out_dir / (GRAPHICS_ZIP if graphics else ZIP_NAME)
+        result = out_dir / zip_name
         if result.exists():
             result.unlink()
         with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -243,7 +302,7 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Φορητό zip του βοηθού δοκιμής 4.4 (Client) "
-                                                 "ή των μετρήσεων γραφικών (--graphics)")
+                                                 "ή των μετρήσεων γραφικών (--graphics) ή player (--player)")
     parser.add_argument("--python-version", default=platform.python_version(),
                         help="Έκδοση Python 3.x.y (προεπιλογή: αυτή που τρέχει το script)")
     parser.add_argument("--embed-zip", type=Path,
@@ -251,8 +310,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--graphics", action="store_true",
                         help="zip μετρήσεων γραφικών (βήμα 6): run-grafika.bat")
+    parser.add_argument("--player", action="store_true",
+                        help="zip μέτρησης player σεναρίων MP3/MP4: run-player.bat")
     parser.add_argument("--sample", type=Path, action="append", default=[],
-                        help="με --graphics: επιπλέον πραγματικό GIF/WebM (π.χ. bear.webm)")
+                        help="με --graphics: επιπλέον πραγματικό GIF/WebM (π.χ. bear.webm)· "
+                             "με --player: επιπλέον MP4")
     args = parser.parse_args(argv)
     if not args.python_version.startswith("3."):
         parser.error("Χρειάζεται Python 3.x.y")
@@ -260,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_file():
             parser.error(f"Δεν βρέθηκε το {path}")
     build(args.out, python_version=args.python_version, embed_zip=args.embed_zip,
-          graphics=args.graphics, samples=args.sample)
+          graphics=args.graphics, samples=args.sample, player=args.player)
     return 0
 
 
