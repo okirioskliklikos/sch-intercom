@@ -464,7 +464,10 @@ class TeachersPanel(QWidget):
         box.addLayout(self.list_box)
         box.addStretch(1)
         # Κενή κατάσταση.
-        self.empty = QWidget()
+        self.empty = QFrame()
+        self.empty.setObjectName("card")
+        # Στενό παράθυρο: η κάρτα ακολουθεί το πλάτος της περιοχής κύλισης.
+        self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         empty = QVBoxLayout(self.empty)
         empty.setSpacing(px(14))
         empty.addStretch(1)
@@ -493,7 +496,17 @@ class TeachersPanel(QWidget):
         buttons.addStretch(1)
         empty.addLayout(buttons)
         empty.addStretch(2)
-        box.addWidget(self.empty, 1)
+        outer.addWidget(self.empty, 1)
+        self._normal_width = self.empty.minimumSizeHint().width()
+        self._compact = False
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.width() < self._normal_width
+        if compact != self._compact:
+            self._compact = compact
+            for button in [*self.empty_import, self.empty_button]:
+                button.setStyleSheet(f"padding: 0 {px(2)}px;" if compact else "")
 
     # --- εμφάνιση -------------------------------------------------------------------
     def refresh(self) -> None:
@@ -530,6 +543,8 @@ class TeachersPanel(QWidget):
             missing = []
         self.warning_text.setText(NO_TEACHER_TEXT.format(", ".join(missing)))
         self.warning.setVisible(bool(missing))
+        self.card.setVisible(has)
+        self.layout().setContentsMargins(0, 0, px(theme.SCROLL_GAP) if has else 0, 0)
         self.header.setVisible(has)
         self.head_row.setVisible(has)
         self.empty.setVisible(not has)

@@ -425,6 +425,34 @@ class QtTests(unittest.TestCase):
         self.assertEqual(page.unlock_button.height(), 38)
         self.assertEqual(page.password.width(), page.unlock_button.width())
         self.assertIs(window.focusWidget(), page.password)
+        from PySide6.QtWidgets import QToolButton
+        eye = page.password.findChild(QToolButton)
+        self.assertLessEqual(abs(eye.geometry().center().y() - page.password.rect().center().y()), 1)
+        for expected in (True, False):
+            eye.click()
+            self.assertEqual(page.password.echoMode() == page.password.EchoMode.Normal, expected)
+
+    def test_empty_directories_align(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QLabel
+
+        window = self.make_window()
+        self.enable(window, PASSWORD, PASSWORD)
+        window.show_page("messages")
+        page = window.messages_page
+        page.password.setText(PASSWORD)
+        page.unlock_button.click()
+        for width, height in ((1366, 900), (1712, 1039)):
+            window.resize(width, height)
+            positions = []
+            for tab, panel in ((qm.TAB_STUDENTS, page.students_panel),
+                               (qm.TAB_TEACHERS, page.teachers_panel)):
+                page.show_tab(tab)
+                self.settle()
+                circle = panel.empty.findChild(QLabel, "lockCircle")
+                self.assertTrue(circle.isVisible())
+                positions.append(circle.mapTo(window, QPoint()))
+            self.assertEqual(positions[0], positions[1])
 
     def test_unlock_wrong_and_right_password(self):
         window = self.make_window()

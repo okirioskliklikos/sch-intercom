@@ -320,8 +320,10 @@ class MessagesPage(QWidget):
         self.unlock_button.clicked.connect(self.try_unlock)
         self.unlock_button.setStyleSheet("letter-spacing:0.45px;")
         height = scaled(38) - 2
-        for control in (self.password, self.unlock_button):
-            control.setStyleSheet(control.styleSheet() + f"min-height:{height}px;max-height:{height}px;")
+        # Το ύψος του πεδίου δεν πρέπει να περνά στο κουμπί εμφάνισης κωδικού.
+        size = f"min-height:{height}px;max-height:{height}px;"
+        self.password.setStyleSheet(f"QLineEdit#field {{ {size} }}")
+        self.unlock_button.setStyleSheet(self.unlock_button.styleSheet() + size)
         box.addWidget(self.unlock_button)
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
