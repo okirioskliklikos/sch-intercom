@@ -141,9 +141,14 @@ def peak_ram_mb() -> float | None:
                         ("PeakPagefileUsage", ctypes.c_size_t)]
         counters = _Counters()
         counters.cb = ctypes.sizeof(_Counters)
-        process = ctypes.windll.kernel32.GetCurrentProcess()
-        if ctypes.windll.psapi.GetProcessMemoryInfo(process, ctypes.byref(counters),
-                                                    counters.cb):
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # Ρητοί τύποι: χωρίς αυτούς η ψευδο-λαβή (HANDLE −1) κόβεται σε int 32 bit και η
+        # κλήση αποτυγχάνει στα Windows 64 bit.
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        query = kernel32.K32GetProcessMemoryInfo
+        query.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Counters), wintypes.DWORD]
+        query.restype = wintypes.BOOL
+        if query(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
             return counters.PeakWorkingSetSize / 2**20
         return None
     try:
