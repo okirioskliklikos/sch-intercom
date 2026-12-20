@@ -259,7 +259,21 @@ class PanelTests(unittest.TestCase):
             dialog.ok.click()
         return run
 
+    def test_empty_buttons_restore_padding_after_resize(self):
+        panel = self.panel
+        panel.resize(900, 500)
+        panel.show()
+        width = panel.empty.minimumSizeHint().width()
+        normal = panel.empty_button.sizeHint().width()
+        panel.resize(width - 10, 500)
+        self.app.processEvents()
+        self.assertLess(panel.empty_button.sizeHint().width(), normal)
+        panel.resize(width + 10, 500)
+        self.app.processEvents()
+        self.assertEqual(panel.empty_button.sizeHint().width(), normal)
+
     def test_empty_state_then_new_teacher(self):
+        self.assertTrue(self.panel.card.isHidden())
         self.assertFalse(self.panel.empty.isHidden())
         self.assertTrue(self.panel.head_row.isHidden())
         self.answers.append(self.fill("Αθανασίου", "Ελένη", "α1"))
@@ -270,6 +284,7 @@ class PanelTests(unittest.TestCase):
         row = self.panel.row("eathanasiou")
         self.assertEqual(row.section.text(), "Α1")
         self.assertEqual(row.login.full_text, "—")
+        self.assertFalse(self.panel.card.isHidden())
         self.assertTrue(self.panel.empty.isHidden())
         self.assertEqual(self.panel.title.text(), "Εκπαιδευτικοί (1)")
         code = dialog.code.text()
