@@ -34,6 +34,7 @@ class ClientChats(QStackedWidget):
 
         self.warning, box = card()
         box.addSpacing(42)
+        box.setSpacing(3)
         symbol = label("")
         symbol.setPixmap(icons.pixmap("displays", t.PENDING_TEXT, 32))
         box.addWidget(symbol, 0, CENTER)
@@ -45,7 +46,11 @@ class ClientChats(QStackedWidget):
             "",
             "Τα μηνύματα θα εμφανιστούν μόλις μείνει μία οθόνη.",
         ):
-            box.addWidget(label(text, bold=text.startswith("Η ")), 0, CENTER)
+            if not text:
+                box.addSpacing(13)
+                continue
+            title = text.startswith("Η ")
+            box.addWidget(label(text, t.TEXT if title else t.TEXT_MUTED, bold=title), 0, CENTER)
         box.addStretch()
         self.addWidget(self.warning)
         self.panel = ClientPanel(state)

@@ -1,12 +1,15 @@
 """Κοινές κάρτες συζητήσεων του Manager και του Client."""
 
 from datetime import datetime
+from math import ceil
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtCore import Qt, QSize, Signal, QTimer
 from PySide6.QtWidgets import (
     QWidget,
     QFrame,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QLabel,
     QPushButton,
     QPlainTextEdit,
@@ -160,9 +163,10 @@ class ChatPanel(QWidget):
         self.search = QLineEdit()
         if manager:
             self.left.setFixedWidth(360)
-            left.setContentsMargins(18, 14, 18, 10)
+            left.setContentsMargins(9, 14, 9, 10)
             left.setSpacing(10)
             head = QHBoxLayout()
+            head.setContentsMargins(8, 0, 8, 0)
             head.addWidget(label("Συζητήσεις", size=18, bold=True), 1)
             self.new = action("Νέα", "plus", True)
             head.addWidget(self.new)
@@ -170,11 +174,15 @@ class ChatPanel(QWidget):
             self.search.setObjectName("field")
             self.search.setPlaceholderText("Αναζήτηση")
             self.search.addAction(
-                icons.icon("search", t.TEXT_MUTED, size=18), QLineEdit.ActionPosition.LeadingPosition
+                icons.icon("search", t.TEXT_MUTED, size=18),
+                QLineEdit.ActionPosition.LeadingPosition,
             )
             self.search.setFixedHeight(36)
             self.search.textChanged.connect(self.render_list)
-            left.addWidget(self.search)
+            search_row = QHBoxLayout()
+            search_row.setContentsMargins(8, 0, 8, 0)
+            search_row.addWidget(self.search)
+            left.addLayout(search_row)
         self.listing = scroll()
         left.addWidget(self.listing, 1)
         self.right, right = card()
@@ -188,7 +196,7 @@ class ChatPanel(QWidget):
         right.addWidget(self.placeholder, 1)
         self.header = QWidget()
         self.head = QHBoxLayout(self.header)
-        self.head.setContentsMargins(4, 4, 4, 10)
+        self.head.setContentsMargins(7, 3, 4, 9)
         self.header.setObjectName("chatHeader")
         self.header.setStyleSheet(f"QWidget#chatHeader{{border-bottom:1px solid {t.CARD_BORDER};}}")
 
@@ -209,7 +217,9 @@ class ChatPanel(QWidget):
         self.edit.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.edit.setPlaceholderText("Γράψτε μήνυμα…")
         self.edit.setStyleSheet(
-            f"background:{t.CARD_BG};color:{t.TEXT};border:1px solid {t.CONTROL_BORDER};border-radius:6px;padding:6px;font-size:16px;"
+            f"QPlainTextEdit{{background:{t.CARD_BG};color:{t.TEXT};border:1px solid {t.CONTROL_BORDER};"
+            f"border-radius:6px;padding:6px;font-size:16px;}}"
+            f"QPlainTextEdit:focus{{border:2px solid {t.PRIMARY};padding:5px;}}"
         )
         bar.addWidget(self.edit, 1)
         self.count = label("", t.TEXT_MUTED, 13)
@@ -250,7 +260,7 @@ class ChatPanel(QWidget):
         body = QWidget()
         box = QVBoxLayout(body)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(1)
+        box.setSpacing(0)
         for row in self.rows:
             if self.search.text().casefold() not in row["title"].casefold():
                 continue
@@ -276,7 +286,8 @@ class ChatPanel(QWidget):
             line.addLayout(col, 1)
             top = QHBoxLayout()
             title = label(row["title"], bold=True)
-            title.setMaximumWidth((152 if row.get("section") else 186) if self.manager else 410)
+            title.ensurePolished()
+            title.setMaximumWidth((149 if row.get("section") else 196) if self.manager else 410)
             title.setText(
                 title.fontMetrics().elidedText(
                     row["title"], Qt.TextElideMode.ElideRight, title.maximumWidth()
@@ -304,12 +315,13 @@ class ChatPanel(QWidget):
                 14,
                 bool(unread),
             )
+            preview.ensurePolished()
             preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             preview.setText(
                 preview.fontMetrics().elidedText(
                     preview.text(),
                     Qt.TextElideMode.ElideRight,
-                    (245 if unread else 270) if self.manager else 540,
+                    (242 if unread else 270) if self.manager else 288,
                 )
             )
             bottom.addWidget(preview, 1)
@@ -329,7 +341,7 @@ class ChatPanel(QWidget):
             box.addWidget(label("Δεν υπάρχουν συζητήσεις", t.TEXT_MUTED), 0, CENTER)
         box.addStretch()
         if not self.manager:
-            self.left.setFixedHeight(min(max(90, 22 + 63 * len(self.rows)), max(120, self.height())))
+            self.left.setFixedHeight(min(max(90, 22 + 62 * len(self.rows)), max(120, self.height())))
         previous = self.listing.takeWidget()
         if previous:
             previous.hide()
@@ -373,8 +385,8 @@ class ChatPanel(QWidget):
         self.footer.setEnabled(row.get("enabled", True))
         body = QWidget()
         box = QVBoxLayout(body)
-        box.setContentsMargins(8, 4, 8, 4)
-        box.setSpacing(8)
+        box.setContentsMargins(9, 4, 9, 4)
+        box.setSpacing(6)
         box.addStretch()
         if not messages:
             box.addWidget(empty_icon(), 0, CENTER)
@@ -401,7 +413,9 @@ class ChatPanel(QWidget):
         for m in messages:
             if day != m["at"][:10]:
                 day = m["at"][:10]
-                box.addWidget(label(date_text(m["at"], True), t.TEXT_MUTED, 13), 0, CENTER)
+                if box.count() > 1:
+                    box.addSpacing(6)
+                box.addWidget(label(date_text(m["at"], True), t.TEXT_MUTED, 14), 0, CENTER)
             stamp = m["at"][11:16]
             if "event" in m:
                 box.addWidget(label(m["text"] + " · " + stamp, t.TEXT_MUTED, 13), 0, CENTER)
@@ -409,7 +423,10 @@ class ChatPanel(QWidget):
             mine = m["from"] == self.me
             bubble = QFrame()
             bubble.setObjectName("bubble")
-            width = max(270, int(self.right.width() * 0.74))
+            width = max(
+                270,
+                round((self.right.width() - 40) * (0.68 if self.manager else 0.775)),
+            )
             bubble.setMaximumWidth(width)
             side = "right" if mine else "left"
             bubble.setStyleSheet(
@@ -417,32 +434,51 @@ class ChatPanel(QWidget):
             )
             lines = QVBoxLayout(bubble)
             lines.setSpacing(4)
-            lines.setContentsMargins(12, 9, 12, 9)
+            lines.setContentsMargins(12, 10, 12, 10)
             if group and not mine:
                 lines.addWidget(label(m["name"], t.PRIMARY, 14, True))
-            line = QHBoxLayout()
+            line = QGridLayout()
+            line.setSpacing(0)
             msg = label(m["text"])
-            metrics = msg.fontMetrics()
-            natural = max(metrics.horizontalAdvance(v) for v in m["text"].split("\n"))
-            msg.setFixedWidth(min(width - 78, natural + 4))
+            msg.ensurePolished()
             msg.setWordWrap(True)
-            msg.setMinimumHeight(msg.heightForWidth(msg.width()))
             msg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            line.addWidget(msg)
-            line.addWidget(label(stamp, t.TEXT_MUTED, 13), 0, Qt.AlignmentFlag.AlignBottom)
+            clock = label(stamp, t.TEXT_MUTED, 14)
+            clock.ensurePolished()
+            gap = clock.sizeHint().width() + 10
+            metrics = QFontMetricsF(msg.font())
+            natural = max(metrics.horizontalAdvance(v) for v in m["text"].split("\n"))
+            spaces = ceil(gap / max(1, metrics.horizontalAdvance("\u00a0")))
+            reserve = "\u00a0" * spaces
+            inner = min(width - 26, ceil(natural + metrics.horizontalAdvance(reserve)) + 2)
+            msg.setFixedWidth(inner)
+            # Η ώρα χρειάζεται χώρο μόνο στο τέλος της τελευταίας γραμμής.
+            # Μετράμε με το ίδιο QLabel ώστε να ισχύουν τα ίδια όρια αναδίπλωσης.
+            height = msg.heightForWidth(inner)
+            msg.setText(m["text"] + reserve)
+            extra = msg.heightForWidth(inner) > height
+            msg.setText(m["text"])
+            msg.setFixedHeight(height)
+            line.addWidget(msg, 0, 0)
+            line.addWidget(
+                clock,
+                int(extra),
+                0,
+                Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight,
+            )
             lines.addLayout(line)
             box.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
             if m is own:
                 peers = {p: n for p, n in names.items() if p != self.me}
-                seen = [n for p, n in peers.items() if pos.get(read.get(p), -1) >= pos[m["id"]]]
-                missing = [n for n in peers.values() if n not in seen]
+                seen = sorted(n for p, n in peers.items() if pos.get(read.get(p), -1) >= pos[m["id"]])
+                missing = sorted(n for p, n in peers.items() if pos.get(read.get(p), -1) < pos[m["id"]])
                 if seen or group:
                     text = (
                         f"από {len(seen)}/{len(peers)}"
                         if group
                         else next(((seen_at or {}).get(p, "") for p in peers), "")
                     )
-                    receipt = label("✓ Διαβάστηκε " + text, t.TEXT_MUTED, 13)
+                    receipt = label("✓ Διαβάστηκε " + text, t.TEXT_MUTED, 14)
                     receipt.setObjectName("receipt")
                     receipt.setToolTip(
                         f"Διαβάστηκε ({len(seen)}): "
@@ -467,7 +503,7 @@ class ChatPanel(QWidget):
         super().resizeEvent(event)
         self.signature = None
         if not self.manager:
-            self.left.setFixedHeight(min(max(90, 22 + 63 * len(self.rows)), max(120, self.height())))
+            self.left.setFixedHeight(min(max(90, 22 + 62 * len(self.rows)), max(120, self.height())))
 
     def top(self, value):
         pass

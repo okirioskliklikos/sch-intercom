@@ -2,10 +2,19 @@
 
 from PySide6.QtCore import QTimer, Qt, QSize, QRect
 from PySide6.QtGui import QPainter, QColor
-from PySide6.QtWidgets import QMenu, QListWidget, QListWidgetItem, QHBoxLayout, QWidget, QWidgetAction
+from PySide6.QtWidgets import (
+    QMenu,
+    QListWidget,
+    QListWidgetItem,
+    QHBoxLayout,
+    QWidget,
+    QWidgetAction,
+)
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QLayout
 from director.chats import members
+from director.teacher_roles import name_key
 from director.teachers import last_login_text
-from director.qt_maintenance import _Dialog, _line_edit
+from director.qt_maintenance import _line_edit
 from shared.chat import FULL
 from shared.ui.chat import ChatPanel, action, label, clear, t, pill, icons
 
@@ -51,7 +60,8 @@ class ChatMenu(QMenu):
                 painter.fillRect(rect, QColor(t.ERROR_LIGHT if danger else t.WINDOW_BG))
             if icon:
                 painter.drawPixmap(
-                    QRect(14, y - 9, 18, 18), icons.pixmap(icon, t.LIVE if danger else t.TEXT_MUTED, 18)
+                    QRect(14, y - 9, 18, 18),
+                    icons.pixmap(icon, t.LIVE if danger else t.TEXT_MUTED, 18),
                 )
             if item.isChecked():
                 x = 14 if count is not None else self.width() - 32
@@ -99,12 +109,20 @@ def choose(menu, button):
     return result.text() if result else None
 
 
-class ChatDialog(_Dialog):
+class ChatDialog(QDialog):
     def __init__(self, title, parent):
-        super().__init__(title, parent)
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self.setObjectName("maintenanceDialog")
+        self.body = QVBoxLayout(self)
+        self.body.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        self.body.addStrut(480)
+        self.body.setContentsMargins(20, 14, 20, 16)
+        self.body.setSpacing(14)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setStyleSheet(
-            f"QDialog#maintenanceDialog{{background:{t.WINDOW_BG};border:1px solid {t.CARD_BORDER};border-radius:8px;}}"
+            f"QDialog#maintenanceDialog{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};border-radius:8px;}}"
         )
         header = QHBoxLayout()
         header.addWidget(label(title, bold=True), 1)
@@ -147,31 +165,45 @@ def person(listing, teacher, source=""):
     if source:
         origin = label(source, t.TEXT_MUTED, 14)
         origin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        origin.setFixedWidth(180)
+        origin.setMaximumWidth(180)
         origin.setToolTip(source)
         row.addWidget(origin)
     listing.setItemWidget(item, widget)
 
 
-def chooser(people, parent, chosen):
+def chooser(people, parent, chosen, roles=None):
     search = _line_edit()
     search.setPlaceholderText("Αναζήτηση")
     listing = QListWidget()
-    listing.setMinimumSize(320, 230)
-    search.addAction(icons.icon("search", t.TEXT_MUTED, size=18), search.ActionPosition.LeadingPosition)
+    listing.setMinimumSize(320, 0 if roles is not None else 230)
+    search.addAction(
+        icons.icon("search", t.TEXT_MUTED, size=18),
+        search.ActionPosition.LeadingPosition,
+    )
     for p in sorted(people.values(), key=lambda p: p.full_name):
         if p.active:
-            person(listing, p)
+            source = next((roles[r] for r in p.roles if r in roles), "") if roles else ""
+            person(listing, p, source if not p.section else "")
 
     def filter_rows(text):
+        query = name_key(text)
         for i in range(listing.count()):
             item = listing.item(i)
-            item.setHidden(text.casefold() not in item.data(Qt.ItemDataRole.UserRole + 1).casefold())
+            item.setHidden(query not in name_key(item.data(Qt.ItemDataRole.UserRole + 1)))
 
+        if roles is not None:
+            count = sum(not listing.item(i).isHidden() for i in range(listing.count()))
+            listing.setFixedHeight(2 + 36 * max(1, min(6, count)))
+            menu = listing.window()
+            if isinstance(menu, QMenu) and menu.isVisible():
+                QTimer.singleShot(0, menu, menu.adjustSize)
+
+    filter_rows("")
     search.textChanged.connect(filter_rows)
     listing.itemClicked.connect(lambda item: chosen(item.data(Qt.ItemDataRole.UserRole)))
     parent.addWidget(search)
     parent.addWidget(listing)
+    search.setFocus()
     return listing
 
 
@@ -179,7 +211,7 @@ class GroupDialog(ChatDialog):
     def __init__(self, people, roles, source, parent):
         super().__init__("Μέλη · " + source["title"] if source else "Νέα ομαδική συζήτηση", parent)
         self.body.addStrut(600)
-        self.body.setSpacing(9)
+        self.body.setSpacing(11)
         self.setMinimumWidth(640)
         self.people, self.roles = people, roles
         self.title = _line_edit()
@@ -189,7 +221,9 @@ class GroupDialog(ChatDialog):
         self.body.addWidget(label("Τίτλος", t.TEXT_MUTED, 14))
         self.body.addWidget(self.title)
         self.selection = dict(
-            kind="group", roles=list(source.get("roles", [])), people=list(source.get("people", []))
+            kind="group",
+            roles=list(source.get("roles", [])),
+            people=list(source.get("people", [])),
         )
         self.lines = {}
         for key, text in (("roles", "Ρόλοι"), ("people", "Εκπαιδευτικοί (ονομαστικά)")):
@@ -242,18 +276,24 @@ class GroupDialog(ChatDialog):
         if key == "roles":
             for ident, name in self.roles.items():
                 act = menu.option(
-                    "@" + name, count=len(self.holders[ident]), checked=ident in self.selection[key]
+                    "@" + name,
+                    count=len(self.holders[ident]),
+                    checked=ident in self.selection[key],
                 )
                 act.triggered.connect(lambda _, v=ident: self.change(key, v))
                 if ident == "@all":
                     menu.addSeparator()
         else:
-            from PySide6.QtWidgets import QVBoxLayout
-
             w = QWidget()
             box = QVBoxLayout(w)
-            listing = chooser(self.people, box, lambda v: (menu.close(), self.change(key, v)))
-            listing.setFixedHeight(230)
+            box.setContentsMargins(6, 6, 6, 6)
+            chooser(
+                self.people,
+                box,
+                lambda v: (menu.close(), self.change(key, v)),
+                self.roles,
+            )
+            menu.setStyleSheet(f"QMenu{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};}}")
             a = QWidgetAction(menu)
             a.setDefaultWidget(w)
             menu.addAction(a)
@@ -261,7 +301,10 @@ class GroupDialog(ChatDialog):
 
     def popup(self, button, key):
         menu = self.popup_menu(key)
-        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        point = button.mapToGlobal(button.rect().bottomLeft())
+        if key == "roles":
+            point.setX(point.x() + button.width() - menu.sizeHint().width())
+        menu.exec(point)
         menu.deleteLater()
 
     def render(self):
@@ -445,8 +488,10 @@ class ManagerChats(ChatPanel):
     def direct_dialog(self):
         d = ChatDialog("Μήνυμα σε εκπαιδευτικό", self)
         d.body.addStrut(520)
+        d.body.setSpacing(16)
         listing = chooser(self.service.view[2], d.body, lambda _: ok.setEnabled(True))
-        listing.setFixedHeight(320)
+        listing.setFixedHeight(326)
+
         d.body.addWidget(
             label("Αν υπάρχει ήδη συζήτηση με τον εκπαιδευτικό, ανοίγει αυτή.", t.TEXT_MUTED, 14)
         )

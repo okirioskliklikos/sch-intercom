@@ -113,7 +113,10 @@ def manager_demo(window, store):
             chats = section(data)
             for i, teacher in enumerate([teachers[j] for j in (0, 3, 2, 6, 7)]):
                 c = conversation(
-                    "direct", datetime.now(), teacher_id=teacher.id, title=teacher.full_name
+                    "direct",
+                    datetime.now(),
+                    teacher_id=teacher.id,
+                    title=teacher.full_name,
                 )
                 chats["conversations"].append(c)
                 thread = list(messages(c["id"], teacher.id))
@@ -137,7 +140,11 @@ def manager_demo(window, store):
                 chats["read"][c["id"]] = {"manager": thread[-1]["id"], teacher.id: thread[-1]["id"]}
             chats["read"][chats["conversations"][1]["id"]] = {}
             trip = conversation(
-                "group", datetime.now(), roles=["@all"], people=[], title="Εκδρομή Ε΄ τάξης"
+                "group",
+                datetime.now(),
+                roles=["@all"],
+                people=[],
+                title="Εκδρομή Ε΄ τάξης",
             )
             chats["conversations"].append(trip)
             chats["messages"].append(
@@ -163,7 +170,8 @@ def manager_demo(window, store):
             chats["messages"].extend(group_thread)
             from director.chats import members
 
-            ids = sorted(members(group, {t.id: t for t in teachers}))
+            group_ids = members(group, {t.id: t for t in teachers})
+            ids = [p.id for p in teachers if p.id in group_ids]
             chats["read"][group["id"]] = {tid: group_thread[2]["id"] for tid in ids[:9]}
             store.save(data)
             chat.publish(data)
@@ -179,7 +187,7 @@ def manager_demo(window, store):
 
 def manager_gallery(window, folder):
     """Λήψη των πραγματικών widgets. Το offscreen Qt δεν συνθέτει top-level παράθυρα."""
-    from PySide6.QtWidgets import QApplication, QPushButton, QLabel
+    from PySide6.QtWidgets import QApplication, QPushButton, QLabel, QLineEdit
     from PySide6.QtCore import QPoint
     from PySide6.QtGui import QPainter, QColor
     from director.qt_chats import GroupDialog, new_menu, thread_menu
@@ -196,6 +204,20 @@ def manager_gallery(window, folder):
         for _ in range(6):
             app.processEvents()
 
+    def overlay(painter, point, widget):
+        # Ο offscreen compositor δεν προσθέτει τις σκιές παραθύρων του συστήματος.
+        from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsScene
+
+        scene = QGraphicsScene()
+        layer = scene.addPixmap(widget.grab())
+        shadow = QGraphicsDropShadowEffect()
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 5)
+        shadow.setColor(QColor(31, 41, 55, 55))
+        layer.setGraphicsEffect(shadow)
+        bounds = scene.itemsBoundingRect().adjusted(-24, -24, 24, 30)
+        scene.render(painter, bounds.translated(point), bounds)
+
     def grab(name, dialog=None, menu=None, anchor=None, tip=None):
         settle()
         image = window.grab()
@@ -208,17 +230,17 @@ def manager_gallery(window, folder):
             origin = window.rect().center() - dialog.rect().center()
             parent = dialog
             painter.fillRect(window.rect(), QColor(31, 41, 55, 80))
-            painter.drawPixmap(origin, dialog.grab())
+            overlay(painter, origin, dialog)
         if menu:
             menu.ensurePolished()
             menu.resize(menu.sizeHint())
             point = origin + anchor.mapTo(parent, anchor.rect().bottomLeft())
-            if not dialog:
+            if not dialog or anchor.objectName() == "add_roles":
                 point.setX(point.x() + anchor.width() - menu.width())
             point.setY(min(point.y(), window.height() - menu.height() - 10))
             menu.show()
             settle()
-            painter.drawPixmap(point, menu.grab())
+            overlay(painter, point, menu)
             menu.hide()
         if tip:
             text = label(tip.toolTip(), size=14)
@@ -229,17 +251,22 @@ def manager_gallery(window, folder):
             )
             text.adjustSize()
             text.setFixedHeight(text.heightForWidth(330))
-            point = tip.mapTo(window, tip.rect().bottomRight()) - QPoint(330, -4)
-            point.setY(min(point.y(), window.height() - text.height() - 16))
-            painter.drawPixmap(point, text.grab())
+            point = tip.mapTo(window, tip.rect().bottomRight()) - QPoint(
+                330, tip.height() + text.height() + 4
+            )
+            point.setY(max(10, point.y()))
+            overlay(painter, point, text)
         painter.end()
         if dialog:
             dialog.hide()
         assert image.save(str(folder / f"syzitiseis-app-m-{name}.png"))
 
+    online = tuple((p.id, p.section, "Board1") for p in list(service.view[2].values())[:4])
+
     def select(row):
         panel.select(row["id"])
         service.a.work.submit(lambda: None).result()
+        service.a._view = (online, {})
         panel.refresh()
         window.refresh()
         settle()
@@ -249,7 +276,7 @@ def manager_gallery(window, folder):
     group = next(r for r in rows if r["title"] == "Υπεύθυνοι τμήματος")
     select(direct)
     grab("lista")
-    panel.edit.setPlainText("Ευχαριστώ πολύ για την άμεση ενημέρωση!")
+    panel.edit.setPlainText("Θα σας περιμένω στο γραφείο στο διάλειμμα")
     panel.edit.setFocus()
     grab("grafei")
     panel.edit.clear()
@@ -284,10 +311,13 @@ def manager_gallery(window, folder):
     settle()
     grab("nea-omada", dialog)
     for k, name in (("roles", "rolos"), ("people", "atomo")):
+        popup = dialog.popup_menu(k)
+        if k == "people":
+            popup.actions()[0].defaultWidget().findChild(QLineEdit).setText("νικολ")
         grab(
             "nea-omada-" + name,
             dialog,
-            dialog.popup_menu(k),
+            popup,
             dialog.lines[k].itemAt(dialog.lines[k].count() - 2).widget(),
         )
 
@@ -308,6 +338,7 @@ def manager_gallery(window, folder):
     change("clear", direct)
     grab("meta-diagrafi")
     page.lock()
+    page.password.setFocus()
     grab("kleidomeno")
     page.password.setText("demo-2026")
     page.try_unlock()
@@ -332,7 +363,7 @@ def notification_preview(tray):
         title, message = toast.call_args.args[:2]
     canvas = QPixmap(1024, 740)
     p = QPainter(canvas)
-    background = QLinearGradient(0, 0, 500, 700)
+    background = QLinearGradient(0, 0, 360, 800)
     background.setColorAt(0, QColor("#3c709f"))
     background.setColorAt(1, QColor("#24486f"))
     p.fillRect(canvas.rect(), background)
@@ -365,7 +396,8 @@ if __name__ == "__main__":
     folder = Path(sys.argv[1])
     folder.mkdir(exist_ok=True, parents=True)
     subprocess.run(
-        [sys.executable, "-m", "tools.security_demo", "--chat-gallery", str(folder)], check=True
+        [sys.executable, "-m", "tools.security_demo", "--chat-gallery", str(folder)],
+        check=True,
     )
     for mode, name in zip(
         ("list", "thread", "group", "projector", "account", "new", "writing", "notification"),

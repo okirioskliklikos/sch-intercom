@@ -136,7 +136,7 @@ class _Bar(QFrame):
         layout.setSpacing(px(14))
         color = {"alarm": theme.LIVE, "ok": theme.OK_TEXT}.get(kind, theme.PRIMARY)
         icon = QLabel()
-        icon.setPixmap(icons.pixmap({"alarm": "alert", "ok": "check"}.get(kind, "info"), color,
+        icon.setPixmap(icons.pixmap({"alarm": "alert", "ok": "check", "chat": "messages"}.get(kind, "info"), color,
                                     px(20), stroke_width=2.4 if kind == "ok" else 2.0))
         icon.setStyleSheet("background: transparent;")
         self.text = QLabel()
@@ -1032,9 +1032,10 @@ class ClientWindow(QWidget):
         self.naming_card = _NamingCard(on_name)
         layout.addWidget(self.alarm)
         layout.addWidget(self.info_bar)
-        self.chat_bar = _Bar("info")
+        self.chat_bar = _Bar("chat")
         self.chat_bar.text.setText("Νέο μήνυμα")
         open_chat = QPushButton("Άνοιγμα")
+        open_chat.setObjectName("pillSmall")
         open_chat.clicked.connect(self.open_chat)
         self.chat_bar.layout().addWidget(open_chat)
         layout.addWidget(self.chat_bar)

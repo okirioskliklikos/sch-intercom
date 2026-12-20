@@ -90,6 +90,58 @@ class ChatQt(unittest.TestCase):
         empty.trigger()
         self.assertEqual(dialog.selection["roles"], ["test"])
 
+    def test_people_popup_tracks_filtered_rows(self):
+        from PySide6.QtWidgets import QLineEdit, QListWidget
+
+        people = {
+            str(i): Teacher.from_record(dict(id=str(i), username=f"demo{i}", surname=name))
+            for i, name in enumerate(("Δοκιμή", "Δείγμα", "Άλλο"))
+        }
+        dialog = GroupDialog(people, {}, {}, None)
+        self.addCleanup(dialog.deleteLater)
+        widget = dialog.popup_menu("people").actions()[0].defaultWidget()
+        search = widget.findChild(QLineEdit)
+        listing = widget.findChild(QListWidget)
+        full = listing.height()
+        search.setText("δοκιμη")
+        self.assertEqual(listing.height(), 38)
+        self.assertEqual(sum(not listing.item(i).isHidden() for i in range(3)), 1)
+        search.clear()
+        self.assertEqual(listing.height(), full)
+
+    def test_conversation_geometry(self):
+        from PySide6.QtWidgets import QFrame
+        from shared.ui.chat import ChatPanel
+
+        class Panel(ChatPanel):
+            def submit(self):
+                pass
+
+        for manager, width, limit in ((True, 1076, 450), (False, 734, 538)):
+            panel = Panel(manager)
+            self.addCleanup(panel.deleteLater)
+            panel.resize(width, 560)
+            panel.select("thread")
+            panel.show()
+            self.app.processEvents()
+            if manager:
+                self.assertEqual(panel.left.width(), 360)
+                self.assertEqual(panel.search.x() - panel.listing.x(), 8)
+            row = dict(kind="direct", title="Δοκιμή", auto_delete=True)
+            data = [
+                dict(
+                    id="1",
+                    at="2026-12-20T08:10:00",
+                    text="Δοκιμή " * 28,
+                    **{"from": "a"},
+                )
+            ]
+            panel.display(row, data, {}, {}, "")
+            self.app.processEvents()
+            bubble = panel.thread.widget().findChild(QFrame, "bubble")
+            self.assertAlmostEqual(bubble.width(), limit, delta=2)
+            panel.hide()
+
     def test_gallery_matches_reference_states_and_sizes(self):
         from pathlib import Path
         from PySide6.QtGui import QImageReader
@@ -103,5 +155,6 @@ class ChatQt(unittest.TestCase):
         for name, reference in references.items():
             with self.subTest(name=name):
                 self.assertEqual(
-                    QImageReader(str(root / name)).size(), QImageReader(str(reference)).size()
+                    QImageReader(str(root / name)).size(),
+                    QImageReader(str(reference)).size(),
                 )
