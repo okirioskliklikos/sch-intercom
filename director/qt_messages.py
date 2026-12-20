@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QHBoxLa
 
 from director.messages_store import (MessagesError, MessagesStore, TEXT_WRONG, WrongPassword,
                                      password_problem, MIN_PASSWORD)
-from director.qt_gui import fit_tab_text, px
+from director.qt_gui import current_metrics, fit_tab_text, px
 from director.qt_school_import import ImportFlow
 from director.qt_students import StudentsPanel
 from director.qt_teachers import TeachersPanel
@@ -168,7 +168,15 @@ class DisableDialog(_PasswordDialog):
         if not correct:
             self.fail(TEXT_WRONG)
             return
-        self.store.forget()
+        submit = getattr(self.store, "submit_forget", None)
+        try:
+            if submit:
+                submit(self.store.forget).result()
+            else:
+                self.store.forget()
+        except (MessagesError, OSError) as exc:
+            self.fail(str(exc))
+            return
         self.clear()
         self.accept()
 
@@ -242,7 +250,7 @@ class MessagesPage(QWidget):
         self.lock_seconds = lock_seconds
         self.last_activity = clock()
         # Υλοποιημένες καρτέλες, με τη σειρά του TAB_ORDER.
-        self.tab_names = [TAB_STUDENTS, TAB_TEACHERS, TAB_SETTINGS]
+        self.tab_names = [TAB_CHATS, TAB_STUDENTS, TAB_TEACHERS, TAB_SETTINGS]
         self.teachers = Teachers(store)
         #: Εισαγωγή από sch-apps / myschool· ``import_options`` (δοκιμές): choose_path,
         #: printer, iterations.
@@ -273,22 +281,31 @@ class MessagesPage(QWidget):
     def _build_locked(self) -> QWidget:
         page = QWidget()
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, px(100), 0, 0)
+        # Το πρότυπο Συζητήσεων μετρήθηκε στη βασική γραμματοσειρά 12 pt.
+        scale = current_metrics().base_pt / theme.FONT_MIN_PT
+
+        def scaled(value):
+            return round(value * scale)
+
+        outer.setContentsMargins(0, scaled(121), 0, 0)
         card = QFrame()
         card.setObjectName("card")
-        card.setFixedWidth(px(420))
+        card.setFixedWidth(scaled(440))
         box = QVBoxLayout(card)
-        box.setContentsMargins(px(26), px(24), px(26), px(22))
-        box.setSpacing(px(12))
+        box.setContentsMargins(scaled(30), scaled(28), scaled(30), scaled(26))
+        box.setSpacing(scaled(14))
         circle = QLabel()
         circle.setObjectName("lockCircle")
-        size = px(52)
+        size = scaled(56)
         circle.setFixedSize(size, size)
+        circle.setStyleSheet(f"border-radius:{size // 2}px;")
         circle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        circle.setPixmap(icons.pixmap("lock", theme.PRIMARY, px(26)))
+        circle.setPixmap(icons.pixmap("lock", theme.PRIMARY, scaled(28)))
         box.addWidget(circle, 0, Qt.AlignmentFlag.AlignHCenter)
         title = _label(TEXT_LOCKED, "cardTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setStyleSheet("letter-spacing: 0.6px;")
+        title.setMinimumHeight(scaled(24))
         box.addWidget(title)
         self.password = _line_edit(password=True)
         self.password.setAccessibleName(FIELD_PASSWORD)
@@ -301,6 +318,10 @@ class MessagesPage(QWidget):
         box.addWidget(self.error)
         self.unlock_button = _button(TEXT_UNLOCK, "primaryAction")
         self.unlock_button.clicked.connect(self.try_unlock)
+        self.unlock_button.setStyleSheet("letter-spacing:0.45px;")
+        height = scaled(38) - 2
+        for control in (self.password, self.unlock_button):
+            control.setStyleSheet(control.styleSheet() + f"min-height:{height}px;max-height:{height}px;")
         box.addWidget(self.unlock_button)
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
@@ -328,6 +349,9 @@ class MessagesPage(QWidget):
         column.addLayout(tabs)
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
+        from director.qt_chats import ManagerChats
+        self.chats_panel = ManagerChats(self)
+        self.stack.addWidget(self.chats_panel)
         self.students_panel = StudentsPanel(self.store, self._show, self.importer,
                                             allowed=lambda: not self.locked)
         self.stack.addWidget(self.students_panel)
@@ -385,6 +409,8 @@ class MessagesPage(QWidget):
         for key, button in self.tab_buttons.items():
             button.setChecked(key == name)
         self.stack.setCurrentIndex(self.tab_names.index(name))
+        gap = 10 if name == TAB_CHATS else theme.CARD_SPACING
+        self.stack.parentWidget().layout().setSpacing(px(gap))
         if name == TAB_STUDENTS:
             self.students_panel.refresh()
         if name == TAB_TEACHERS:
@@ -410,6 +436,10 @@ class MessagesPage(QWidget):
         self.password.clear()
         self.error.hide()
         self.views.setCurrentIndex(0)
+        self.password.setFocus()
+        if hasattr(self,"chats_panel"):
+            self.chats_panel.select(None)
+            self.chats_panel.search.clear()
 
     def close_dialogs(self) -> None:
         """Κλείδωμα: κάθε διάλογος της σελίδας (και οι ένθετοι, π.χ. η επιβεβαίωση τμήματος
@@ -452,6 +482,8 @@ class MessagesPage(QWidget):
         self.views.setCurrentIndex(1)
         # Πάντα η πρώτη καρτέλα (Μαθητές), όχι όποια ήταν ανοιχτή στο κλείδωμα.
         self.show_tab(self.tab_names[0])
+        if self.chats_panel.service:
+            self.chats_panel.service.changed()
         return True
 
     def touch(self) -> None:

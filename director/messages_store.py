@@ -147,6 +147,7 @@ class MessagesStore:
 
     def __init__(self, folder: Path):
         self.transaction = threading.RLock()
+        self.after_load = self.before_save = self.after_save = self.before_forget = None
         self.folder = Path(folder)
         self.path = self.folder / FILE_NAME
         self.key_path = self.folder / KEY_NAME
@@ -283,6 +284,8 @@ class MessagesStore:
     @_locked
     def forget(self) -> None:
         """Απενεργοποίηση: η υπηρεσία κλείνει και το κλειδί σβήνεται· τα δεδομένα μένουν."""
+        if self.before_forget:
+            self.before_forget()
         self._key = self._header = None
         self.key_path.unlink(missing_ok=True)
 
@@ -291,13 +294,19 @@ class MessagesStore:
         if self._key is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
         _old, content = self._decrypt(self._key)
+        if self.after_load:
+            self.after_load(content)
         return content
 
     @_locked
     def save(self, content: dict) -> None:
         if self._key is None or self._header is None:
             raise MessagesError("Τα Μηνύματα είναι κλειδωμένα")
+        if self.before_save:
+            self.before_save(content)
         self._write(self._key, self._header, content)
+        if self.after_save:
+            self.after_save(content)
 
     @_locked
     def change_password(self, old: str, new: str) -> None:

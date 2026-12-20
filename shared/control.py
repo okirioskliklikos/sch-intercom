@@ -103,6 +103,8 @@ def heartbeat_receiver(connection: socket.socket, stop: threading.Event,
         handlers[CONFIRM_ANSWER] = (CONFIRM_MAX, lambda payload: on_confirm(decode_answer(payload)))
     if on_account is not None:
         from shared.account import MAX_PAYLOAD as ACCOUNT_MAX, decode_request as decode_account
+        from shared.chat import decode_request as chat_request
+        handlers[b"SICC"] = (4096, lambda payload: on_account(dict(chat_request(payload), chat_frame=True)))
         handlers[ACCOUNT_REQUEST] = (ACCOUNT_MAX, lambda payload: on_account(decode_account(payload)))
     latest = clock()
     pending = bytearray()

@@ -266,7 +266,10 @@ def main() -> int:
                         help="μόνο στιγμιότυπο παραθύρου (offscreen) και έξοδος")
     parser.add_argument("--tray", type=Path, default=None,
                         help="και στιγμιότυπο των εικονιδίων tray (πράσινο/κίτρινο/κόκκινο)")
+    parser.add_argument("--chat", choices=("list","thread","group","projector","new","account","writing","notification"))
     args = parser.parse_args()
+    if args.chat:
+        args.account = "inside"
     # Στιγμιότυπα offscreen· το «Φάσμα» (--popup) θέλει OpenGL, άρα πραγματική οθόνη/Xvfb.
     if (args.screenshot or args.tray) and not (args.popup and os.environ.get("DISPLAY")):
         from shared.ui.offscreen import use_offscreen
@@ -319,6 +322,9 @@ def main() -> int:
                            args.state.startswith("revoked") or args.state == "reenrolled" or
                            args.state.startswith("change") or args.dialog else "history")
         window.show_tab("Μηνύματα" if args.account else {"info": "Ρυθμίσεις", "about": "Πληροφορίες"}.get(tab, "Ιστορικό"))
+        if args.chat:
+            from tools.chat_demo import client_demo
+            client_demo(window,account,args.chat)
         if args.licenses:
             window.show_tab("Πληροφορίες")
 
@@ -354,6 +360,10 @@ def main() -> int:
             window.show()
             for _ in range(5):
                 app.processEvents()
+            if args.chat:
+                tray.chat_notice()
+                window.account_panel.refresh()
+                app.processEvents()
             if args.account == "first":
                 window.account_panel.user.setText("Test1234")
                 window.account_panel.password.setText("Test1234")
@@ -367,7 +377,11 @@ def main() -> int:
                 window.account_panel.dialog_hook = account_hook
                 window.account_panel.change()
             else:
-                window.grab().save(str(args.screenshot))
+                if args.chat=="notification":
+                    from tools.chat_demo import notification_preview
+                    notification_preview(tray).save(str(args.screenshot))
+                else:
+                    window.grab().save(str(args.screenshot))
             print(f"Στιγμιότυπο: {args.screenshot}")
             if args.licenses:
                 window.about.open_licenses()

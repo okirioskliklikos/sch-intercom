@@ -13,6 +13,11 @@ from shared.ui import theme
 
 # Εσωτερικό <svg viewBox="0 0 24 24">, χρώμα μέσω currentColor.
 _PATHS = {
+    "chat_clock": '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+    "displays": '<rect x="1" y="3" width="13" height="9" rx="1"/><path d="M7 12v3M4 15h5"/><rect x="11" y="11" width="12" height="8" rx="1"/><path d="M17 19v2M14 21h6"/>',
+    "send": '<path d="M22 2 15 22 11 13 2 9Z M11 13 22 2"/>',
+    "users": '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7M18 14a6 6 0 0 1 4 6"/>',
+    "back": '<path d="M15 5 8 12l7 7"/>',
     "home": '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     "rooms": ('<rect x="3" y="3" width="7" height="7" rx="1.5"/>'
               '<rect x="14" y="3" width="7" height="7" rx="1.5"/>'

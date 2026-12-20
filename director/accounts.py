@@ -28,11 +28,15 @@ class Accounts:
         self.pending = set()
         self.pending_lock = threading.Lock()
         self.closed = False
+        self.chat_slots = threading.BoundedSemaphore(64)
         self.lock = threading.RLock()
         self.work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="teacher-account")
         self.last_state = None
         self._next_tick = 0
         self._view = ((), {})
+        from director.chats import Chats
+        self.chats = Chats(self)
+        store.submit_forget = self.work.submit
         broadcaster.on_account = self.submit
         broadcaster.join_hooks.append(self.join)
         broadcaster.account_disconnect = self.disconnect
@@ -49,6 +53,24 @@ class Accounts:
 
     def submit(self, cid, room, pc, data, reply):
         # Ούτε PBKDF2 ούτε εγγραφή στο νήμα heartbeat. Μία εκκρεμής ανά PC.
+        if data.get("chat_frame"):
+            from shared.audio import encode_chat
+            if self.closed:
+                return
+            if not self.chat_slots.acquire(blocking=False):
+                reply(encode_chat("result",req=data["req"],ok=False,error="busy"))
+                return
+            def handle():
+                try:
+                    fields = {k:v for k,v in data.items() if k not in ("req","chat_frame")}
+                    error = self.chats.run(cid=cid, **fields)
+                except Exception:
+                    error = "unavailable"
+                finally:
+                    self.chat_slots.release()
+                reply(encode_chat("result", req=data["req"], ok=error is None, error=error))
+            self.work.submit(handle)
+            return
         with self.pending_lock:
             if self.closed:
                 return
@@ -60,6 +82,9 @@ class Accounts:
             try:
                 result = self.request(cid, room, pc, data)
                 reply(encode_account("result", req=data["req"], **result))
+                if result["ok"] and data["op"] in ("login", "first", "resume"):
+                    self.chats.sent.pop(cid, None)
+                    self.chats.changed()
             except Exception:
                 reply(encode_account("result", req=data["req"], ok=False, error="unavailable"))
             finally:
@@ -113,6 +138,8 @@ class Accounts:
         s = self.sessions.pop(cid, None)
         if not s:
             return
+        self.chats.rates.pop(s["token"], None)
+        self.chats.sent.pop(cid, None)
         if not s["first"] and self.store.unlocked:
             self._log(s, reason if reason in ("idle", "period", "out") else "kicked", batch=batch)
         if notify and reason != "out":
@@ -199,7 +226,7 @@ class Accounts:
                     return dict(ok=False,error="disabled")
                 self.unlock(user)
                 self._end(cid, "out", notify=False)
-                s = dict(teacher_id=teacher.id, token=secrets.token_hex(32), first=teacher.must_change,
+                s = dict(teacher_id=teacher.id, chat=d.get("chat", False), token=secrets.token_hex(32), first=teacher.must_change,
                          room=room, pc=pc, since=self.clock().strftime("%H:%M"), lost=None,
                          credential=self.teachers.credential_revision(teacher.id))
                 self._period(s)
@@ -225,7 +252,7 @@ class Accounts:
                 self._end(cid, "disabled")
                 return dict(ok=False,error="disabled")
             if op == "resume":
-                s.update(lost=None, room=room, pc=pc, asked=False)
+                s.update(lost=None, chat=d.get("chat", False), room=room, pc=pc, asked=False)
                 return self._result(s)
             if op == "logout":
                 self._end(cid, "out", notify=False)
@@ -269,8 +296,15 @@ class Accounts:
                 for cid, _ in self.broadcast.clients_snapshot():
                     self._send(cid, "state", **state)
             if not self.sessions:
+                self.chats.flush_if_due()
+                self.chats.refresh()
                 return
             content = self.store.load() if self.store.unlocked else None
+            self.chats.flush_if_due(content)
+            if state["available"] and (self.chats.dirty or self.chats.day != self.clock().date()):
+                self.chats.publish(content)
+            elif not state["available"]:
+                self.chats.refresh()
             records = (content or {}).get("teachers", [])
             teachers = {r["id"]: Teacher.from_record(r) for r in records
                         if isinstance(r, dict) and "id" in r and "username" in r}
@@ -340,7 +374,11 @@ class Accounts:
         self.broadcast.account_disconnect = None
         if self.join in self.broadcast.join_hooks:
             self.broadcast.join_hooks.remove(self.join)
-        self.work.shutdown(wait=True, cancel_futures=True)
+        # Η τελευταία εγγραφή γίνεται στην ίδια ουρά, μετά τις εκκρεμείς αναγνώσεις.
+        final = self.work.submit(self.chats.flush)
+        self.work.shutdown(wait=True)
+        final.result()
+        self.store.submit_forget = None
         with self._changing():
             for cid in list(self.sessions):
                 self._end(cid,"out",notify=False)
