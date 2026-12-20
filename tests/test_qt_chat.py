@@ -71,6 +71,37 @@ class ChatQt(unittest.TestCase):
             menu.resize(menu.sizeHint())
             self.assertFalse(menu.grab().isNull())
 
+    def test_dialog_shade_tracks_parent_and_closes(self):
+        from PySide6.QtWidgets import QWidget
+        from director.qt_chats import ChatDialog
+
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        parent.show()
+        dialog = ChatDialog("Δοκιμή", parent)
+        dialog.show()
+        self.app.processEvents()
+        shade = dialog.shade
+        self.assertTrue(shade.isVisible())
+        parent.resize(900, 600)
+        self.app.processEvents()
+        self.assertEqual(shade.geometry(), parent.rect())
+        dialog.reject()
+        self.assertFalse(shade.isVisible())
+        self.assertIsNone(dialog.shade)
+        parent.hide()
+
+    def test_membership_notice_wraps(self):
+        from shared.ui.chat import membership_event
+
+        short = membership_event("Μπήκε μέλος", "08:33", 360)
+        long = membership_event("Αλλαγή τμήματος " * 7, "08:33", 360)
+        for notice in (short, long):
+            self.addCleanup(notice.deleteLater)
+            notice.adjustSize()
+            self.assertLessEqual(notice.width(), 360)
+        self.assertGreater(long.height(), short.height())
+
     def test_role_popup(self):
         teacher = Teacher.from_record(dict(id="a", username="demo", surname="Δοκιμή", section="Α1"))
         dialog = GroupDialog(

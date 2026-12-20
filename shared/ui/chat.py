@@ -34,11 +34,12 @@ def date_text(at, divider=False):
     return (day + " " + dt.strftime("%d/%m")) if divider else (day if diff < 7 else dt.strftime("%d/%m"))
 
 
-def label(text, color=t.TEXT, size=16, bold=False):
+def label(text, color=t.TEXT, size=16, bold=False, *, spaced=False):
     w = QLabel(text)
     w.setTextFormat(Qt.TextFormat.PlainText)
+    spacing = "letter-spacing:0.35px;" if spaced else ""
     w.setStyleSheet(
-        f"background:transparent;color:{color};font-size:{size}px;font-weight:{600 if bold else 400};"
+        f"background:transparent;color:{color};font-size:{size}px;font-weight:{600 if bold else 400};{spacing}"
     )
     return w
 
@@ -97,6 +98,29 @@ def emblem(group):
     w.setPixmap(icons.pixmap("users" if group else "user", t.OK_TEXT if group else t.PRIMARY, 18))
     w.setStyleSheet(f"background:{t.OK_LIGHT if group else t.PRIMARY_LIGHT};border-radius:20px;")
     return w
+
+
+def membership_event(text, stamp, available):
+    frame = QFrame()
+    frame.setObjectName("membershipEvent")
+    frame.setMinimumHeight(27)
+    frame.setStyleSheet(
+        f"QFrame#membershipEvent{{border:1px dashed {t.CARD_BORDER};border-radius:13px;}}"
+    )
+    row = QHBoxLayout(frame)
+    row.setContentsMargins(12, 3, 12, 3)
+    row.setSpacing(6)
+    symbol = label("")
+    symbol.setPixmap(icons.pixmap("users", t.TEXT_MUTED, 16))
+    row.addWidget(symbol)
+    detail = label(text + " · " + stamp, t.TEXT_MUTED, 14)
+    detail.ensurePolished()
+    width = max(120, available - 48)
+    if detail.sizeHint().width() > width:
+        detail.setFixedWidth(width)
+        detail.setWordWrap(True)
+    row.addWidget(detail)
+    return frame
 
 
 def card():
@@ -167,8 +191,9 @@ class ChatPanel(QWidget):
             left.setSpacing(10)
             head = QHBoxLayout()
             head.setContentsMargins(8, 0, 8, 0)
-            head.addWidget(label("Συζητήσεις", size=18, bold=True), 1)
+            head.addWidget(label("Συζητήσεις", size=18, bold=True, spaced=True), 1)
             self.new = action("Νέα", "plus", True)
+            self.new.setMinimumSize(88, 34)
             head.addWidget(self.new)
             left.addLayout(head)
             self.search.setObjectName("field")
@@ -176,6 +201,9 @@ class ChatPanel(QWidget):
             self.search.addAction(
                 icons.icon("search", t.TEXT_MUTED, size=18),
                 QLineEdit.ActionPosition.LeadingPosition,
+            )
+            self.search.setStyleSheet(
+                "QLineEdit#field{min-height:34px;max-height:34px;font-size:16px;padding-left:9px;}"
             )
             self.search.setFixedHeight(36)
             self.search.textChanged.connect(self.render_list)
@@ -276,7 +304,8 @@ class ChatPanel(QWidget):
             )
             b.clicked.connect(lambda _, k=row["id"]: self.select(k))
             line = QHBoxLayout(b)
-            line.setContentsMargins(7, 3, 7, 3)
+            line.setContentsMargins(8, 7, 8, 7)
+            line.setSpacing(10)
             icon = emblem(row["kind"] == "group")
             if self.key == row["id"]:
                 icon.setStyleSheet(f"background:{t.CARD_BG};border-radius:20px;")
@@ -285,7 +314,7 @@ class ChatPanel(QWidget):
             col.setSpacing(2)
             line.addLayout(col, 1)
             top = QHBoxLayout()
-            title = label(row["title"], bold=True)
+            title = label(row["title"], bold=True, spaced=True)
             title.ensurePolished()
             title.setMaximumWidth((149 if row.get("section") else 196) if self.manager else 410)
             title.setText(
@@ -299,7 +328,7 @@ class ChatPanel(QWidget):
             top.addStretch()
             last = row["last"]
             if last:
-                top.addWidget(label(date_text(last["at"]), t.TEXT_MUTED, 13))
+                top.addWidget(label(date_text(last["at"]), t.TEXT_MUTED, 14))
             col.addLayout(top)
             bottom = QHBoxLayout()
             prefix = ""
@@ -312,8 +341,9 @@ class ChatPanel(QWidget):
             preview = label(
                 prefix + last["text"].replace("\n", " ") if last else "Δεν υπάρχουν μηνύματα",
                 t.TEXT if unread else t.TEXT_MUTED,
-                14,
+                15,
                 bool(unread),
+                spaced=bool(unread),
             )
             preview.ensurePolished()
             preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -360,7 +390,7 @@ class ChatPanel(QWidget):
         col = QVBoxLayout()
         col.setSpacing(2)
         heading = QHBoxLayout()
-        heading.addWidget(label(row["title"], size=18, bold=True))
+        heading.addWidget(label(row["title"], size=18, bold=True, spaced=self.manager))
         if row.get("section"):
             heading.addWidget(pill(row["section"]))
         if not row["auto_delete"]:
@@ -418,7 +448,8 @@ class ChatPanel(QWidget):
                 box.addWidget(label(date_text(m["at"], True), t.TEXT_MUTED, 14), 0, CENTER)
             stamp = m["at"][11:16]
             if "event" in m:
-                box.addWidget(label(m["text"] + " · " + stamp, t.TEXT_MUTED, 13), 0, CENTER)
+                event = membership_event(m["text"], stamp, self.right.width() - 60)
+                box.addWidget(event, 0, CENTER)
                 continue
             mine = m["from"] == self.me
             bubble = QFrame()

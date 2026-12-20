@@ -190,7 +190,7 @@ def manager_gallery(window, folder):
     from PySide6.QtWidgets import QApplication, QPushButton, QLabel, QLineEdit
     from PySide6.QtCore import QPoint
     from PySide6.QtGui import QPainter, QColor
-    from director.qt_chats import GroupDialog, new_menu, thread_menu
+    from director.qt_chats import GroupDialog, menu_offset, new_menu, thread_menu
     from shared.ui.chat import label, t
 
     app = QApplication.instance()
@@ -204,7 +204,7 @@ def manager_gallery(window, folder):
         for _ in range(6):
             app.processEvents()
 
-    def overlay(painter, point, widget):
+    def tooltip_overlay(painter, point, widget):
         # Ο offscreen compositor δεν προσθέτει τις σκιές παραθύρων του συστήματος.
         from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsScene
 
@@ -219,28 +219,28 @@ def manager_gallery(window, folder):
         scene.render(painter, bounds.translated(point), bounds)
 
     def grab(name, dialog=None, menu=None, anchor=None, tip=None):
+        if dialog:
+            dialog.show()
         settle()
         image = window.grab()
         painter = QPainter(image)
         parent = window
         origin = QPoint()
         if dialog:
-            dialog.show()
-            settle()
             origin = window.rect().center() - dialog.rect().center()
             parent = dialog
-            painter.fillRect(window.rect(), QColor(31, 41, 55, 80))
-            overlay(painter, origin, dialog)
+            painter.drawPixmap(origin, dialog.grab())
         if menu:
             menu.ensurePolished()
             menu.resize(menu.sizeHint())
-            point = origin + anchor.mapTo(parent, anchor.rect().bottomLeft())
-            if not dialog or anchor.objectName() == "add_roles":
-                point.setX(point.x() + anchor.width() - menu.width())
+            offset = menu_offset(menu, anchor, anchor.objectName() != "add_people")
+            point = origin + anchor.mapTo(parent, offset)
             point.setY(min(point.y(), window.height() - menu.height() - 10))
             menu.show()
+            if name in ("menou", "menou-omadas"):
+                menu.setActiveAction(next(a for a in menu.actions() if a.isCheckable()))
             settle()
-            overlay(painter, point, menu)
+            painter.drawPixmap(point, menu.grab())
             menu.hide()
         if tip:
             text = label(tip.toolTip(), size=14)
@@ -255,7 +255,7 @@ def manager_gallery(window, folder):
                 330, tip.height() + text.height() + 4
             )
             point.setY(max(10, point.y()))
-            overlay(painter, point, text)
+            tooltip_overlay(painter, point, text)
         painter.end()
         if dialog:
             dialog.hide()
@@ -328,7 +328,17 @@ def manager_gallery(window, folder):
                 if r["surname"] == "Ευαγγέλου":
                     r["section"] = ""
                 if r["surname"] == "Κυριακίδης":
-                    r["section"] = "Γ1"
+                    r.update(section="Γ1", surname="Παπαδοπούλου", first_name="Ειρήνη")
+            service.a.store.save(data)
+            # Το δείγμα τοποθετεί τις πραγματικές εγγραφές αλλαγής μελών
+            # ανάμεσα στα μηνύματα των 08:32 και 08:35.
+            from director.chats import section
+
+            history = section(data)["messages"]
+            for entry in history:
+                if entry["conv"] == group["id"] and "event" in entry:
+                    entry["at"] = entry["at"][:11] + "08:33:00"
+            history.sort(key=lambda m: (m["at"], m.get("event", "")))
             service.a.store.save(data)
             service.publish(data)
 
@@ -338,7 +348,7 @@ def manager_gallery(window, folder):
     change("clear", direct)
     grab("meta-diagrafi")
     page.lock()
-    page.password.setFocus()
+    window.activateWindow()
     grab("kleidomeno")
     page.password.setText("demo-2026")
     page.try_unlock()

@@ -413,6 +413,19 @@ class QtTests(unittest.TestCase):
         self.assertEqual(window.page_title.text(), qm.PAGE_TITLE)
         self.assertTrue(window.messages_page.locked)
 
+    def test_locked_card_at_reference_scale(self):
+        window = self.make_window()
+        self.enable(window, PASSWORD, PASSWORD)
+        window.show_page("messages")
+        self.settle()
+        page = window.messages_page
+        card = page.password.parentWidget()
+        self.assertEqual(card.width(), 440)
+        self.assertEqual(page.password.height(), 38)
+        self.assertEqual(page.unlock_button.height(), 38)
+        self.assertEqual(page.password.width(), page.unlock_button.width())
+        self.assertIs(window.focusWidget(), page.password)
+
     def test_unlock_wrong_and_right_password(self):
         window = self.make_window()
         self.enable(window, PASSWORD, PASSWORD)

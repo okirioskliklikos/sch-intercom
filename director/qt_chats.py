@@ -1,16 +1,22 @@
 """Καρτέλα Manager και διάλογοι Συζητήσεων."""
 
-from PySide6.QtCore import QTimer, Qt, QSize, QRect
+from PySide6.QtCore import QEvent, QTimer, Qt, QSize, QRect
 from PySide6.QtGui import QPainter, QColor
 from PySide6.QtWidgets import (
+    QDialog,
+    QLayout,
+    QVBoxLayout,
     QMenu,
+    QFrame,
+    QGraphicsDropShadowEffect,
     QListWidget,
     QListWidgetItem,
     QHBoxLayout,
     QWidget,
     QWidgetAction,
 )
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QLayout
+from director.qt_gui import px
+from director.qt_security import ActionMenu
 from director.chats import members
 from director.teacher_roles import name_key
 from director.teachers import last_login_text
@@ -19,15 +25,16 @@ from shared.chat import FULL
 from shared.ui.chat import ChatPanel, action, label, clear, t, pill, icons
 
 
-class ChatMenu(QMenu):
+class ChatMenu(ActionMenu):
     """Το QMenu χειρίζεται ποντίκι και πληκτρολόγιο. Χρώμα και εικονίδιο ανά πράξη."""
 
     def __init__(self, parent, width):
         super().__init__(parent)
-        self.setMinimumWidth(width)
+        self.setMinimumWidth(width + 2 * px(t.MENU_SHADOW))
         self.setStyleSheet(
-            f"QMenu{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};padding:4px;}}"
-            "QMenu::item{padding:9px 36px;font-size:15px;}QMenu::separator{height:7px;}"
+            "#actionMenu{padding:4px;}"
+            "#actionMenu::item{padding:8px 36px;font-size:16px;}"
+            "#actionMenu::separator{height:9px;margin:0px;}"
         )
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
@@ -41,30 +48,34 @@ class ChatMenu(QMenu):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(t.CARD_BG))
+        edge = px(t.MENU_SHADOW)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(t.CARD_BG))
         painter.setPen(QColor(t.CARD_BORDER))
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        painter.drawRoundedRect(self.rect().adjusted(edge, edge, -edge - 1, -edge - 1), 8, 8)
         font = self.font()
-        font.setPixelSize(15)
+        font.setPixelSize(16)
         painter.setFont(font)
         for item in self.actions():
             rect = self.actionGeometry(item)
             y = rect.center().y()
             if item.isSeparator():
                 painter.setPen(QColor(t.CARD_BORDER))
-                painter.drawLine(6, y, self.width() - 6, y)
+                painter.drawLine(rect.left(), y, rect.right(), y)
                 continue
             icon, danger, count = item.data()
             color = t.LIVE if danger else t.TEXT_OFF if count == 0 else t.TEXT
             if self.activeAction() == item:
-                painter.fillRect(rect, QColor(t.ERROR_LIGHT if danger else t.WINDOW_BG))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(t.ERROR_LIGHT if danger else t.WINDOW_BG))
+                painter.drawRoundedRect(rect, 6, 6)
             if icon:
                 painter.drawPixmap(
-                    QRect(14, y - 9, 18, 18),
+                    QRect(edge + 14, y - 9, 18, 18),
                     icons.pixmap(icon, t.LIVE if danger else t.TEXT_MUTED, 18),
                 )
             if item.isChecked():
-                x = 14 if count is not None else self.width() - 32
+                x = edge + 14 if count is not None else self.width() - edge - 32
                 painter.drawPixmap(QRect(x, y - 9, 18, 18), icons.pixmap("check", t.PRIMARY, 18))
             painter.setPen(QColor(color))
             painter.drawText(rect.adjusted(36, 0, -30, 0), Qt.AlignmentFlag.AlignVCenter, item.text())
@@ -86,7 +97,7 @@ def new_menu(parent):
 
 
 def thread_menu(parent, row):
-    menu = ChatMenu(parent, 386)
+    menu = ChatMenu(parent, 390)
     group = row["kind"] == "group"
     if group:
         menu.option("Μέλη…", "users")
@@ -100,10 +111,17 @@ def thread_menu(parent, row):
     return menu
 
 
-def choose(menu, button):
+def menu_offset(menu, button, right=True):
     menu.ensurePolished()
-    point = button.mapToGlobal(button.rect().bottomRight())
-    point.setX(point.x() - menu.sizeHint().width())
+    edge = px(t.MENU_SHADOW)
+    point = button.rect().bottomLeft()
+    point.setX(button.width() - menu.sizeHint().width() + edge if right else -edge)
+    point.setY(button.height() - edge + 8)
+    return point
+
+
+def choose(menu, button):
+    point = button.mapToGlobal(menu_offset(menu, button))
     result = menu.exec(point)
     menu.deleteLater()
     return result.text() if result else None
@@ -112,17 +130,31 @@ def choose(menu, button):
 class ChatDialog(QDialog):
     def __init__(self, title, parent):
         super().__init__(parent)
+        self.shade = None
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setObjectName("maintenanceDialog")
-        self.body = QVBoxLayout(self)
-        self.body.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        outer = QVBoxLayout(self)
+        outer.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        outer.setContentsMargins(24, 24, 24, 24)
+        card = QFrame()
+        card.setObjectName("chatDialogCard")
+        outer.addWidget(card)
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(24)
+        shadow.setOffset(0, 5)
+        color = QColor(t.TEXT)
+        color.setAlpha(63)
+        shadow.setColor(color)
+        card.setGraphicsEffect(shadow)
+        self.body = QVBoxLayout(card)
         self.body.addStrut(480)
         self.body.setContentsMargins(20, 14, 20, 16)
         self.body.setSpacing(14)
-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-        self.setStyleSheet(
-            f"QDialog#maintenanceDialog{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};border-radius:8px;}}"
+        card.setStyleSheet(
+            f"QFrame#chatDialogCard{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};border-radius:8px;}}"
         )
         header = QHBoxLayout()
         header.addWidget(label(title, bold=True), 1)
@@ -130,6 +162,34 @@ class ChatDialog(QDialog):
         close.clicked.connect(self.reject)
         header.addWidget(close)
         self.body.addLayout(header)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.parentWidget() is None or self.shade is not None:
+            return
+        window = self.parentWidget().window()
+        self.shade = QWidget(window)
+        self.shade.setObjectName("chatShade")
+        color = QColor(t.TEXT)
+        self.shade.setStyleSheet(
+            f"#chatShade{{background:rgba({color.red()},{color.green()},{color.blue()},80);}}"
+        )
+        self.shade.setGeometry(window.rect())
+        self.shade.show()
+        window.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if self.shade is not None and event.type() == QEvent.Type.Resize and obj is self.shade.parentWidget():
+            self.shade.setGeometry(obj.rect())
+        return super().eventFilter(obj, event)
+
+    def hideEvent(self, event):
+        if self.shade is not None:
+            self.shade.parentWidget().removeEventFilter(self)
+            self.shade.hide()
+            self.shade.deleteLater()
+            self.shade = None
+        super().hideEvent(event)
 
     def footer(self, text):
         row = QHBoxLayout()
@@ -212,7 +272,6 @@ class GroupDialog(ChatDialog):
         super().__init__("Μέλη · " + source["title"] if source else "Νέα ομαδική συζήτηση", parent)
         self.body.addStrut(600)
         self.body.setSpacing(11)
-        self.setMinimumWidth(640)
         self.people, self.roles = people, roles
         self.title = _line_edit()
         self.title.setMaxLength(60)
@@ -272,7 +331,7 @@ class GroupDialog(ChatDialog):
         self.render()
 
     def popup_menu(self, key):
-        menu = ChatMenu(self, 280) if key == "roles" else QMenu(self)
+        menu = ChatMenu(self, 280) if key == "roles" else ActionMenu(self)
         if key == "roles":
             for ident, name in self.roles.items():
                 act = menu.option(
@@ -293,7 +352,7 @@ class GroupDialog(ChatDialog):
                 lambda v: (menu.close(), self.change(key, v)),
                 self.roles,
             )
-            menu.setStyleSheet(f"QMenu{{background:{t.CARD_BG};border:1px solid {t.CARD_BORDER};}}")
+            menu.setStyleSheet("#actionMenu{padding:0px;}")
             a = QWidgetAction(menu)
             a.setDefaultWidget(w)
             menu.addAction(a)
@@ -301,9 +360,7 @@ class GroupDialog(ChatDialog):
 
     def popup(self, button, key):
         menu = self.popup_menu(key)
-        point = button.mapToGlobal(button.rect().bottomLeft())
-        if key == "roles":
-            point.setX(point.x() + button.width() - menu.sizeHint().width())
+        point = button.mapToGlobal(menu_offset(menu, button, key == "roles"))
         menu.exec(point)
         menu.deleteLater()
 
