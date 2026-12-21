@@ -79,7 +79,7 @@ pause
 
 #: Μόνο ASCII.
 RUN_PLAYER_BAT = r"""@echo off
-rem sch-intercom: scenario player measurement (QtMultimedia vs PyAV). Double click. About 5 minutes.
+rem sch-intercom: scenario player measurement (QtMultimedia vs PyAV). Double click. About 7 minutes.
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 set PYTHONUNBUFFERED=1
@@ -92,7 +92,7 @@ README_PLAYER = """sch-intercom: μέτρηση player για σενάρια MP3
 
 1. Αποσυμπιέστε τον φάκελο οπουδήποτε (π.χ. στην Επιφάνεια εργασίας).
 2. Κλείστε άλλα προγράμματα και βάλτε τα ηχεία σε χαμηλή ένταση.
-3. Διπλό κλικ στο run-player.bat. Διαρκεί περίπου 5 λεπτά.
+3. Διπλό κλικ στο run-player.bat. Διαρκεί περίπου 7 λεπτά.
    Ένα βίντεο παίζει αρκετές φορές σε μεγάλο παράθυρο και ακούγονται σύντομα «μπιπ».
    Μην πατάτε τίποτα.
 4. Στο τέλος, δίπλα στο run-player.bat, υπάρχουν τα αρχεία

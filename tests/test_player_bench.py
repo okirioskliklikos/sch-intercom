@@ -93,6 +93,35 @@ class CalculationTests(unittest.TestCase):
         self.assertGreater(value, 1)
 
 
+class EncoderTests(unittest.TestCase):
+    def test_table(self):
+        self.assertEqual(set(pb.ENCODER_KEYS), set(pb.ENCODER_LICENSE))
+        self.assertEqual(pb.ENCODER_KEYS[-1], "libx264")          # GPL: μόνο σύγκριση, τελευταίος
+        self.assertIn("GPL", pb.ENCODER_LICENSE["libx264"])
+        self.assertEqual({e[2] for e in pb.ENCODERS if e[1].startswith("libvpx")}, {"webm"})
+
+    def test_vp8_copy_is_video_only_and_smaller(self):
+        import av
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            source = pb.make_sample(folder / "src.mp4", seconds=2, size=(320, 180),
+                                    report=lambda *_: None)
+            encoder = next(e for e in pb.ENCODERS if e[0] == "vp8")
+            result = pb.derive_one(source, folder / "copy.webm", (160, 90), encoder)
+            self.assertNotIn("error", result, result)
+            with av.open(str(folder / "copy.webm")) as copy:
+                self.assertEqual(len(copy.streams.audio), 0)
+                frames = list(copy.decode(video=0))
+            self.assertEqual((frames[0].width, frames[0].height), (160, 90))
+            self.assertGreaterEqual(len(frames), 55)
+
+    def test_missing_encoder_reports_error(self):
+        fake = ("x", "no_such_codec", "mp4", "yuv420p", {})
+        with tempfile.TemporaryDirectory() as folder:
+            result = pb.derive_one(Path(folder) / "none.mp4", Path(folder) / "o.mp4", (2, 2), fake)
+        self.assertIn("error", result)
+
+
 class PortablePlayerTests(unittest.TestCase):
     def test_bat_is_ascii_and_runs_bench(self):
         mp.RUN_PLAYER_BAT.encode("ascii")

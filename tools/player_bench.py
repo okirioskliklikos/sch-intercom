@@ -13,9 +13,11 @@ B.  **PyAV**: αποκωδικοποίηση με το ``av``, ήχος σε ``s
 
 Μετά το αρχικό αρχείο φτιάχνει **αντίγραφο στο μέγεθος της περιοχής προβολής** (απόφαση
 21/12/2026: κάθε Client το κάνει όταν η περιοχή είναι τουλάχιστον 20% μικρότερη από το
-βίντεο), με τον πρώτο encoder H.264 που δουλεύει (h264_mf, qsv, amf, nvenc, libx264), και
-μετρά χρόνο, CPU, μέγεθος και ξανά όλους τους τρόπους με το αντίγραφο. Αν δεν δουλέψει
-κανένας encoder, χρησιμοποιεί το έτοιμο 720p του ``--samples`` (αν υπάρχει).
+βίντεο) με **κάθε** encoder χωριστά: h264_mf (Windows, απλό και με την κάρτα), VP8 και VP9
+(libvpx, BSD) και libx264 (GPL, μόνο για σύγκριση). Το αντίγραφο έχει μόνο εικόνα· ο ήχος
+παίζει από το αρχικό. Για καθένα: χρόνος, CPU, μέγεθος, και αναπαραγωγή με PyAV.
+Προεπιλογή για τον player: μόνο PyAV (απόφαση 21/12/2026)· οι τρόποι Qt με ``--modes all``.
+Αν δεν δουλέψει κανένας encoder, χρησιμοποιεί το έτοιμο 720p του ``--samples``.
 
 Για κάθε τρόπο και αρχείο, με το παράθυρο μεγιστοποιημένο:
 
@@ -31,7 +33,8 @@ B.  **PyAV**: αποκωδικοποίηση με το ``av``, ήχος σε ``s
 MP4 1920×1080 30 fps H.264 + AAC, 45 s.
 
     python tools/player_bench.py [--file X.mp4] [--samples DIR] [--report-dir DIR]
-                                 [--modes qt,qt-dxva2,qt-mf,pyav] [--seconds 12] [--no-derive]
+                                 [--modes pyav|all|qt,...] [--encoders vp8,vp9,...]
+                                 [--seconds 12] [--no-derive]
 
 Οι αριθμοί CPU έχουν νόημα μόνο σε πραγματικό υπολογιστή· σε VM ή σε Linux χωρίς γραφικό
 περιβάλλον η δοκιμή ελέγχει μόνο ότι όλα δουλεύουν.
@@ -75,8 +78,22 @@ LIMITS = {"start_ms": 500, "frames_pct": 95.0, "seek_ms": 1000, "seek_error_ms":
           "cpu_pct": 25.0, "ram_mb": 600, "late_pct": 2.0, "max_gap_ms": 150}
 #: Αντίγραφο όταν η περιοχή είναι τουλάχιστον 20% μικρότερη από το βίντεο (απόφαση 21/12/2026).
 DERIVE_RATIO = 0.8
-#: Encoders H.264 με τη σειρά που δοκιμάζονται· ο libx264 είναι GPL (μόνο για τη μέτρηση).
-ENCODERS = ("h264_mf", "h264_qsv", "h264_amf", "h264_nvenc", "libx264")
+#: Encoders του αντιγράφου: (κλειδί, codec, container, pix_fmt, επιλογές). Μετριούνται όλοι
+#: χωριστά. Το αντίγραφο έχει μόνο εικόνα (ο ήχος παίζει από το αρχικό), άρα η μορφή του είναι
+#: εσωτερική. Ο libx264 είναι GPL: μόνο για σύγκριση, δεν μπαίνει στην εφαρμογή.
+ENCODERS = (
+    ("h264_mf", "h264_mf", "mp4", "nv12", {}),
+    ("h264_mf-hw", "h264_mf", "mp4", "nv12", {"hw_encoding": "1"}),
+    ("vp8", "libvpx", "webm", "yuv420p",
+     {"deadline": "realtime", "cpu-used": "8", "lag-in-frames": "0"}),
+    ("vp9", "libvpx-vp9", "webm", "yuv420p",
+     {"deadline": "realtime", "cpu-used": "8", "row-mt": "1", "lag-in-frames": "0"}),
+    ("libx264", "libx264", "mp4", "yuv420p", {"preset": "veryfast"}),
+)
+ENCODER_KEYS = tuple(e[0] for e in ENCODERS)
+#: Άδειες, για την αναφορά.
+ENCODER_LICENSE = {"h264_mf": "Windows", "h264_mf-hw": "Windows", "vp8": "BSD",
+                   "vp9": "BSD", "libx264": "GPL, μόνο σύγκριση"}
 
 
 # --- υπολογισμοί (χωρίς Qt, ελέγχονται στα tests) --------------------------------------------
@@ -384,10 +401,11 @@ def run_qt(path: Path, play_seconds: float, fps: float) -> dict:
 class _PyAVPlayer:
     """Δύο νήματα αποκωδικοποίησης (ήχος, εικόνα) και ρολόι από τα δείγματα που έπαιξαν."""
 
-    def __init__(self, path: Path, size: tuple[int, int]):
+    def __init__(self, path: Path, size: tuple[int, int], audio_path: Path | None = None):
         import av
         self.av = av
         self.path, self.size = path, size
+        self.audio_path = audio_path or path
         self.rate = 48_000
         self.lock = threading.Lock()
         self.audio_q: queue.Queue = queue.Queue(maxsize=64)
@@ -461,7 +479,7 @@ class _PyAVPlayer:
     def _decode_audio(self, gen: int, at_ms: float) -> None:
         av = self.av
         try:
-            with av.open(str(self.path)) as container:
+            with av.open(str(self.audio_path)) as container:
                 if not container.streams.audio:
                     return
                 stream = container.streams.audio[0]
@@ -515,7 +533,8 @@ class _PyAVPlayer:
                 pass
 
 
-def run_pyav(path: Path, play_seconds: float, fps: float) -> dict:
+def run_pyav(path: Path, play_seconds: float, fps: float,
+             audio_path: Path | None = None) -> dict:
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QImage, QPainter
     from PySide6.QtWidgets import QApplication, QWidget
@@ -546,7 +565,7 @@ def run_pyav(path: Path, play_seconds: float, fps: float) -> dict:
     box = (max(1, view.width()), max(1, view.height()))
     scale = min(box[0] / info["width"], box[1] / info["height"], 1.0)
     size = (max(2, int(info["width"] * scale) // 2 * 2), max(2, int(info["height"] * scale) // 2 * 2))
-    player = _PyAVPlayer(path, size)
+    player = _PyAVPlayer(path, size, audio_path)
     state = {"next": None}
 
     def tick() -> None:
@@ -623,82 +642,74 @@ def area_size() -> tuple[int, int]:
     return size
 
 
-def derive(path: Path, out: Path, size: tuple[int, int]) -> dict:
-    """Αντίγραφο του MP4 στο ``size``: εικόνα ξανά σε H.264, ήχος αντιγράφεται όπως είναι.
-    Δοκιμάζει τους encoders με τη σειρά· επιστρέφει encoder, χρόνο, CPU, bytes."""
+def derive_one(path: Path, out: Path, size: tuple[int, int], encoder: tuple) -> dict:
+    """Αντίγραφο μόνο της εικόνας στο ``size`` με έναν encoder: χρόνος, CPU, bytes."""
+    import fractions
     import av
-    errors = []
-    for name in ENCODERS:
-        if name not in av.codecs_available:
-            continue
-        part = out.with_suffix(".part")
-        cpu0, wall0 = time.process_time(), time.perf_counter()
-        try:
-            with av.open(str(path)) as source, av.open(str(part), "w", format="mp4") as target:
-                vin = source.streams.video[0]
-                vin.codec_context.thread_type = "AUTO"
-                rate = vin.average_rate or SAMPLE_FPS
-                vout = target.add_stream(name, rate=rate)
-                cctx = vout.codec_context
-                pix = "nv12" if name != "libx264" else "yuv420p"
-                cctx.width, cctx.height, cctx.pix_fmt = size[0], size[1], pix
-                cctx.time_base = vin.time_base
-                # ~0,1 bit ανά pixel και καρέ: αρκετό για εικόνα σχολικής οθόνης
-                cctx.bit_rate = int(size[0] * size[1] * float(rate) * 0.1)
-                if name == "libx264":
-                    cctx.options = {"preset": "veryfast"}
-                elif name == "h264_mf":
-                    cctx.options = {"hw_encoding": "1", "rate_control": "cbr"}
-                ain = source.streams.audio[0] if source.streams.audio else None
-                aout = target.add_stream_from_template(ain) if ain is not None else None
-                streams = [vin] + ([ain] if ain is not None else [])
-                for packet in source.demux(*streams):
-                    if packet.stream is ain:
-                        if packet.dts is None:
-                            continue
-                        packet.stream = aout
-                        target.mux(packet)
-                        continue
-                    for frame in packet.decode():
-                        small = frame.reformat(width=size[0], height=size[1], format=pix)
-                        small.pts, small.time_base = frame.pts, frame.time_base
-                        for encoded in vout.encode(small):
-                            target.mux(encoded)
-                for encoded in vout.encode():
-                    target.mux(encoded)
-        except Exception as exc:  # noqa: BLE001 — δοκιμάζουμε τον επόμενο encoder
-            errors.append(f"{name}: {type(exc).__name__}: {str(exc)[:80]}")
-            part.unlink(missing_ok=True)
-            continue
-        wall = time.perf_counter() - wall0
-        part.replace(out)
-        return {"encoder": name, "seconds": wall, "bytes": out.stat().st_size,
-                "cpu_pct": cpu_percent(time.process_time() - cpu0, wall, os.cpu_count() or 1),
-                "size": list(size), "tried": errors}
-    return {"error": "κανένας encoder H.264 δεν δούλεψε" + (": " + "; ".join(errors)
-                                                            if errors else "")}
-
-
-def derive_child(path: Path, out: Path) -> int:
+    key, codec, fmt, pix, options = encoder
+    if codec not in av.codecs_available:
+        return {"error": "δεν υπάρχει σε αυτό το PyAV"}
+    part = out.with_name(out.name + ".part")
+    cpu0, wall0 = time.process_time(), time.perf_counter()
     try:
-        info = media_info(path)
-        area = area_size()
-        size = target_size((info["width"], info["height"]), area)
-        forced = size is None
-        if forced:                       # μεγάλη οθόνη: για τη μέτρηση, όπως σε οθόνη 1366×768
-            size = target_size((info["width"], info["height"]), (1366, 728), ratio=1.0)
-        result = derive(path, out, size)
-        result.update(area=list(area), forced=forced)
+        with av.open(str(path)) as source, av.open(str(part), "w", format=fmt) as target:
+            vin = source.streams.video[0]
+            vin.codec_context.thread_type = "AUTO"
+            fps = vin.average_rate or fractions.Fraction(SAMPLE_FPS)
+            vout = target.add_stream(codec, rate=fps)
+            cctx = vout.codec_context
+            cctx.width, cctx.height, cctx.pix_fmt = size[0], size[1], pix
+            cctx.time_base = 1 / fractions.Fraction(fps)
+            # ~0,1 bit ανά pixel και καρέ: αρκετό για εικόνα σχολικής οθόνης
+            cctx.bit_rate = int(size[0] * size[1] * float(fps) * 0.1)
+            if options:
+                cctx.options = dict(options)
+            for frame in source.decode(vin):
+                small = frame.reformat(width=size[0], height=size[1], format=pix)
+                small.pts = round((frame.time or 0) * float(fps))
+                small.time_base = cctx.time_base
+                for packet in vout.encode(small):
+                    target.mux(packet)
+            for packet in vout.encode():
+                target.mux(packet)
+    except Exception as exc:  # noqa: BLE001
+        part.unlink(missing_ok=True)
+        return {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+    wall = time.perf_counter() - wall0
+    part.replace(out)
+    return {"seconds": wall, "bytes": out.stat().st_size, "size": list(size),
+            "cpu_pct": cpu_percent(time.process_time() - cpu0, wall, os.cpu_count() or 1)}
+
+
+def derive_size(path: Path) -> tuple[tuple[int, int], list[int], bool]:
+    info = media_info(path)
+    area = area_size()
+    size = target_size((info["width"], info["height"]), area)
+    forced = size is None
+    if forced:                           # μεγάλη οθόνη: για τη μέτρηση, όπως σε οθόνη 1366×768
+        size = target_size((info["width"], info["height"]), (1366, 728), ratio=1.0)
+    return size, list(area), forced
+
+
+def derive_child(path: Path, out: Path, key: str) -> int:
+    try:
+        size, area, forced = derive_size(path)
+        encoder = next(e for e in ENCODERS if e[0] == key)
+        result = derive_one(path, out, size, encoder)
+        result.update(area=area, forced=forced)
     except Exception as exc:  # noqa: BLE001
         result = {"error": f"{type(exc).__name__}: {exc}"}
     print("RESULT " + json.dumps(result), flush=True)
     return 0
 
 
-def child(mode: str, path: Path, play_seconds: float, fps: float) -> int:
+def child(mode: str, path: Path, play_seconds: float, fps: float,
+          audio_path: Path | None = None) -> int:
     try:
-        runner = run_qt if mode.startswith("qt") else run_pyav
-        result = runner(path, play_seconds, fps)
+        if mode.startswith("qt"):
+            result = run_qt(path, play_seconds, fps)
+        else:
+            result = run_pyav(path, play_seconds, fps, audio_path)
     except ImportError as exc:
         result = {"error": f"λείπει βιβλιοθήκη: {exc}"
                            + (" (pip install PySide6-Addons)" if mode.startswith("qt") else "")}
@@ -709,13 +720,16 @@ def child(mode: str, path: Path, play_seconds: float, fps: float) -> int:
 
 
 def run_child(mode: str, path: Path, play_seconds: float, fps: float, *,
-              derive_to: Path | None = None) -> dict:
+              derive_to: Path | None = None, encoder: str = "",
+              audio_path: Path | None = None) -> dict:
     command = [sys.executable, str(Path(__file__).resolve()), "--file", str(path)]
     if derive_to is not None:
-        command += ["--derive-child", str(derive_to)]
+        command += ["--derive-child", str(derive_to), "--encoder", encoder]
         timeout = 1800
     else:
         command += ["--child", mode, "--seconds", str(play_seconds), "--fps", str(fps)]
+        if audio_path is not None:
+            command += ["--audio-file", str(audio_path)]
         timeout = play_seconds + 90
     env = dict(os.environ, PYTHONIOENCODING="utf-8", **MODE_ENV.get(mode, {}))
     try:
@@ -736,8 +750,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--file", type=Path, help="δικό σας MP4 (προεπιλογή: δοκιμαστικό)")
     parser.add_argument("--samples", type=Path, default=ROOT / "test-results" / "samples")
     parser.add_argument("--report-dir", type=Path, default=ROOT / "test-results")
-    parser.add_argument("--modes", default="",
-                        help="π.χ. qt,pyav (προεπιλογή: όλοι όσοι υπάρχουν σε αυτό το σύστημα)")
+    parser.add_argument("--modes", default="pyav",
+                        help="τρόποι για το αρχικό αρχείο, π.χ. qt,qt-dxva2,qt-mf,pyav ή all "
+                             "(προεπιλογή: pyav, απόφαση 21/12/2026)")
+    parser.add_argument("--encoders", default=",".join(ENCODER_KEYS),
+                        help="encoders αντιγράφου: " + ",".join(ENCODER_KEYS))
     parser.add_argument("--seconds", type=float, default=12.0,
                         help="δευτερόλεπτα αναπαραγωγής πριν από τη μετάβαση")
     parser.add_argument("--no-derive", action="store_true",
@@ -745,16 +762,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fps", type=float, default=0.0, help=argparse.SUPPRESS)
     parser.add_argument("--child", choices=MODES, help=argparse.SUPPRESS)
     parser.add_argument("--derive-child", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--encoder", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--audio-file", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.derive_child:
-        return derive_child(args.file, args.derive_child)
+        return derive_child(args.file, args.derive_child, args.encoder)
     if args.child:
-        return child(args.child, args.file, args.seconds, args.fps or SAMPLE_FPS)
+        return child(args.child, args.file, args.seconds, args.fps or SAMPLE_FPS,
+                     args.audio_file)
 
-    default = [m for m in MODES if WINDOWS or m not in WINDOWS_ONLY]
-    modes = [m.strip() for m in args.modes.split(",") if m.strip()] or default
-    if any(m not in MODES for m in modes):
-        parser.error("--modes: " + ", ".join(MODES))
+    available = [m for m in MODES if WINDOWS or m not in WINDOWS_ONLY]
+    modes = available if args.modes.strip() == "all" else \
+        [m.strip() for m in args.modes.split(",") if m.strip()]
+    if not modes or any(m not in MODES for m in modes):
+        parser.error("--modes: all ή " + ", ".join(MODES))
+    encoders = [e.strip() for e in args.encoders.split(",") if e.strip()]
+    if any(e not in ENCODER_KEYS for e in encoders):
+        parser.error("--encoders: " + ", ".join(ENCODER_KEYS))
     steps: list[tuple[str, bool, str]] = []
     data: dict = {"when": _dt.datetime.now().isoformat(timespec="seconds"), "limits": LIMITS}
 
@@ -787,47 +811,73 @@ def main(argv: list[str] | None = None) -> int:
         step("Διάρκεια", False, f"χρειάζεται αρχείο ≥ {max(args.seconds + 8, SEEK_TO_MS / 1000 + 4):.0f} s")
         return finish(steps, data, args.report_dir, info)
 
-    files = [("αρχικό", path, media)]
+    files = [("αρχικό", path, media, modes)]
     if not args.no_derive:
-        print("\nΑντίγραφο στο μέγεθος της περιοχής προβολής (μία φορά)...", flush=True)
-        small = args.report_dir / "samples" / f"derived-{path.stem}.mp4"
-        small.parent.mkdir(parents=True, exist_ok=True)
-        made = run_child("derive", path, 0, 0, derive_to=small)
-        data["derive"] = made
-        if made.get("error"):
-            step("Αντίγραφο", False, made["error"])
+        data["derive"] = {}
+        made_any = False
+        for key in encoders:
+            print(f"\nΑντίγραφο με {key} ({ENCODER_LICENSE[key]})...", flush=True)
+            ext = next(e[2] for e in ENCODERS if e[0] == key)
+            small = args.report_dir / "samples" / f"copy-{key}-{path.stem}.{ext}"
+            small.parent.mkdir(parents=True, exist_ok=True)
+            made = run_child("derive", path, 0, 0, derive_to=small, encoder=key)
+            data["derive"][key] = made
+            if made.get("error"):
+                # δεν είναι αποτυχία της δοκιμής: δείχνει μόνο ποιοι encoders υπάρχουν εδώ
+                step(f"Αντίγραφο {key}", True, "δεν δουλεύει εδώ: " + made["error"])
+                continue
+            made_any = True
+            note = " (μεγάλη οθόνη: μέγεθος για 1366×768)" if made["forced"] else ""
+            step(f"Αντίγραφο {key}", True,
+                 f"{made['size'][0]}×{made['size'][1]} για περιοχή {made['area'][0]}×"
+                 f"{made['area'][1]}{note}: {made['seconds']:.0f} s για {media['seconds']:.0f} s "
+                 f"βίντεο ({made['seconds'] / media['seconds']:.2f}×), CPU {made['cpu_pct']:.0f}%, "
+                 f"{made['bytes'] / 1_000_000:.1f} MB ({ENCODER_LICENSE[key]})")
+            files.append((f"αντίγραφο {key}", small, media_info(small), ["pyav"]))
+        if not made_any:
+            step("Αντίγραφο", False, "κανένας encoder δεν δούλεψε")
             fallback = args.samples / SMALL_NAME
             if fallback.is_file():
-                files.append(("720p έτοιμο", fallback, media_info(fallback)))
-        else:
-            note = " (μεγάλη οθόνη: μέγεθος για 1366×768, μόνο για τη μέτρηση)" if made["forced"] else ""
-            step("Αντίγραφο", True,
-                 f"{made['size'][0]}×{made['size'][1]} για περιοχή {made['area'][0]}×"
-                 f"{made['area'][1]}{note} με {made['encoder']}: {made['seconds']:.0f} s "
-                 f"για {media['seconds']:.0f} s βίντεο ({made['seconds'] / media['seconds']:.2f}×), "
-                 f"CPU {made['cpu_pct']:.0f}%, {made['bytes'] / 1_000_000:.1f} MB")
-            files.append(("αντίγραφο", small, media_info(small)))
+                files.append(("720p έτοιμο", fallback, media_info(fallback), ["pyav"]))
 
     data["results"] = {}
-    for label, file, info_file in files:
+    copies = {}
+    for label, file, info_file, file_modes in files:
         results: dict = {}
         print(f"\n=== {label}: {describe(file, info_file)} ===", flush=True)
-        for mode in modes:
+        audio = None if file == path else path      # αντίγραφο χωρίς ήχο: ήχος από το αρχικό
+        for mode in file_modes:
             print(f"\n{LABELS[mode]}: αναπαραγωγή ~{args.seconds + 6:.0f} s...", flush=True)
-            result = run_child(mode, file, args.seconds, info_file.get("fps") or SAMPLE_FPS)
+            result = run_child(mode, file, args.seconds, info_file.get("fps") or SAMPLE_FPS,
+                               audio_path=audio)
             results[mode] = result
             for title, ok, detail in checks(result):
                 step(f"{label} · {LABELS[mode]} — {title}", ok, detail)
         data["results"][label] = results
         if len(results) >= 2:
             step(f"{label} · Σύγκριση", True, compare(results))
+        if "pyav" in results:
+            copies[label] = results["pyav"]
+    if len(copies) >= 2:
+        step("Σύγκριση αρχείων (PyAV)", True, compare_files(copies))
     return finish(steps, data, args.report_dir, info)
+
+
+def compare_files(results: dict) -> str:
+    parts = []
+    for label, r in results.items():
+        if r.get("error") or r.get("cpu_pct") is None:
+            parts.append(f"{label}: σφάλμα")
+            continue
+        parts.append(f"{label}: CPU {r['cpu_pct']:.1f}%, αργά {r.get('late_pct') or 0:.1f}%, "
+                     f"κενό {r.get('max_gap_ms') or 0:.0f} ms")
+    return "; ".join(parts)
 
 
 def describe(path: Path, media: dict) -> str:
     return (f"{path.name}: {media.get('width')}×{media.get('height')} "
             f"{media.get('fps', 0):.0f} fps {media.get('video')}/{media.get('pix_fmt')}, "
-            f"ήχος {media.get('audio') or 'κανένας'}, {media.get('seconds')} s, "
+            f"ήχος {media.get('audio') or 'από το αρχικό'}, {media.get('seconds')} s, "
             f"{media['bytes'] / 1_000_000:.1f} MB")
 
 
