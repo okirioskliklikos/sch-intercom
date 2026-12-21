@@ -1,0 +1,6 @@
+Noto Sans: copyright and SIL Open Font License 1.1 in OFL.txt.
+Subset for Latin and Greek from https://github.com/google/fonts/tree/main/ofl/notosans
+AC Compacta (Aka-AcidGR-Compacta), Copyright (c) 1 by Cybertronical Design.
+Distributed unmodified from https://www.aka-acid.com/aka-acid/fonts/ACCompacta.zip
+Author's licensing statement https://aka-acid.com/manifest.htm (SIL OFL).
+See OFL.txt for license terms.
