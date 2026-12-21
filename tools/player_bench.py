@@ -1,31 +1,40 @@
 """Μέτρηση player για τα σενάρια MP3/MP4 (PR 147, docs/scenario-editor.md): QtMultimedia ή PyAV.
 
-Παίζει το ίδιο MP4 με δύο τρόπους, ο καθένας σε δική του διεργασία ώστε οι μετρήσεις να μην
-επηρεάζουν η μία την άλλη:
+Παίζει το ίδιο MP4 με διάφορους τρόπους, ο καθένας σε δική του διεργασία ώστε οι μετρήσεις
+να μην επηρεάζουν η μία την άλλη:
 
-A. **QtMultimedia**: ``QMediaPlayer`` + ``QVideoWidget`` + ``QAudioOutput`` (PySide6-Addons).
-   Το Qt αποκωδικοποιεί (στα Windows και με την κάρτα γραφικών, όπου γίνεται) και συγχρονίζει
-   εικόνα και ήχο.
-B. **PyAV**: αποκωδικοποίηση με το ``av`` που ήδη έχουμε, ήχος σε ``sounddevice`` και καρέ σε
-   δικό μας ``QWidget``· ο ήχος ορίζει τον ρυθμό της εικόνας.
+A.  **Qt/FFmpeg**: ``QMediaPlayer`` + ``QVideoWidget`` + ``QAudioOutput`` (PySide6-Addons),
+    προεπιλεγμένο backend· στα Windows ζητά D3D11 για αποκωδικοποίηση με την κάρτα.
+A2. **Qt/FFmpeg+DXVA2** (μόνο Windows): ``QT_FFMPEG_DECODING_HW_DEVICE_TYPES=dxva2``, για
+    παλιές κάρτες/drivers χωρίς D3D11 video.
+A3. **Qt/Media Foundation** (μόνο Windows): ``QT_MEDIA_BACKEND=windows``.
+B.  **PyAV**: αποκωδικοποίηση με το ``av``, ήχος σε ``sounddevice``, καρέ μικραίνουν στο
+    μέγεθος του παραθύρου και δείχνονται σε δικό μας ``QWidget``· ο ήχος ορίζει τον ρυθμό.
 
-Για κάθε τρόπο, με το παράθυρο μεγιστοποιημένο:
+Μετά το αρχικό αρχείο φτιάχνει **αντίγραφο στο μέγεθος της περιοχής προβολής** (απόφαση
+21/12/2026: κάθε Client το κάνει όταν η περιοχή είναι τουλάχιστον 20% μικρότερη από το
+βίντεο), με τον πρώτο encoder H.264 που δουλεύει (h264_mf, qsv, amf, nvenc, libx264), και
+μετρά χρόνο, CPU, μέγεθος και ξανά όλους τους τρόπους με το αντίγραφο. Αν δεν δουλέψει
+κανένας encoder, χρησιμοποιεί το έτοιμο 720p του ``--samples`` (αν υπάρχει).
+
+Για κάθε τρόπο και αρχείο, με το παράθυρο μεγιστοποιημένο:
 
 - έναρξη: χρόνος από το «παίξε» ως το πρώτο καρέ στην οθόνη (≤ 500 ms)
-- καρέ: όσα εμφανίστηκαν στο πρώτο κομμάτι, ως ποσοστό των αναμενόμενων (≥ 95%)
-- μετάβαση στα 30 s: χρόνος ως το πρώτο καρέ μετά (≤ 1000 ms) και πόσο απέχει από τη θέση
-  (≤ 100 ms)
+- καρέ: όσα εμφανίστηκαν στο πρώτο κομμάτι, ως ποσοστό των αναμενόμενων (95–105%)
+- ομαλότητα: καρέ που ήρθαν πάνω από 1,5 καρέ μετά το προηγούμενο (≤ 2%) και μέγιστο κενό
+  (≤ 150 ms), χωρίς το πρώτο 1 s
+- μετάβαση στα 30 s: χρόνος ως το πρώτο καρέ μετά (≤ 1000 ms) και απόκλιση (≤ 100 ms)
 - CPU της διεργασίας (μέσος όρος, % όλου του υπολογιστή, ≤ 25%) και μέγιστη RAM (≤ 600 MB)
 
-Στο τέλος: σύγκριση A/B, σύνολο PASS/FAIL και ``player-<υπολογιστής>-<ημερομηνία>.txt``/
-``.json`` στο ``--report-dir``. Χωρίς ``--file`` φτιάχνει (μία φορά, στο ``--samples``)
-δοκιμαστικό MP4 1920×1080 30 fps H.264 + AAC, 45 s.
+Στο τέλος: σύγκριση, σύνολο PASS/FAIL και ``player-<υπολογιστής>-<ημερομηνία>.txt``/``.json``
+στο ``--report-dir``. Χωρίς ``--file`` φτιάχνει (μία φορά, στο ``--samples``) δοκιμαστικό
+MP4 1920×1080 30 fps H.264 + AAC, 45 s.
 
     python tools/player_bench.py [--file X.mp4] [--samples DIR] [--report-dir DIR]
-                                 [--modes qt,pyav] [--seconds 12]
+                                 [--modes qt,qt-dxva2,qt-mf,pyav] [--seconds 12] [--no-derive]
 
-Οι αριθμοί CPU έχουν νόημα μόνο σε πραγματικό υπολογιστή με κάρτα γραφικών· σε VM ή σε
-Linux χωρίς γραφικό περιβάλλον η δοκιμή ελέγχει μόνο ότι όλα δουλεύουν.
+Οι αριθμοί CPU έχουν νόημα μόνο σε πραγματικό υπολογιστή· σε VM ή σε Linux χωρίς γραφικό
+περιβάλλον η δοκιμή ελέγχει μόνο ότι όλα δουλεύουν.
 """
 from __future__ import annotations
 
@@ -51,11 +60,23 @@ SAMPLE_SECONDS = 45
 SAMPLE_SIZE = (1920, 1080)
 SAMPLE_FPS = 30
 SEEK_TO_MS = 30_000
-MODES = ("qt", "pyav")
-LABELS = {"qt": "A. QtMultimedia", "pyav": "B. PyAV"}
+SMALL_NAME = "player-720p30-h264-aac.mp4"
+SMALL_SIZE = (1280, 720)
+MODES = ("qt", "qt-dxva2", "qt-mf", "pyav")
+#: Μόνο στα Windows: Media Foundation και DXVA2 δεν υπάρχουν αλλού.
+WINDOWS_ONLY = ("qt-dxva2", "qt-mf")
+LABELS = {"qt": "A. Qt/FFmpeg", "qt-dxva2": "A2. Qt/FFmpeg+DXVA2",
+          "qt-mf": "A3. Qt/Media Foundation", "pyav": "B. PyAV"}
+#: Περιβάλλον της διεργασίας ανά τρόπο (ονόματα μεταβλητών από το QtMultimedia 6.x).
+MODE_ENV = {"qt": {}, "qt-dxva2": {"QT_FFMPEG_DECODING_HW_DEVICE_TYPES": "dxva2"},
+            "qt-mf": {"QT_MEDIA_BACKEND": "windows"}, "pyav": {}}
 #: Όρια PASS/FAIL (πρόταση· αλλάζουν μετά τις πρώτες μετρήσεις στο σχολικό PC).
 LIMITS = {"start_ms": 500, "frames_pct": 95.0, "seek_ms": 1000, "seek_error_ms": 100,
-          "cpu_pct": 25.0, "ram_mb": 600}
+          "cpu_pct": 25.0, "ram_mb": 600, "late_pct": 2.0, "max_gap_ms": 150}
+#: Αντίγραφο όταν η περιοχή είναι τουλάχιστον 20% μικρότερη από το βίντεο (απόφαση 21/12/2026).
+DERIVE_RATIO = 0.8
+#: Encoders H.264 με τη σειρά που δοκιμάζονται· ο libx264 είναι GPL (μόνο για τη μέτρηση).
+ENCODERS = ("h264_mf", "h264_qsv", "h264_amf", "h264_nvenc", "libx264")
 
 
 # --- υπολογισμοί (χωρίς Qt, ελέγχονται στα tests) --------------------------------------------
@@ -69,6 +90,25 @@ def cpu_percent(cpu_seconds: float, wall_seconds: float, cores: int) -> float:
 def frames_percent(shown: int, seconds: float, fps: float) -> float:
     expected = seconds * fps
     return 0.0 if expected <= 0 else shown / expected * 100
+
+
+def smoothness(times: list[float], fps: float) -> tuple[float, float]:
+    """(% διαστημάτων ανάμεσα σε καρέ πάνω από 1,5 καρέ, μέγιστο κενό σε ms)."""
+    if len(times) < 2 or fps <= 0:
+        return 0.0, 0.0
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    late = sum(1 for gap in gaps if gap > 1.5 / fps)
+    return late / len(gaps) * 100, max(gaps) * 1000
+
+
+def target_size(video: tuple[int, int], area: tuple[int, int],
+                ratio: float = DERIVE_RATIO) -> tuple[int, int] | None:
+    """Μέγεθος αντιγράφου (ίδια αναλογία, άρτιες διαστάσεις) ή None όταν η περιοχή δεν είναι
+    τουλάχιστον 20% μικρότερη από το βίντεο."""
+    scale = min(area[0] / video[0], area[1] / video[1])
+    if scale > ratio:
+        return None
+    return max(2, int(video[0] * scale) // 2 * 2), max(2, int(video[1] * scale) // 2 * 2)
 
 
 def checks(result: dict, limits: dict = LIMITS) -> list[tuple[str, bool, str]]:
@@ -92,6 +132,12 @@ def checks(result: dict, limits: dict = LIMITS) -> list[tuple[str, bool, str]]:
                 "κανένα καρέ μετά τη μετάβαση" if seek is None else
                 f"{seek:.0f} ms, απόκλιση {error:+.0f} ms "
                 f"(όρια {limits['seek_ms']} / ±{limits['seek_error_ms']})"))
+    late, gap = result.get("late_pct"), result.get("max_gap_ms")
+    out.append(("Ομαλότητα", late is not None and gap is not None
+                and late <= limits["late_pct"] and gap <= limits["max_gap_ms"],
+                "δεν μετρήθηκε" if late is None or gap is None else
+                f"{late:.1f}% των καρέ αργούν > 1,5 καρέ, μέγιστο κενό {gap:.0f} ms "
+                f"(όρια {limits['late_pct']:.0f}% / {limits['max_gap_ms']} ms)"))
     cpu = result.get("cpu_pct")
     out.append(("CPU", cpu is not None and cpu <= limits["cpu_pct"],
                 f"{cpu:.1f}% του υπολογιστή ({result.get('cpu_core_pct', 0):.0f}% ενός πυρήνα), "
@@ -103,18 +149,21 @@ def checks(result: dict, limits: dict = LIMITS) -> list[tuple[str, bool, str]]:
 
 
 def compare(results: dict) -> str:
-    """Μία γραμμή σύγκρισης A/B (μόνο πληροφορία)."""
-    qt, pa = results.get("qt") or {}, results.get("pyav") or {}
-    if qt.get("error") or pa.get("error") or "cpu_pct" not in qt or "cpu_pct" not in pa:
-        return "Δεν υπάρχουν και οι δύο μετρήσεις για σύγκριση"
+    """Μία γραμμή σύγκρισης ανά μέτρηση: ποιος τρόπος βγήκε καλύτερος (μόνο πληροφορία)."""
+    valid = {mode: r for mode, r in results.items()
+             if r and not r.get("error") and r.get("cpu_pct") is not None}
+    if len(valid) < 2:
+        return "Δεν υπάρχουν τουλάχιστον δύο μετρήσεις για σύγκριση"
     parts = []
-    for key, label, unit in (("cpu_pct", "CPU", "%"), ("ram_mb", "RAM", " MB"),
+    for key, label, unit in (("cpu_pct", "CPU", "%"), ("late_pct", "αργά καρέ", "%"),
+                             ("max_gap_ms", "μέγιστο κενό", " ms"), ("ram_mb", "RAM", " MB"),
                              ("start_ms", "έναρξη", " ms"), ("seek_ms", "μετάβαση", " ms")):
-        a, b = qt.get(key), pa.get(key)
-        if a is None or b is None:
+        values = {m: r[key] for m, r in valid.items() if r.get(key) is not None}
+        if len(values) < 2:
             continue
-        better = "A" if a < b else ("B" if b < a else "ίδια")
-        parts.append(f"{label} A {a:.1f}{unit} / B {b:.1f}{unit} → {better}")
+        text = " / ".join(f"{LABELS[m].split('.')[0]} {v:.1f}{unit}" for m, v in values.items())
+        best = min(values, key=values.get)
+        parts.append(f"{label}: {text} → {LABELS[best].split('.')[0]}")
     return "; ".join(parts)
 
 
@@ -236,6 +285,7 @@ class Probe:
         self.t_play = None
         self.t_first = None
         self.frames = 0
+        self.times: list[float] = []
         self.t_seek = None
         self.seek_ms = None
         self.seek_error_ms = None
@@ -251,6 +301,7 @@ class Probe:
             self.cpu0, self.wall0 = time.process_time(), now
         if self.t_seek is None:
             self.frames += 1
+            self.times.append(now)
         elif self.seek_ms is None and position_ms is not None \
                 and position_ms >= SEEK_TO_MS - 1000:       # όχι παλιό καρέ πριν από τη μετάβαση
             self.seek_ms = (now - self.t_seek) * 1000
@@ -262,7 +313,12 @@ class Probe:
         wall = now - (self.wall0 or now)
         cpu = time.process_time() - (self.cpu0 or time.process_time())
         frames_window = (self.t_seek or now) - (self.t_first or now)
+        # χωρίς το πρώτο 1 s: εκεί γεμίζουν ακόμη οι ουρές
+        steady = [t for t in self.times if t >= (self.t_first or now) + 1.0]
+        late, gap = smoothness(steady, self.fps)
         return {
+            "late_pct": late if len(steady) > 10 else None,
+            "max_gap_ms": gap if len(steady) > 10 else None,
             "start_ms": None if self.t_first is None else (self.t_first - self.t_play) * 1000,
             "frames": self.frames,
             "frames_pct": frames_percent(self.frames, frames_window, self.fps),
@@ -321,6 +377,7 @@ def run_qt(path: Path, play_seconds: float, fps: float) -> dict:
         return {"error": errors[0]}
     result = probe.result or probe.finish()
     result["backend"] = os.environ.get("QT_MEDIA_BACKEND", "ffmpeg")
+    result["hw_types"] = os.environ.get("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "")
     return result
 
 
@@ -550,26 +607,120 @@ def run_pyav(path: Path, play_seconds: float, fps: float) -> dict:
     return result
 
 
-def child(mode: str, path: Path, play_seconds: float, fps: float) -> int:
+def area_size() -> tuple[int, int]:
+    """Περιοχή προβολής σε φυσικά pixels: το μεγιστοποιημένο παράθυρο, όπως στις μετρήσεις."""
+    from PySide6.QtWidgets import QApplication, QWidget
+    app = QApplication.instance() or QApplication([])
+    widget = QWidget()
+    widget.showMaximized()
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    ratio = widget.devicePixelRatioF()
+    size = (round(widget.width() * ratio), round(widget.height() * ratio))
+    widget.close()
+    return size
+
+
+def derive(path: Path, out: Path, size: tuple[int, int]) -> dict:
+    """Αντίγραφο του MP4 στο ``size``: εικόνα ξανά σε H.264, ήχος αντιγράφεται όπως είναι.
+    Δοκιμάζει τους encoders με τη σειρά· επιστρέφει encoder, χρόνο, CPU, bytes."""
+    import av
+    errors = []
+    for name in ENCODERS:
+        if name not in av.codecs_available:
+            continue
+        part = out.with_suffix(".part")
+        cpu0, wall0 = time.process_time(), time.perf_counter()
+        try:
+            with av.open(str(path)) as source, av.open(str(part), "w", format="mp4") as target:
+                vin = source.streams.video[0]
+                vin.codec_context.thread_type = "AUTO"
+                rate = vin.average_rate or SAMPLE_FPS
+                vout = target.add_stream(name, rate=rate)
+                cctx = vout.codec_context
+                pix = "nv12" if name != "libx264" else "yuv420p"
+                cctx.width, cctx.height, cctx.pix_fmt = size[0], size[1], pix
+                cctx.time_base = vin.time_base
+                # ~0,1 bit ανά pixel και καρέ: αρκετό για εικόνα σχολικής οθόνης
+                cctx.bit_rate = int(size[0] * size[1] * float(rate) * 0.1)
+                if name == "libx264":
+                    cctx.options = {"preset": "veryfast"}
+                elif name == "h264_mf":
+                    cctx.options = {"hw_encoding": "1", "rate_control": "cbr"}
+                ain = source.streams.audio[0] if source.streams.audio else None
+                aout = target.add_stream_from_template(ain) if ain is not None else None
+                streams = [vin] + ([ain] if ain is not None else [])
+                for packet in source.demux(*streams):
+                    if packet.stream is ain:
+                        if packet.dts is None:
+                            continue
+                        packet.stream = aout
+                        target.mux(packet)
+                        continue
+                    for frame in packet.decode():
+                        small = frame.reformat(width=size[0], height=size[1], format=pix)
+                        small.pts, small.time_base = frame.pts, frame.time_base
+                        for encoded in vout.encode(small):
+                            target.mux(encoded)
+                for encoded in vout.encode():
+                    target.mux(encoded)
+        except Exception as exc:  # noqa: BLE001 — δοκιμάζουμε τον επόμενο encoder
+            errors.append(f"{name}: {type(exc).__name__}: {str(exc)[:80]}")
+            part.unlink(missing_ok=True)
+            continue
+        wall = time.perf_counter() - wall0
+        part.replace(out)
+        return {"encoder": name, "seconds": wall, "bytes": out.stat().st_size,
+                "cpu_pct": cpu_percent(time.process_time() - cpu0, wall, os.cpu_count() or 1),
+                "size": list(size), "tried": errors}
+    return {"error": "κανένας encoder H.264 δεν δούλεψε" + (": " + "; ".join(errors)
+                                                            if errors else "")}
+
+
+def derive_child(path: Path, out: Path) -> int:
     try:
-        runner = run_qt if mode == "qt" else run_pyav
-        result = runner(path, play_seconds, fps)
-    except ImportError as exc:
-        result = {"error": f"λείπει βιβλιοθήκη: {exc}"
-                           + (" (pip install PySide6-Addons)" if mode == "qt" else "")}
+        info = media_info(path)
+        area = area_size()
+        size = target_size((info["width"], info["height"]), area)
+        forced = size is None
+        if forced:                       # μεγάλη οθόνη: για τη μέτρηση, όπως σε οθόνη 1366×768
+            size = target_size((info["width"], info["height"]), (1366, 728), ratio=1.0)
+        result = derive(path, out, size)
+        result.update(area=list(area), forced=forced)
     except Exception as exc:  # noqa: BLE001
         result = {"error": f"{type(exc).__name__}: {exc}"}
     print("RESULT " + json.dumps(result), flush=True)
     return 0
 
 
-def run_child(mode: str, path: Path, play_seconds: float, fps: float) -> dict:
-    command = [sys.executable, str(Path(__file__).resolve()), "--child", mode,
-               "--file", str(path), "--seconds", str(play_seconds), "--fps", str(fps)]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+def child(mode: str, path: Path, play_seconds: float, fps: float) -> int:
+    try:
+        runner = run_qt if mode.startswith("qt") else run_pyav
+        result = runner(path, play_seconds, fps)
+    except ImportError as exc:
+        result = {"error": f"λείπει βιβλιοθήκη: {exc}"
+                           + (" (pip install PySide6-Addons)" if mode.startswith("qt") else "")}
+    except Exception as exc:  # noqa: BLE001
+        result = {"error": f"{type(exc).__name__}: {exc}"}
+    print("RESULT " + json.dumps(result), flush=True)
+    return 0
+
+
+def run_child(mode: str, path: Path, play_seconds: float, fps: float, *,
+              derive_to: Path | None = None) -> dict:
+    command = [sys.executable, str(Path(__file__).resolve()), "--file", str(path)]
+    if derive_to is not None:
+        command += ["--derive-child", str(derive_to)]
+        timeout = 1800
+    else:
+        command += ["--child", mode, "--seconds", str(play_seconds), "--fps", str(fps)]
+        timeout = play_seconds + 90
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", **MODE_ENV.get(mode, {}))
     try:
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=play_seconds + 90, env=env)
+                              errors="replace", timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"error": "η διεργασία δεν τελείωσε εγκαίρως"}
     for line in reversed(done.stdout.splitlines()):
@@ -585,18 +736,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--file", type=Path, help="δικό σας MP4 (προεπιλογή: δοκιμαστικό)")
     parser.add_argument("--samples", type=Path, default=ROOT / "test-results" / "samples")
     parser.add_argument("--report-dir", type=Path, default=ROOT / "test-results")
-    parser.add_argument("--modes", default=",".join(MODES))
+    parser.add_argument("--modes", default="",
+                        help="π.χ. qt,pyav (προεπιλογή: όλοι όσοι υπάρχουν σε αυτό το σύστημα)")
     parser.add_argument("--seconds", type=float, default=12.0,
                         help="δευτερόλεπτα αναπαραγωγής πριν από τη μετάβαση")
+    parser.add_argument("--no-derive", action="store_true",
+                        help="χωρίς το αντίγραφο στο μέγεθος της περιοχής")
     parser.add_argument("--fps", type=float, default=0.0, help=argparse.SUPPRESS)
     parser.add_argument("--child", choices=MODES, help=argparse.SUPPRESS)
+    parser.add_argument("--derive-child", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.derive_child:
+        return derive_child(args.file, args.derive_child)
     if args.child:
         return child(args.child, args.file, args.seconds, args.fps or SAMPLE_FPS)
 
-    modes = [m.strip() for m in args.modes.split(",") if m.strip()]
-    if not modes or any(m not in MODES for m in modes):
-        parser.error("--modes: qt, pyav ή qt,pyav")
+    default = [m for m in MODES if WINDOWS or m not in WINDOWS_ONLY]
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()] or default
+    if any(m not in MODES for m in modes):
+        parser.error("--modes: " + ", ".join(MODES))
     steps: list[tuple[str, bool, str]] = []
     data: dict = {"when": _dt.datetime.now().isoformat(timespec="seconds"), "limits": LIMITS}
 
@@ -620,10 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         path = args.file or make_sample(args.samples / SAMPLE_NAME)
         media = media_info(path)
         ok = media.get("video") == "h264" and media.get("pix_fmt") == "yuv420p"
-        step("Αρχείο", ok, f"{path.name}: {media.get('width')}×{media.get('height')} "
-             f"{media.get('fps', 0):.0f} fps {media.get('video')}/{media.get('pix_fmt')}, "
-             f"ήχος {media.get('audio') or 'κανένας'}, {media.get('seconds')} s, "
-             f"{media['bytes'] / 1_000_000:.1f} MB")
+        step("Αρχείο", ok, describe(path, media))
     except Exception as exc:  # noqa: BLE001
         step("Αρχείο", False, f"{type(exc).__name__}: {exc}")
         return finish(steps, data, args.report_dir, info)
@@ -632,18 +787,48 @@ def main(argv: list[str] | None = None) -> int:
         step("Διάρκεια", False, f"χρειάζεται αρχείο ≥ {max(args.seconds + 8, SEEK_TO_MS / 1000 + 4):.0f} s")
         return finish(steps, data, args.report_dir, info)
 
-    results: dict = {}
-    for mode in modes:
-        print(f"\n{LABELS[mode]}: αναπαραγωγή ~{args.seconds + 6:.0f} s...", flush=True)
-        result = run_child(mode, path, args.seconds, media.get("fps") or SAMPLE_FPS)
-        results[mode] = result
-        for title, ok, detail in checks(result):
-            step(f"{LABELS[mode]} — {title}", ok, detail)
-    data["results"] = results
-    if len(results) == 2:
-        print()
-        step("Σύγκριση A/B", True, compare(results))
+    files = [("αρχικό", path, media)]
+    if not args.no_derive:
+        print("\nΑντίγραφο στο μέγεθος της περιοχής προβολής (μία φορά)...", flush=True)
+        small = args.report_dir / "samples" / f"derived-{path.stem}.mp4"
+        small.parent.mkdir(parents=True, exist_ok=True)
+        made = run_child("derive", path, 0, 0, derive_to=small)
+        data["derive"] = made
+        if made.get("error"):
+            step("Αντίγραφο", False, made["error"])
+            fallback = args.samples / SMALL_NAME
+            if fallback.is_file():
+                files.append(("720p έτοιμο", fallback, media_info(fallback)))
+        else:
+            note = " (μεγάλη οθόνη: μέγεθος για 1366×768, μόνο για τη μέτρηση)" if made["forced"] else ""
+            step("Αντίγραφο", True,
+                 f"{made['size'][0]}×{made['size'][1]} για περιοχή {made['area'][0]}×"
+                 f"{made['area'][1]}{note} με {made['encoder']}: {made['seconds']:.0f} s "
+                 f"για {media['seconds']:.0f} s βίντεο ({made['seconds'] / media['seconds']:.2f}×), "
+                 f"CPU {made['cpu_pct']:.0f}%, {made['bytes'] / 1_000_000:.1f} MB")
+            files.append(("αντίγραφο", small, media_info(small)))
+
+    data["results"] = {}
+    for label, file, info_file in files:
+        results: dict = {}
+        print(f"\n=== {label}: {describe(file, info_file)} ===", flush=True)
+        for mode in modes:
+            print(f"\n{LABELS[mode]}: αναπαραγωγή ~{args.seconds + 6:.0f} s...", flush=True)
+            result = run_child(mode, file, args.seconds, info_file.get("fps") or SAMPLE_FPS)
+            results[mode] = result
+            for title, ok, detail in checks(result):
+                step(f"{label} · {LABELS[mode]} — {title}", ok, detail)
+        data["results"][label] = results
+        if len(results) >= 2:
+            step(f"{label} · Σύγκριση", True, compare(results))
     return finish(steps, data, args.report_dir, info)
+
+
+def describe(path: Path, media: dict) -> str:
+    return (f"{path.name}: {media.get('width')}×{media.get('height')} "
+            f"{media.get('fps', 0):.0f} fps {media.get('video')}/{media.get('pix_fmt')}, "
+            f"ήχος {media.get('audio') or 'κανένας'}, {media.get('seconds')} s, "
+            f"{media['bytes'] / 1_000_000:.1f} MB")
 
 
 def finish(steps, data: dict, report_dir: Path, info: dict) -> int:

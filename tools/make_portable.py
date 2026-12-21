@@ -79,7 +79,7 @@ pause
 
 #: Μόνο ASCII.
 RUN_PLAYER_BAT = r"""@echo off
-rem sch-intercom: scenario player measurement (QtMultimedia vs PyAV). Double click. About 2 minutes.
+rem sch-intercom: scenario player measurement (QtMultimedia vs PyAV). Double click. About 5 minutes.
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 set PYTHONUNBUFFERED=1
@@ -92,8 +92,8 @@ README_PLAYER = """sch-intercom: μέτρηση player για σενάρια MP3
 
 1. Αποσυμπιέστε τον φάκελο οπουδήποτε (π.χ. στην Επιφάνεια εργασίας).
 2. Κλείστε άλλα προγράμματα και βάλτε τα ηχεία σε χαμηλή ένταση.
-3. Διπλό κλικ στο run-player.bat. Διαρκεί περίπου 2 λεπτά.
-   Ένα βίντεο παίζει δύο φορές σε μεγάλο παράθυρο και ακούγονται σύντομα «μπιπ».
+3. Διπλό κλικ στο run-player.bat. Διαρκεί περίπου 5 λεπτά.
+   Ένα βίντεο παίζει αρκετές φορές σε μεγάλο παράθυρο και ακούγονται σύντομα «μπιπ».
    Μην πατάτε τίποτα.
 4. Στο τέλος, δίπλα στο run-player.bat, υπάρχουν τα αρχεία
    player-<υπολογιστής>-<ημερομηνία>.txt και .json. Στείλτε τα και τα δύο.
@@ -212,6 +212,7 @@ def make_samples(folder: Path, extra: list[Path], report=print) -> None:
 
 
 PLAYER_SAMPLE = "player-1080p30-h264-aac.mp4"
+PLAYER_SMALL = "player-720p30-h264-aac.mp4"
 
 
 def make_player_sample(folder: Path, report=print) -> Path:
@@ -219,6 +220,8 @@ def make_player_sample(folder: Path, report=print) -> Path:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from tools import player_bench
+    # εφεδρικό 720p, αν ο Client δεν βρει encoder για το αντίγραφο
+    player_bench.make_sample(folder / PLAYER_SMALL, size=player_bench.SMALL_SIZE, report=report)
     return player_bench.make_sample(folder / PLAYER_SAMPLE, report=report)
 
 
@@ -272,7 +275,8 @@ def build(out_dir: Path, *, python_version: str, embed_zip: Path | None = None,
             cache = samples_cache or (out_dir / "samples")
             make_player_sample(cache, report=report)
             (stage / "samples").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(cache / PLAYER_SAMPLE, stage / "samples" / PLAYER_SAMPLE)
+            for name in (PLAYER_SAMPLE, PLAYER_SMALL):
+                shutil.copy2(cache / name, stage / "samples" / name)
             for path in samples or []:
                 shutil.copy2(path, stage / "samples" / Path(path).name)
             bat_name, bat, readme = "run-player.bat", RUN_PLAYER_BAT, README_PLAYER
