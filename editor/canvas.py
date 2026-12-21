@@ -7,10 +7,12 @@ from PySide6.QtWidgets import (
     QGraphicsRectItem,
     QGraphicsTextItem,
     QGraphicsView,
+    QMenu,
 )
 
 from shared.ui import theme as t
 
+from .images import draw
 from .model import H, W, snap
 
 
@@ -27,6 +29,11 @@ class Box(QGraphicsRectItem):
         self.setPen(QPen(Qt.NoPen))
         self.setPos(f.x, f.y)
         self.label = QGraphicsTextItem(self)
+        if f.source:
+            self.label.hide()
+            self.layout()
+            self.lock()
+            return
         self.label.document().setDocumentMargin(0)
         self.label.setHtml(f.html)
         for start, end, value in f.spacing:
@@ -44,12 +51,29 @@ class Box(QGraphicsRectItem):
             lambda *_: owner.sync() if self.isSelected() else None
         )
 
+    def lock(self):
+        self.setSelected(False)
+        for flag in (QGraphicsItem.ItemIsSelectable, QGraphicsItem.ItemIsMovable):
+            self.setFlag(flag, not self.f.back)
+        self.setAcceptedMouseButtons(
+            Qt.NoButton if self.f.back else Qt.LeftButton | Qt.RightButton
+        )
+        if self.f.back:
+            self.setZValue(-1)
+
     def changed(self):
         self.layout()
         self.owner.timer.start(300)
 
     def layout(self):
         f = self.f
+        if f.source:
+            self.setRect(0, 0, f.width, f.height)
+            self.setTransformOriginPoint(self.rect().center())
+            self.setRotation(f.angle)
+            self.setOpacity(f.opacity / 100)
+            self.update()
+            return
         a = max(1, f.width - f.left - f.right)
         b = max(1, f.height - f.top - f.bottom)
         width = a if f.wrap else -1
@@ -74,7 +98,11 @@ class Box(QGraphicsRectItem):
 
     def paint(self, p, *args):
         f = self.f
-        p.setBrush(QColor(f.fill))
+        if f.source:
+            draw(self, p)
+            p.setBrush(Qt.NoBrush)
+        else:
+            p.setBrush(QColor(f.fill))
         p.setPen(
             QPen(
                 QColor(f.stroke),
@@ -100,6 +128,9 @@ class Box(QGraphicsRectItem):
             self.label.setTextCursor(cur)
 
     def mouseDoubleClickEvent(self, e):
+        if self.f.source:
+            self.owner.crop_image()
+            return
         self.edit(True)
         cur = self.label.textCursor()
         cur.setPosition(
@@ -127,6 +158,7 @@ class View(QGraphicsView):
     def __init__(self, o):
         super().__init__(o.scene)
         self.o = o
+        self.setAcceptDrops(True)
         self.drag = None
         self.guides = []
         self.zoom = 1
@@ -134,6 +166,34 @@ class View(QGraphicsView):
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setBackgroundBrush(QColor(t.WINDOW_BG))
         self.setDragMode(QGraphicsView.RubberBandDrag)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        self.dragEnterEvent(e)
+
+    def dropEvent(self, e):
+        if self.o.read_mime(e.mimeData(), self.mapToScene(e.position().toPoint())):
+            e.acceptProposedAction()
+
+    def contextMenuEvent(self, e):
+        b = self.itemAt(e.pos())
+        if b and b.parentItem():
+            b = b.parentItem()
+        menu = QMenu(self)
+        if b and b.f.source and not b.f.back:
+            self.scene().clearSelection()
+            b.setSelected(True)
+            menu.addAction("Περικοπή", self.o.crop_image)
+            menu.addAction("Αντικατάσταση", lambda: self.o.choose(True))
+            menu.addAction("Ορισμός ως φόντο σκηνής", lambda: self.o.background(b))
+        bg = next((x for x in self.o.boxes() if x.f.back), None)
+        if bg:
+            menu.addAction("Αποδέσμευση φόντου", lambda: self.o.release_background(bg))
+        if not menu.isEmpty():
+            menu.exec(e.globalPos())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -216,6 +276,21 @@ class View(QGraphicsView):
                     q.setTop(min(point.y(), r.bottom() - 32))
                 if i > 4:
                     q.setBottom(max(32, point.y()))
+                if f.source and f.locked:
+                    ratio = r.width() / r.height()
+                    if i in (1, 6):
+                        width = q.height() * ratio
+                        q.setLeft(r.center().x() - width / 2)
+                        q.setRight(r.center().x() + width / 2)
+                    else:
+                        h = q.width() / ratio
+                        if i in (0, 2):
+                            q.setTop(r.bottom() - h)
+                        elif i in (5, 7):
+                            q.setBottom(h)
+                        else:
+                            q.setTop(r.center().y() - h / 2)
+                            q.setBottom(r.center().y() + h / 2)
                 f.width, f.height = q.width(), q.height()
                 b.setPos(tr.map(q.center()) - QPointF(q.width() / 2, q.height() / 2))
             b.layout()

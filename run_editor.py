@@ -10,7 +10,7 @@ from pathlib import Path
 def main():
     root = Path(__file__).resolve().parent
     python = Path(sys.executable)
-    if importlib.util.find_spec("PySide6") is None:
+    if not all(importlib.util.find_spec(m) for m in ("PySide6", "numpy")):
         env = root / ".venv-editor"
         python = env / (
             "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
@@ -21,11 +21,18 @@ def main():
             [
                 str(python),
                 "-c",
-                "import importlib.util,sys;sys.exit(importlib.util.find_spec('PySide6') is None)",
+                "import importlib.util,sys;sys.exit(not all(importlib.util.find_spec(m) for m in ('PySide6','numpy')))",
             ]
         ):
             subprocess.check_call(
-                [str(python), "-m", "pip", "install", "PySide6-Essentials>=6.6,<7"]
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "PySide6-Essentials>=6.6,<7",
+                    "numpy>=1.24",
+                ]
             )
     return subprocess.call([str(python), "-m", "editor"], cwd=root)
 

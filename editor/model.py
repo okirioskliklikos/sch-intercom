@@ -5,6 +5,16 @@ W, H = 1920, 1080
 
 @dataclass
 class Frame:
+    source: object = None
+    crop: tuple = ()
+    flip_x: bool = False
+    flip_y: bool = False
+    back: bool = False
+    locked: bool = True
+    mode: int = 0
+    light: int = 0
+    contrast: int = 0
+    saturation: int = 100
     x: float = 160
     y: float = 220
     width: float = 1300

@@ -2,7 +2,7 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -46,6 +46,7 @@ from shared.ui import icons
 from shared.ui import theme as t
 
 from .canvas import Box, View
+from .images import ImageTools, Source
 from .model import Frame, H, W
 
 
@@ -68,7 +69,35 @@ def button(l, name, fn, tip="", check=False):
     return b
 
 
-class Editor(QMainWindow):
+class Editor(ImageTools, QMainWindow):
+    def put(self, f):
+        b = Box(self, f)
+        b.setZValue(len(self.boxes()) + 1)
+        self.scene.addItem(b)
+        b.setSelected(True)
+
+    def read_mime(self, mime, position=None):
+        if mime is None or mime.hasFormat("application/x-school-scenario"):
+            return False
+        paths = [
+            u.toLocalFile()
+            for u in mime.urls()
+            if u.isLocalFile()
+            and u.toLocalFile().lower().endswith((".png", ".jpeg", ".jpg"))
+        ]
+        if paths:
+            for path in paths:
+                self.insert_image(path, position)
+            return True
+        if mime.hasImage():
+            im = mime.imageData()
+            if isinstance(im, QPixmap):
+                im = im.toImage()
+            if im is not None and not im.isNull():
+                self.insert_image(position=position, source=Source(im, "Πρόχειρο"))
+                return True
+        return False
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("School Scenario Editor")
@@ -162,6 +191,8 @@ class Editor(QMainWindow):
         button(bar, "↷", self.redo, "Επανάληψη")
         button(bar, "↖", self.scene.clearSelection, "Επιλογή")
         button(bar, "T  Κείμενο", self.add)
+        button(bar, "Εικόνα", self.choose).setIcon(icons.icon("editor_picture", t.TEXT))
+        first = bar.count()
         self.family = QComboBox()
         self.family.setFixedWidth(156)
         self.family.addItems(["Noto Sans", "Compacta"])
@@ -214,6 +245,18 @@ class Editor(QMainWindow):
             p.end()
             b.setIcon(QIcon(pix))
             self.aligns.append(b)
+        self.text_controls = [bar.itemAt(i).widget() for i in range(first, bar.count())]
+        mirror = button(bar, "Καθρεφτισμός", lambda: None)
+        menu = QMenu(mirror)
+        menu.addAction("Οριζόντιος", lambda: self.transform_image("flip_x"))
+        menu.addAction("Κατακόρυφος", lambda: self.transform_image("flip_y"))
+        mirror.setMenu(menu)
+        self.image_controls = [
+            mirror,
+            button(bar, "Περικοπή", self.crop_image),
+            button(bar, "Περιστροφή 90°", lambda: self.transform_image("rotate")),
+            button(bar, "Αντικατάσταση", lambda: self.choose(True)),
+        ]
         bar.addStretch()
         button(
             bar,
@@ -316,6 +359,15 @@ class Editor(QMainWindow):
         self.panel.setWidgetResizable(True)
         form = QFormLayout(w)
         self.inputs = {}
+        self.form = form
+        self.image_rows = []
+        self.text_rows = []
+        self.filename = QLabel()
+        self.filename.setTextFormat(Qt.PlainText)
+        self.image_rows.append(form.rowCount())
+        form.addRow(QLabel("<b>Ιδιότητες εικόνας</b>"))
+        self.image_rows.append(form.rowCount())
+        form.addRow(self.filename)
         for title, key, values in [
             ("Ιδιότητες κειμένου", "", None),
             ("Χαρακτήρες", "spacing", (-5, 20)),
@@ -326,6 +378,7 @@ class Editor(QMainWindow):
             ("Y", "y", (-5000, 5000)),
             ("Πλάτος", "width", (40, 6000)),
             ("Ύψος", "height", (32, 6000)),
+            ("Κλείδωμα αναλογιών", "locked", None),
             ("Γωνία °", "angle", (0, 360)),
             ("Κατακόρυφα", "vertical", ["Επάνω", "Μέση", "Κάτω"]),
             ("Αναδίπλωση", "wrap", None),
@@ -335,12 +388,31 @@ class Editor(QMainWindow):
             ("Δεξιά", "right", (0, 500)),
             ("Επάνω", "top", (0, 500)),
             ("Κάτω", "bottom", (0, 500)),
+            ("Εφαρμογή", "mode", ["Προσαρμογή", "Κάλυψη", "Παραμόρφωση"]),
             ("Εμφάνιση", "", None),
             ("Αδιαφάνεια %", "opacity", (0, 100)),
+            ("Φωτεινότητα", "light", (-100, 100)),
+            ("Αντίθεση", "contrast", (-100, 100)),
+            ("Κορεσμός %", "saturation", (0, 200)),
             ("Γωνίες", "radius", (0, 500)),
             ("Πάχος", "border", (0, 60)),
             ("Γραμμή", "style", ["Συνεχής", "Παύλες", "Τελείες"]),
         ]:
+            if key in ("locked", "mode", "light", "contrast", "saturation"):
+                self.image_rows.append(form.rowCount())
+            if key in (
+                "spacing",
+                "line",
+                "list",
+                "vertical",
+                "wrap",
+                "fit",
+                "left",
+                "top",
+                "right",
+                "bottom",
+            ) or title in ("Ιδιότητες κειμένου", "Περιθώρια (px)"):
+                self.text_rows.append(form.rowCount())
             if not key:
                 form.addRow(QLabel("<b>" + title + "</b>"))
                 continue
@@ -363,9 +435,15 @@ class Editor(QMainWindow):
             self.inputs[key] = ctrl
             form.addRow(title, ctrl)
         for title, k in [("Φόντο", "fill"), ("Περίγραμμα", "stroke")]:
+            if k == "fill":
+                self.text_rows.append(form.rowCount())
             b = QPushButton(title)
             b.clicked.connect(lambda _, key=k: self.color(key))
             form.addRow(b)
+        reset = QPushButton("Επαναφορά εικόνας")
+        reset.clicked.connect(lambda: self.transform_image("reset"))
+        self.image_rows.append(form.rowCount())
+        form.addRow(reset)
         form.addRow(QLabel("<b>Στοίχιση πλαισίων</b>"))
         for i, label in enumerate(
             [
@@ -430,9 +508,28 @@ class Editor(QMainWindow):
         for b in self.boxes():
             if b not in sel and b.label.textInteractionFlags():
                 b.edit(False)
+        image = bool(sel and all(b.f.source for b in sel))
+        for ctrl in self.image_controls:
+            ctrl.setVisible(image)
+        for ctrl in self.text_controls:
+            ctrl.setVisible(not image)
+        if getattr(self, "image_active", None) != image:
+            self.image_active = image
+            self.panel.setFixedWidth(316 if image else 286)
+            for i in self.text_rows:
+                self.form.setRowVisible(i, not image)
+            for i in self.image_rows:
+                self.form.setRowVisible(i, image)
+        if image:
+            name = sel[0].f.source.name
+            self.filename.setText(
+                self.filename.fontMetrics().elidedText(name, Qt.ElideMiddle, 228)
+            )
+            self.filename.setToolTip(name)
         self.panel.widget().setEnabled(bool(sel))
+        self.image_controls[1].setEnabled(len(sel) == 1)
         if sel:
-            b = sel[0]
+            b = next((item for item in sel if not item.f.source), sel[0])
             cur = b.label.textCursor()
             if not b.label.textInteractionFlags():
                 cur.movePosition(QTextCursor.Start)
@@ -496,6 +593,8 @@ class Editor(QMainWindow):
 
     def cursors(self):
         for b in self.scene.selectedItems():
+            if b.f.source:
+                continue
             cur = b.label.textCursor()
             if not b.label.textInteractionFlags():
                 cur.select(QTextCursor.Document)
@@ -565,6 +664,11 @@ class Editor(QMainWindow):
             elif k == "y":
                 b.setY(v)
             else:
+                if b.f.source and b.f.locked:
+                    if k == "width":
+                        b.f.height *= v / b.f.width
+                    if k == "height":
+                        b.f.width *= v / b.f.height
                 setattr(b.f, k, v)
             b.layout()
         self.commit()
@@ -602,10 +706,16 @@ class Editor(QMainWindow):
         items = self.boxes()
         items.sort(key=lambda b: b.isSelected() == front)
         for i, b in enumerate(items):
-            b.setZValue(i)
+            b.setZValue(-1 if b.f.back else i)
         self.commit()
 
     def action(self, k):
+        if k == "paste":
+            mime = QApplication.clipboard().mimeData()
+            if self.read_mime(mime):
+                return
+            if mime is None or not mime.hasFormat("application/x-school-scenario"):
+                self.clip = []
         b = self.editing()
         if b and k != "duplicate":
             c = b.label.textCursor()
@@ -621,6 +731,16 @@ class Editor(QMainWindow):
         self.commit()
         sel = [b for b in self.boxes() if b.isSelected()]
         if k in ("copy", "cut", "duplicate"):
+            if sel:
+                data = QMimeData()
+                data.setData("application/x-school-scenario", b"frames")
+                if len(sel) == 1 and sel[0].f.source:
+                    data.setImageData(
+                        sel[0].bitmap
+                        if hasattr(sel[0], "bitmap")
+                        else sel[0].f.source.image
+                    )
+                QApplication.clipboard().setMimeData(data)
             self.clip = deepcopy([b.f for b in sel])
         if k in ("delete", "cut"):
             for b in sel:
@@ -652,6 +772,9 @@ class Editor(QMainWindow):
         frames = []
         for b in self.boxes():
             b.f.x, b.f.y = b.x(), b.y()
+            if b.f.source:
+                frames.append(deepcopy(b.f))
+                continue
             b.f.html = b.label.document().toHtml()
             ranges = []
             block = b.label.document().begin()
