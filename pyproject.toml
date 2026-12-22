@@ -18,9 +18,10 @@ gui = ["PySide6-Essentials>=6.6,<7"]
 screenshots = ["Pillow>=10"]
 
 [tool.setuptools.packages.find]
-include = ["director*", "client*", "shared*"]
+include = ["director*", "client*", "shared*", "editor*"]
 
 [tool.setuptools.package-data]
+"editor" = ["fonts/*"]
 "shared.ui" = ["assets/*.svg", "assets/third_party/*.png"]
 # Ζωντανή ανακοίνωση Α1: προκαθορισμένοι ήχοι έναρξης/λήξης/συναγερμού· «Πληροφορίες»
 # (6/12/2026): λίστα εικονιδίων/λογισμικού τρίτων και κείμενα αδειών.

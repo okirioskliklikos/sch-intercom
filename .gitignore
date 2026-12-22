@@ -10,3 +10,5 @@ build/
 test-results/
 .build-release.json
 installer/generated/
+
+.venv-editor/

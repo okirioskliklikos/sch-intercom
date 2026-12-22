@@ -8,6 +8,8 @@
 
 | Λογισμικό | Άδεια | Εφαρμογές |
 |---|---|---|
+| [Noto Sans](https://github.com/google/fonts/tree/main/ofl/notosans) | SIL OFL 1.1 | Editor |
+| [Aka-Acid Compacta](https://aka-acid.com/manifest.htm) | SIL OFL (Manifest) | Editor |
 | [Python](https://www.python.org) | PSF License | Client, Manager |
 | [Qt / PySide6 · Shiboken6](https://www.qt.io) | LGPL v3 | Client, Manager |
 | [NumPy](https://numpy.org) | BSD 3-Clause | Client, Manager |

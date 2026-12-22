@@ -23,7 +23,7 @@ ICONS_DIR = ROOT / "ui" / "assets" / "third_party"
 LICENSES_DIR = ROOT / "licenses"
 CLIENT = "client"
 DIRECTOR = "director"
-APPS = (CLIENT, DIRECTOR)
+APPS = (CLIENT, DIRECTOR, "editor")
 README_BEGIN = "<!-- third-party:begin (παράγεται από shared/third_party.json) -->"
 README_END = "<!-- third-party:end -->"
 APP_NAMES = {CLIENT: "School Intercom Client", DIRECTOR: "School Intercom Manager"}
@@ -179,7 +179,7 @@ def readme_section() -> str:
     lines += ["### Λογισμικό ανοιχτού κώδικα", "",
               "| Λογισμικό | Άδεια | Εφαρμογές |", "|---|---|---|"]
     for entry in data()["software"]:
-        apps = ", ".join("Client" if app == CLIENT else "Manager" for app in entry["apps"])
+        apps = ", ".join({CLIENT:"Client", DIRECTOR:"Manager","editor":"Editor"}[app] for app in entry["apps"])
         lines.append(f"| [{entry['name']}]({entry['url']}) | {entry['license']} | {apps} |")
     lines += ["", "Τα πλήρη κείμενα των αδειών είναι στο `shared/licenses/`, στη σελίδα "
               "«Πληροφορίες» των εφαρμογών και στο `THIRD-PARTY.txt` του πακέτου του Client.",
