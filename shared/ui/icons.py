@@ -13,6 +13,7 @@ from shared.ui import theme
 
 # Εσωτερικό <svg viewBox="0 0 24 24">, χρώμα μέσω currentColor.
 _PATHS = {
+    "editor_brush": '<path d="M3 4h14v6H3zM17 7h4v6H10v3M8 16h4v6H8z"/>',
     "editor_top": '<path d="M3 4h18M12 20V8m-4 4 4-4 4 4"/>',
     "editor_middle": '<path d="M3 12h18M12 2v7m-3-3 3 3 3-3M12 22v-7m-3 3 3-3 3 3"/>',
     "editor_bottom": '<path d="M3 20h18M12 4v12m-4-4 4 4 4-4"/>',

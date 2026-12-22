@@ -7,6 +7,10 @@ W, H = 1920, 1080
 @dataclass
 class Frame:
     uid: str = field(default_factory=lambda: uuid4().hex)
+    name: str = ""
+    group: str = ""
+    frozen: bool = False
+    hidden: bool = False
     previous: tuple = ()
     source: object = None
     crop: tuple = ()
@@ -50,3 +54,19 @@ def snap(start, size, targets, tolerance):
         key=lambda p: abs(p[0]),
     )
     return (start + delta, guide) if abs(delta) <= tolerance else (start, None)
+
+
+@dataclass
+class Page:
+    frames: list[Frame] = field(default_factory=list)
+    name: str = ""
+    color: str = "#ffffff"
+    uid: str = field(default_factory=lambda: uuid4().hex)
+
+
+def fresh_ids(frames):
+    groups = {}
+    for f in frames:
+        f.uid = uuid4().hex
+        if f.group:
+            f.group = groups.setdefault(f.group, uuid4().hex)

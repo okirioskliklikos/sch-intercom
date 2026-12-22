@@ -238,6 +238,8 @@ class ImageTools:
                 f.angle = (f.angle + 90) % 360
             elif key == "reset":
                 b.f = Frame(
+                    name=f.name,
+                    group=f.group,
                     uid=f.uid,
                     source=f.source,
                     x=b.x(),

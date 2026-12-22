@@ -1,7 +1,6 @@
 import sys
 from copy import deepcopy
 from pathlib import Path
-from uuid import uuid4
 
 from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMenu,
@@ -48,7 +46,8 @@ from shared.ui import theme as t
 
 from .canvas import Box, View
 from .images import ImageTools, PixelCache, Source
-from .model import Frame, H, W
+from .management import Management, Scenes
+from .model import Frame, H, Page, W, fresh_ids
 
 
 def row(parent, vertical=False):
@@ -102,7 +101,7 @@ class PropertiesPanel(QScrollArea):
         return handled
 
 
-class Editor(ImageTools, QMainWindow):
+class Editor(Management, ImageTools, QMainWindow):
     def next_z(self):
         return max((b.zValue() for b in self.boxes()), default=0) + 1
 
@@ -152,7 +151,8 @@ class Editor(ImageTools, QMainWindow):
         self.pixel_cache = PixelCache()
         self.thumbs = []
         self.paste_step = 0
-        self.pages = [[], []]
+        self.pages = [Page(), Page()]
+        self.brush = None
         self.index = 0
         self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self.commit)
@@ -237,6 +237,11 @@ class Editor(ImageTools, QMainWindow):
         tool.setIconSize(QSize(18, 18))
         button(bar, "T  Κείμενο", self.add)
         button(bar, "Εικόνα", self.choose).setIcon(icons.icon("editor_picture", t.TEXT))
+        self.painter_button = button(
+            bar, "", self.arm_brush, "Πινέλο μορφοποίησης · επιλέξτε στόχο", True
+        )
+        self.painter_button.setIcon(icons.icon("editor_brush", t.TEXT, size=18))
+        self.painter_button.setIconSize(QSize(18, 18))
         first = bar.count()
         self.family = QComboBox()
         self.family.setFixedWidth(156)
@@ -337,7 +342,13 @@ class Editor(ImageTools, QMainWindow):
         head.addWidget(QLabel("<b>Σκηνές</b>"))
         head.addStretch()
         button(head, "+", self.new, "Νέα σκηνή")
-        self.list = QListWidget()
+        objects = button(header, "Αντικείμενα", lambda: None)
+        header.removeWidget(objects)
+        header.insertWidget(3, objects)
+        objmenu = QMenu(objects)
+        objects.setMenu(objmenu)
+        objmenu.aboutToShow.connect(lambda: self.object_menu(objmenu))
+        self.list = Scenes(self)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setIconSize(QSize(116, 66))
         self.list.setSpacing(2)
@@ -589,9 +600,15 @@ class Editor(ImageTools, QMainWindow):
             return
         self.busy = True
         sel = self.scene.selectedItems()
+        groups = {b.f.group for b in sel if b.f.group}
+        for item in self.boxes():
+            if item.f.group in groups:
+                item.setSelected(True)
+        sel = self.scene.selectedItems()
         for b in self.boxes():
             if b not in sel and b.label.textInteractionFlags():
                 b.edit(False)
+        self.painter_button.setEnabled(len(sel) == 1 or self.painter_button.isChecked())
         image = bool(sel and all(b.f.source for b in sel))
         for ctrl in self.image_controls:
             ctrl.setVisible(image)
@@ -776,20 +793,27 @@ class Editor(ImageTools, QMainWindow):
                 self.format(k.title() + "Brush", col)
 
     def arrange(self, i):
-        sel = self.scene.selectedItems()
+        entries = []
+        for unit in self.units():
+            if not unit[0].isSelected():
+                continue
+            r = unit[0].sceneBoundingRect()
+            for b in unit[1:]:
+                r = r.united(b.sceneBoundingRect())
+            entries.append((unit, r))
         area = self.scene.sceneRect()
-        if len(sel) > 1:
-            area = sel[0].sceneBoundingRect()
-            for b in sel:
-                area = area.united(b.sceneBoundingRect())
-        for b in sel:
-            r = b.sceneBoundingRect()
-            if i < 3:
-                b.moveBy(area.x() - r.x() + i * (area.width() - r.width()) / 2, 0)
-            else:
-                b.moveBy(
-                    0, area.y() - r.y() + (i - 3) * (area.height() - r.height()) / 2
-                )
+        if len(entries) > 1:
+            area = entries[0][1]
+            for _, r in entries[1:]:
+                area = area.united(r)
+        for unit, r in entries:
+            for b in unit:
+                if i < 3:
+                    b.moveBy(area.x() - r.x() + i * (area.width() - r.width()) / 2, 0)
+                else:
+                    b.moveBy(
+                        0, area.y() - r.y() + (i - 3) * (area.height() - r.height()) / 2
+                    )
         self.commit()
 
     def layer(self, front):
@@ -842,8 +866,9 @@ class Editor(ImageTools, QMainWindow):
         if k in ("paste", "duplicate"):
             self.scene.clearSelection()
             self.paste_step += 1
-            for f in deepcopy(self.clip):
-                f.uid = uuid4().hex
+            copied = deepcopy(self.clip)
+            fresh_ids(copied)
+            for f in copied:
                 f.x += 24 * self.paste_step
                 f.y += 24 * self.paste_step
                 b = Box(self, f)
@@ -896,36 +921,47 @@ class Editor(ImageTools, QMainWindow):
                 block = block.next()
             b.f.spacing = tuple(ranges)
             frames.append(deepcopy(b.f))
-        self.pages[self.index] = frames
+        page = deepcopy(self.pages[self.index])
+        page.frames = frames
+        self.pages[self.index] = page
         if not self.history or self.history[-1][0] != self.pages:
             self.history.append((deepcopy(self.pages), self.index))
             self.history = self.history[-80:]
             self.future.clear()
-        if self.thumbs[self.index][0] != frames:
+        if self.thumbs[self.index][0] != page:
             icon = QIcon(self.render(QSize(116, 66)))
-            self.thumbs[self.index] = (frames, icon)
+            self.thumbs[self.index] = (page, icon)
             self.list.item(self.index).setIcon(icon)
         self.sync()
 
     def load(self):
+        self.painter_button.setChecked(False)
         self.busy = True
         self.timer.stop()
         self.list.clear()
         thumbs = []
-        for i, frames in enumerate(self.pages):
+        for i, page in enumerate(self.pages):
             icon = next(
-                (icon for snapshot, icon in self.thumbs if snapshot == frames), None
+                (icon for snapshot, icon in self.thumbs if snapshot == page), None
             )
             if icon is None:
                 self.scene.clear()
-                for f in deepcopy(frames):
+                self.scene.setBackgroundBrush(QColor(page.color))
+                for f in deepcopy(page.frames):
                     self.scene.addItem(Box(self, f))
                 icon = QIcon(self.render(QSize(116, 66)))
-            thumbs.append((frames, icon))
-            self.list.addItem(QListWidgetItem(icon, str(i + 1)))
+            thumbs.append((page, icon))
+            name = f"{i + 1}  {page.name}" if page.name else f"Σκηνή {i + 1}"
+            item = QListWidgetItem(
+                icon, self.list.fontMetrics().elidedText(name, Qt.ElideRight, 114)
+            )
+            item.setToolTip(name)
+            item.setSizeHint(QSize(134, 96))
+            self.list.addItem(item)
         self.thumbs = thumbs
         self.scene.clear()
-        for f in deepcopy(self.pages[self.index]):
+        self.scene.setBackgroundBrush(QColor(self.pages[self.index].color))
+        for f in deepcopy(self.pages[self.index].frames):
             self.scene.addItem(Box(self, f))
         self.list.setCurrentRow(self.index)
         self.status.setText(f"  Σκηνή {self.index + 1} από {len(self.pages)}")
@@ -941,7 +977,7 @@ class Editor(ImageTools, QMainWindow):
     def new(self):
         self.commit()
         self.index += 1
-        self.pages.insert(self.index, [])
+        self.pages.insert(self.index, Page())
         self.load()
         self.commit()
 
@@ -966,7 +1002,7 @@ class Editor(ImageTools, QMainWindow):
         if len(self.history) > 1:
             current = self.history.pop()
             self.future.append(current)
-            if len(current[0]) == len(self.history[-1][0]):
+            if [p.uid for p in current[0]] == [p.uid for p in self.history[-1][0]]:
                 self.history[-1] = (self.history[-1][0], current[1])
             self.restore()
 

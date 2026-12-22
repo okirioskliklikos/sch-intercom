@@ -28,12 +28,20 @@ class Box(QGraphicsRectItem):
         )
         self.setPen(QPen(Qt.NoPen))
         self.setPos(f.x, f.y)
+        if not f.name:
+            f.name = (
+                ("Εικόνα" if f.source else "Κείμενο")
+                + " "
+                + str(len(owner.boxes()) + 1)
+            )
+        self.setToolTip(f.name)
         self.label = QGraphicsTextItem(self)
         if f.source:
             self.label.hide()
             self.layout()
             self.lock()
             return
+        self.lock()
         self.label.document().setDocumentMargin(0)
         self.label.setHtml(f.html)
         for start, end, value in f.spacing:
@@ -53,10 +61,13 @@ class Box(QGraphicsRectItem):
 
     def lock(self):
         self.setSelected(False)
+        self.setVisible(not self.f.hidden)
         for flag in (QGraphicsItem.ItemIsSelectable, QGraphicsItem.ItemIsMovable):
-            self.setFlag(flag, not self.f.back)
+            self.setFlag(flag, not (self.f.back or self.f.frozen))
         self.setAcceptedMouseButtons(
-            Qt.NoButton if self.f.back else Qt.LeftButton | Qt.RightButton
+            Qt.NoButton
+            if self.f.back or self.f.frozen
+            else Qt.LeftButton | Qt.RightButton
         )
         if self.f.back:
             self.setZValue(-1)
@@ -183,12 +194,23 @@ class View(QGraphicsView):
         if b and b.parentItem():
             b = b.parentItem()
         menu = QMenu(self)
-        if b and b.f.source and not b.f.back:
-            self.scene().clearSelection()
-            b.setSelected(True)
-            menu.addAction("Περικοπή", self.o.crop_image)
-            menu.addAction("Αντικατάσταση", lambda: self.o.choose(True))
-            menu.addAction("Ορισμός ως φόντο σκηνής", lambda: self.o.background(b))
+        if b and not b.f.back and not b.f.frozen:
+            if not b.isSelected():
+                self.scene().clearSelection()
+                b.setSelected(True)
+            self.o.object_menu(menu)
+            if b.f.source and len(self.scene().selectedItems()) == 1:
+                menu.addSeparator()
+                menu.addAction("Περικοπή", self.o.crop_image)
+                menu.addAction("Αντικατάσταση", lambda: self.o.choose(True))
+                menu.addAction("Ορισμός ως φόντο σκηνής", lambda: self.o.background(b))
+        elif b and b.f.frozen:
+            menu.addAction(
+                "Ξεκλείδωμα", lambda: self.o.flag(self.o.members(b), "frozen", False)
+            )
+        else:
+            menu = self.o.scene_menu()
+            menu.addAction("Επικόλληση", lambda: self.o.action("paste"))
         bg = next((x for x in self.o.boxes() if x.f.back), None)
         if bg:
             menu.addAction("Αποδέσμευση φόντου", lambda: self.o.release_background(bg))
@@ -210,7 +232,8 @@ class View(QGraphicsView):
 
     def drawBackground(self, p, r):
         super().drawBackground(p, r)
-        p.setBrush(Qt.white)
+        p.fillRect(r, QColor(t.WINDOW_BG))
+        p.setBrush(self.scene().backgroundBrush())
         p.setPen(QPen(QColor(t.CARD_BORDER), 0))
         p.drawRect(QRectF(0, 0, W, H))
 
@@ -234,6 +257,25 @@ class View(QGraphicsView):
             p.drawLine(*line)
 
     def mousePressEvent(self, e):
+        if self.o.painter_button.isChecked():
+            self.o.painter_button.setChecked(False)
+            target = self.itemAt(e.position().toPoint())
+            if target and target.parentItem():
+                target = target.parentItem()
+            if (
+                e.button() == Qt.LeftButton
+                and target
+                and not target.f.frozen
+                and not target.f.back
+                and bool(target.f.source) == bool(self.o.brush[0].source)
+            ):
+                self.scene().clearSelection()
+                target.setSelected(True)
+                self.o.apply_style()
+            return
+        if e.button() == Qt.RightButton:
+            e.accept()
+            return
         pos = self.mapToScene(e.position().toPoint())
         sel = self.scene().selectedItems()
         if e.button() == Qt.LeftButton and len(sel) == 1:
@@ -332,6 +374,9 @@ class View(QGraphicsView):
         self.o.commit()
 
     def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and self.o.painter_button.isChecked():
+            self.o.painter_button.setChecked(False)
+            return
         if self.o.editing() and e.key() != Qt.Key_Escape:
             return super().keyPressEvent(e)
         keys = {
