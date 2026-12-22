@@ -228,3 +228,23 @@ class Images(unittest.TestCase):
             20, lambda: self.app.activeModalWidget().defaultButton().click()
         )
         self.assertFalse(w.close())
+
+    def test_properties_follow_font(self):
+        w = self.w
+        w.resize(1366, 768)
+        w.panel.show()
+        for box in (self.b, w.boxes()[0], self.b):
+            w.scene.clearSelection()
+            box.setSelected(True)
+            widths = []
+            for pt in (12, 16, 12):
+                w.panel.setStyleSheet(f"QWidget {{font-size:{pt}pt}}")
+                self.app.processEvents()
+                self.app.processEvents()
+                widths.append(w.panel.width())
+                self.assertEqual(w.panel.horizontalScrollBar().maximum(), 0)
+                self.assertGreaterEqual(
+                    w.panel.viewport().width(), w.form.minimumSize().width()
+                )
+            self.assertGreater(widths[1], widths[0])
+            self.assertEqual(widths[2], widths[0])

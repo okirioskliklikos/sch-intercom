@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -68,6 +68,38 @@ def button(l, name, fn, tip="", check=False):
     b.clicked.connect(lambda: fn())
     l.addWidget(b)
     return b
+
+
+class PropertiesPanel(QScrollArea):
+    """Keep enough space for the visible form, even when it scrolls vertically."""
+
+    def fit_form(self):
+        form = self.widget().layout()
+        form.activate()
+        content = max(form.sizeHint().width(), form.minimumSize().width())
+        width = (
+            content
+            + self.verticalScrollBar().sizeHint().width()
+            + 2 * self.frameWidth()
+        )
+        if self.minimumWidth() != width:
+            self.setFixedWidth(width)
+
+    def event(self, event):
+        handled = super().event(event)
+        if (
+            event.type()
+            in (
+                QEvent.Show,
+                QEvent.LayoutRequest,
+                QEvent.FontChange,
+                QEvent.StyleChange,
+            )
+            and self.widget()
+            and self.widget().layout()
+        ):
+            self.fit_form()
+        return handled
 
 
 class Editor(ImageTools, QMainWindow):
@@ -384,8 +416,7 @@ class Editor(ImageTools, QMainWindow):
         self.view.fit()
 
     def properties(self, l):
-        self.panel = QScrollArea()
-        self.panel.setFixedWidth(286)
+        self.panel = PropertiesPanel()
         l.addWidget(self.panel)
         self.panel.hide()
         w = QWidget()
@@ -549,7 +580,6 @@ class Editor(ImageTools, QMainWindow):
             ctrl.setVisible(not image)
         if getattr(self, "image_active", None) != image:
             self.image_active = image
-            self.panel.setFixedWidth(316 if image else 286)
             for i in self.text_rows:
                 self.form.setRowVisible(i, not image)
             for i in self.image_rows:
@@ -560,6 +590,7 @@ class Editor(ImageTools, QMainWindow):
                 self.filename.fontMetrics().elidedText(name, Qt.ElideMiddle, 228)
             )
             self.filename.setToolTip(name)
+        self.panel.fit_form()
         self.panel.widget().setEnabled(bool(sel))
         self.image_controls[1].setEnabled(len(sel) == 1)
         if sel:
