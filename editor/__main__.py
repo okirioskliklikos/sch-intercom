@@ -1,8 +1,9 @@
 import sys
 from copy import deepcopy
 from pathlib import Path
+from uuid import uuid4
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -46,7 +47,7 @@ from shared.ui import icons
 from shared.ui import theme as t
 
 from .canvas import Box, View
-from .images import ImageTools, Source
+from .images import ImageTools, PixelCache, Source
 from .model import Frame, H, W
 
 
@@ -70,9 +71,12 @@ def button(l, name, fn, tip="", check=False):
 
 
 class Editor(ImageTools, QMainWindow):
+    def next_z(self):
+        return max((b.zValue() for b in self.boxes()), default=0) + 1
+
     def put(self, f):
         b = Box(self, f)
-        b.setZValue(len(self.boxes()) + 1)
+        b.setZValue(self.next_z())
         self.scene.addItem(b)
         b.setSelected(True)
 
@@ -113,6 +117,9 @@ class Editor(ImageTools, QMainWindow):
         self.history = []
         self.future = []
         self.clip = []
+        self.pixel_cache = PixelCache()
+        self.thumbs = []
+        self.paste_step = 0
         self.pages = [[], []]
         self.index = 0
         self.timer = QTimer(self, singleShot=True)
@@ -187,9 +194,15 @@ class Editor(ImageTools, QMainWindow):
         save = button(header, "", lambda: None, "Δεν διατίθεται σε αυτή την έκδοση")
         save.setIcon(icons.icon("editor_save", t.PRIMARY))
         save.setEnabled(False)
-        button(bar, "↶", self.undo, "Αναίρεση")
-        button(bar, "↷", self.redo, "Επανάληψη")
-        button(bar, "↖", self.scene.clearSelection, "Επιλογή")
+        tool = button(bar, "", self.undo, "Αναίρεση")
+        tool.setIcon(icons.icon("editor_undo", t.TEXT, size=18))
+        tool.setIconSize(QSize(18, 18))
+        tool = button(bar, "", self.redo, "Επανάληψη")
+        tool.setIcon(icons.icon("editor_redo", t.TEXT, size=18))
+        tool.setIconSize(QSize(18, 18))
+        tool = button(bar, "", self.scene.clearSelection, "Επιλογή")
+        tool.setIcon(icons.icon("editor_pointer", t.TEXT, size=18))
+        tool.setIconSize(QSize(18, 18))
         button(bar, "T  Κείμενο", self.add)
         button(bar, "Εικόνα", self.choose).setIcon(icons.icon("editor_picture", t.TEXT))
         first = bar.count()
@@ -230,7 +243,9 @@ class Editor(ImageTools, QMainWindow):
             )(True)
             b.setFont(font)
         button(bar, "Α ▾", lambda: self.color("foreground"), "Χρώμα κειμένου")
-        button(bar, "▧", lambda: self.color("background"), "Επισήμανση")
+        tool = button(bar, "", lambda: self.color("background"), "Επισήμανση")
+        tool.setIcon(icons.icon("editor_highlight", t.TEXT, size=18))
+        tool.setIconSize(QSize(18, 18))
         self.aligns = []
         for i, title in enumerate(["Αριστερά", "Κέντρο", "Δεξιά", "Πλήρης"]):
             b = button(bar, "", lambda n=i: self.block("align", n), title, True)
@@ -294,9 +309,11 @@ class Editor(ImageTools, QMainWindow):
         footer.addWidget(self.zoom)
         button(footer, "+", lambda: self.zoom.setValue(self.zoom.value() + 10))
         footer.addWidget(self.percent)
-        button(footer, "⛶", lambda: self.zoom.setValue(100), "Προσαρμογή")
+        tool = button(footer, "", lambda: self.zoom.setValue(100), "Προσαρμογή")
+        tool.setIcon(icons.icon("editor_fit", t.TEXT, size=18))
+        tool.setIconSize(QSize(18, 18))
         self.setStyleSheet(f"""
-    QWidget {{color:{t.TEXT};background:white;font-size:15px}}
+    QWidget {{color:{t.TEXT};background:white;font-size:{t.metrics_for(QApplication.font().pointSizeF(), t.default_ui_scale()).font_pt()}pt}}
     #side,#side QWidget,QListWidget {{background:{t.SIDEBAR_BG};border:none}}
     QComboBox,QSpinBox,QDoubleSpinBox {{min-height:29px}}
     QPushButton {{min-height:29px;min-width:18px;padding:0 6px;border-radius:5px;border:1px solid {t.CARD_BORDER};background:white}}
@@ -314,6 +331,8 @@ class Editor(ImageTools, QMainWindow):
         self.history = []
         self.commit()
 
+        self.initial = self.history[0][0]
+
     def rename(self):
         name, ok = QInputDialog.getText(
             self,
@@ -329,6 +348,21 @@ class Editor(ImageTools, QMainWindow):
             )
 
     def closeEvent(self, event):
+        self.commit()
+        if self.initial != self.pages or self.title.toolTip():
+            dlg = QMessageBox(
+                QMessageBox.Question,
+                "School Scenario Editor",
+                "Οι σκηνές δεν αποθηκεύονται. Κλείσιμο;",
+                parent=self,
+            )
+            close = dlg.addButton("Κλείσιμο", QMessageBox.DestructiveRole)
+            cancel = dlg.addButton("Άκυρο", QMessageBox.RejectRole)
+            dlg.setDefaultButton(cancel)
+            dlg.exec()
+            if dlg.clickedButton() != close:
+                event.ignore()
+                return
         self.busy = True
         self.timer.stop()
         self.scene.clear()
@@ -483,7 +517,7 @@ class Editor(ImageTools, QMainWindow):
             ),
         )
         self.scene.addItem(b)
-        b.setZValue(len(self.boxes()))
+        b.setZValue(self.next_z())
         b.label.setPlainText(text)
         b.setSelected(True)
         self.format("FontFamilies", [self.fonts[int(bold)]], False)
@@ -710,17 +744,24 @@ class Editor(ImageTools, QMainWindow):
         self.commit()
 
     def action(self, k):
+        b = self.editing()
         if k == "paste":
             mime = QApplication.clipboard().mimeData()
+            if b and mime and mime.hasText():
+                b.label.textCursor().insertText(mime.text())
+                self.commit()
+                return
             if self.read_mime(mime):
                 return
             if mime is None or not mime.hasFormat("application/x-school-scenario"):
                 self.clip = []
-        b = self.editing()
+                if mime and mime.hasText():
+                    self.add(mime.text())
+                    return
         if b and k != "duplicate":
             c = b.label.textCursor()
             if k in ("copy", "cut"):
-                QApplication.clipboard().setText(c.selectedText())
+                QApplication.clipboard().setText(c.selection().toPlainText())
                 self.clip = []
             if k in ("delete", "cut"):
                 c.deleteChar()
@@ -735,33 +776,34 @@ class Editor(ImageTools, QMainWindow):
                 data = QMimeData()
                 data.setData("application/x-school-scenario", b"frames")
                 if len(sel) == 1 and sel[0].f.source:
-                    data.setImageData(
-                        sel[0].bitmap
-                        if hasattr(sel[0], "bitmap")
-                        else sel[0].f.source.image
-                    )
+                    data.setImageData(self.pixel_cache.get(sel[0].f))
                 QApplication.clipboard().setMimeData(data)
+            self.paste_step = 0
             self.clip = deepcopy([b.f for b in sel])
         if k in ("delete", "cut"):
             for b in sel:
                 self.scene.removeItem(b)
         if k in ("paste", "duplicate"):
             self.scene.clearSelection()
+            self.paste_step += 1
             for f in deepcopy(self.clip):
-                f.x += 24
-                f.y += 24
+                f.uid = uuid4().hex
+                f.x += 24 * self.paste_step
+                f.y += 24 * self.paste_step
                 b = Box(self, f)
-                b.setZValue(len(self.boxes()) + 1)
+                b.setZValue(self.next_z())
                 self.scene.addItem(b)
                 b.setSelected(True)
         self.commit()
 
     def render(self, size):
-        pix = QPixmap(size)
+        dpr = self.devicePixelRatioF()
+        pix = QPixmap(size * dpr)
+        pix.setDevicePixelRatio(dpr)
         pix.fill(Qt.white)
         p = QPainter(pix)
         p.setRenderHint(QPainter.Antialiasing)
-        self.scene.render(p)
+        self.scene.render(p, QRectF(0, 0, size.width(), size.height()))
         p.end()
         return pix
 
@@ -803,20 +845,29 @@ class Editor(ImageTools, QMainWindow):
             self.history.append((deepcopy(self.pages), self.index))
             self.history = self.history[-80:]
             self.future.clear()
-        self.list.item(self.index).setIcon(QIcon(self.render(QSize(116, 66))))
+        if self.thumbs[self.index][0] != frames:
+            icon = QIcon(self.render(QSize(116, 66)))
+            self.thumbs[self.index] = (frames, icon)
+            self.list.item(self.index).setIcon(icon)
         self.sync()
 
     def load(self):
         self.busy = True
         self.timer.stop()
         self.list.clear()
+        thumbs = []
         for i, frames in enumerate(self.pages):
-            self.scene.clear()
-            for f in deepcopy(frames):
-                self.scene.addItem(Box(self, f))
-            self.list.addItem(
-                QListWidgetItem(QIcon(self.render(QSize(116, 66))), str(i + 1))
+            icon = next(
+                (icon for snapshot, icon in self.thumbs if snapshot == frames), None
             )
+            if icon is None:
+                self.scene.clear()
+                for f in deepcopy(frames):
+                    self.scene.addItem(Box(self, f))
+                icon = QIcon(self.render(QSize(116, 66)))
+            thumbs.append((frames, icon))
+            self.list.addItem(QListWidgetItem(icon, str(i + 1)))
+        self.thumbs = thumbs
         self.scene.clear()
         for f in deepcopy(self.pages[self.index]):
             self.scene.addItem(Box(self, f))
@@ -847,8 +898,12 @@ class Editor(ImageTools, QMainWindow):
             self.commit()
 
     def restore(self):
+        selected = {b.f.uid for b in self.scene.selectedItems()}
         self.pages, self.index = deepcopy(self.history[-1])
         self.load()
+        for b in self.boxes():
+            if b.f.uid in selected and not b.f.back:
+                b.setSelected(True)
 
     def undo(self):
         self.commit()
@@ -893,6 +948,7 @@ class Editor(ImageTools, QMainWindow):
                 self.switch(self.index + step)
                 show()
 
+        dlg.setModal(True)
         dlg.keyPressEvent = key
         dlg.resizeEvent = lambda e: show()
         dlg.showFullScreen()

@@ -236,7 +236,7 @@ class View(QGraphicsView):
     def mousePressEvent(self, e):
         pos = self.mapToScene(e.position().toPoint())
         sel = self.scene().selectedItems()
-        if len(sel) == 1:
+        if e.button() == Qt.LeftButton and len(sel) == 1:
             b = sel[0]
             k = 1 / self.transform().m11()
             for i, point in enumerate(b.handles(k)):

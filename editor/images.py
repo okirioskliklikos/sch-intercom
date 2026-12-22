@@ -1,3 +1,5 @@
+from collections import OrderedDict
+
 """Shared, immutable source pixels and non-destructive image operations."""
 
 from pathlib import Path
@@ -37,9 +39,17 @@ class Source:
         reader.setAutoTransform(True)
         if bytes(reader.format()) not in (b"png", b"jpeg", b"jpg"):
             raise ValueError("Επιλέξτε έγκυρο αρχείο PNG ή JPEG.")
+        limit = QImageReader.allocationLimit()
+        size = reader.size()
+        if limit and size.width() * size.height() * 4 > limit * 1024**2:
+            raise ValueError(
+                f"Πολύ μεγάλη εικόνα ({size.width()} × {size.height()}). Όριο αποκωδικοποίησης {limit} MiB. Μειώστε την ανάλυση."
+            )
         img = reader.read()
         if img.isNull():
-            raise ValueError(reader.errorString())
+            raise ValueError(
+                f"Αδυναμία ανάγνωσης εικόνας. Όριο αποκωδικοποίησης {limit} MiB."
+            )
         return cls(img, Path(path).name)
 
 
@@ -47,6 +57,8 @@ def pixels(f):
     im = f.source.image
     if f.crop:
         im = im.copy(*f.crop)
+    if im.width() > W or im.height() > H:
+        im = im.scaled(W, H, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     if f.flip_x or f.flip_y:
         im = im.mirrored(f.flip_x, f.flip_y)
     if f.light or f.contrast or f.saturation != 100:
@@ -65,13 +77,40 @@ def pixels(f):
     return im
 
 
+class PixelCache:
+    def __init__(self, limit=64 * 1024**2):
+        self.limit = limit
+        self.entries = OrderedDict()
+        self.used = 0
+
+    def get(self, f):
+        key = (
+            f.source.image.cacheKey(),
+            f.crop,
+            f.flip_x,
+            f.flip_y,
+            f.light,
+            f.contrast,
+            f.saturation,
+        )
+        # Use the stable cacheKey of the immutable image, not its Python address.
+
+        if key in self.entries:
+            self.entries.move_to_end(key)
+            return self.entries[key]
+        im = pixels(f)
+        cost = im.sizeInBytes()
+        if cost <= self.limit:
+            while self.used + cost > self.limit:
+                self.used -= self.entries.popitem(last=False)[1].sizeInBytes()
+            self.entries[key] = im
+            self.used += cost
+        return im
+
+
 def draw(box, p):
     f = box.f
-    key = (f.source, f.crop, f.flip_x, f.flip_y, f.light, f.contrast, f.saturation)
-    if getattr(box, "cache_key", None) != key:
-        box.bitmap = pixels(f)
-        box.cache_key = key
-    im = box.bitmap
+    im = box.owner.pixel_cache.get(f)
     p.save()
     path = QPainterPath()
     path.addRoundedRect(box.rect(), f.radius, f.radius)
@@ -199,7 +238,12 @@ class ImageTools:
                 f.angle = (f.angle + 90) % 360
             elif key == "reset":
                 b.f = Frame(
-                    source=f.source, x=b.x(), y=b.y(), width=f.width, height=f.height
+                    uid=f.uid,
+                    source=f.source,
+                    x=b.x(),
+                    y=b.y(),
+                    width=f.width,
+                    height=f.height,
                 )
                 b.setOpacity(1)
             else:
@@ -239,8 +283,18 @@ class ImageTools:
     def background(self, b):
         for old in self.boxes():
             if old.f.back:
-                self.scene.removeItem(old)
+                self.release_background(old, False)
         f = b.f
+        f.previous = (
+            b.x(),
+            b.y(),
+            f.width,
+            f.height,
+            f.angle,
+            f.radius,
+            f.border,
+            f.mode,
+        )
         f.back = True
         f.width, f.height = W, H
         f.angle = f.radius = f.border = 0
@@ -250,9 +304,16 @@ class ImageTools:
         b.lock()
         self.commit()
 
-    def release_background(self, b):
-        b.f.back = False
+    def release_background(self, b, finish=True):
+        f = b.f
+        f.back = False
+        if f.previous:
+            x, y, f.width, f.height, f.angle, f.radius, f.border, f.mode = f.previous
+            f.previous = ()
+            b.setPos(x, y)
+            b.layout()
         b.lock()
-        b.setZValue(len(self.boxes()) + 1)
-        b.setSelected(True)
-        self.commit()
+        b.setZValue(self.next_z())
+        if finish:
+            b.setSelected(True)
+            self.commit()

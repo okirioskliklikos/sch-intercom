@@ -1,10 +1,13 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
 
 W, H = 1920, 1080
 
 
 @dataclass
 class Frame:
+    uid: str = field(default_factory=lambda: uuid4().hex)
+    previous: tuple = ()
     source: object = None
     crop: tuple = ()
     flip_x: bool = False

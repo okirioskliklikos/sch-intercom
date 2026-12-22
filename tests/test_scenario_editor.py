@@ -1,7 +1,8 @@
-import os
 import unittest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from shared.ui.offscreen import use_offscreen
+
+use_offscreen()
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -19,7 +20,8 @@ class EditorTests(unittest.TestCase):
         self.w = Editor()
         self.w.show()
         self.app.processEvents()
-        self.addCleanup(self.w.close)
+        self.addCleanup(self.w.deleteLater)
+        self.addCleanup(self.w.hide)
 
     def test_layout(self):
         w = self.w
