@@ -292,6 +292,25 @@ class Editor(ImageTools, QMainWindow):
             p.end()
             b.setIcon(QIcon(pix))
             self.aligns.append(b)
+        divider = QLabel()
+        divider.setFixedSize(1, 22)
+        divider.setStyleSheet(f"background:{t.CARD_BORDER}")
+        bar.addWidget(divider)
+        self.vertical_buttons = []
+        for i, (name, title) in enumerate(
+            (
+                ("top", "Στοίχιση επάνω"),
+                ("middle", "Στοίχιση στη μέση"),
+                ("bottom", "Στοίχιση κάτω"),
+            )
+        ):
+            tool = button(bar, "", lambda n=i: self.change("vertical", n), title, True)
+            tool.setAccessibleName(title)
+            tool.setIcon(
+                icons.icon("editor_" + name, t.TEXT, selected_color=t.PRIMARY, size=18)
+            )
+            tool.setIconSize(QSize(18, 18))
+            self.vertical_buttons.append(tool)
         self.text_controls = [bar.itemAt(i).widget() for i in range(first, bar.count())]
         mirror = button(bar, "Καθρεφτισμός", lambda: None)
         menu = QMenu(mirror)
@@ -578,6 +597,10 @@ class Editor(ImageTools, QMainWindow):
             ctrl.setVisible(image)
         for ctrl in self.text_controls:
             ctrl.setVisible(not image)
+        positions = {b.f.vertical for b in sel if not b.f.source}
+        for i, tool in enumerate(self.vertical_buttons):
+            tool.setEnabled(bool(positions))
+            tool.setChecked(positions == {i})
         if getattr(self, "image_active", None) != image:
             self.image_active = image
             for i in self.text_rows:
@@ -724,6 +747,8 @@ class Editor(ImageTools, QMainWindow):
         if k in ("line", "list"):
             return self.block(k, v)
         for b in self.scene.selectedItems():
+            if k == "vertical" and b.f.source:
+                continue
             if k == "x":
                 b.setX(v)
             elif k == "y":

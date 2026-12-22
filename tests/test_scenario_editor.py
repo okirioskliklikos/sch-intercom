@@ -165,3 +165,32 @@ class EditorTests(unittest.TestCase):
             self.assertTrue(button.isChecked(), name)
             button.click()
             self.assertFalse(button.isChecked(), name)
+
+    def test_vertical_toolbar(self):
+        w = self.w
+        w.resize(1366, 768)
+        w.panel.show()
+        self.app.processEvents()
+        self.assertLessEqual(w.width(), 1366)
+        top, middle, bottom = w.vertical_buttons
+        field = w.inputs["vertical"]
+        box = w.scene.selectedItems()[0]
+        y = box.label.y()
+        middle.click()
+        self.assertEqual(field.currentIndex(), 1)
+        self.assertGreater(box.label.y(), y)
+        mid_y = box.label.y()
+        field.activated.emit(2)
+        self.assertTrue(bottom.isChecked())
+        self.assertAlmostEqual(box.label.y() - mid_y, mid_y - y)
+        w.undo()
+        self.assertTrue(middle.isChecked())
+        w.redo()
+        self.assertTrue(bottom.isChecked())
+        w.boxes()[1].setSelected(True)
+        self.assertFalse(any(btn.isChecked() for btn in w.vertical_buttons))
+        top.click()
+        self.assertEqual([b.f.vertical for b in w.boxes()], [0, 0])
+        self.assertTrue(top.isChecked())
+        w.scene.clearSelection()
+        self.assertFalse(top.isEnabled())
